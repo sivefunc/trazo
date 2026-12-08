@@ -154,6 +154,15 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   return pieces
 }
 
+/**
+ * The start of every flow: the app fresh, with every permission it asks for granted up front
+ * (spec 6.4), so no permission dialog stands between a step and its screen. Maestro grants all
+ * when `permissions` is left out; it is written out so the run does not rest on that default.
+ */
+export function launchApp(appId: string): Command {
+  return { launchApp: { appId, clearState: true, permissions: { all: 'allow' } } }
+}
+
 /** Commands as the YAML body of a Maestro flow. */
 export function commandsYaml(commands: Command[]): string {
   // Maestro reads YAML 1.1, where a bare No, yes, on or 1:20 is not text: quote them.

@@ -1,5 +1,6 @@
-// The device itself, outside Maestro: is it there, its profile name, a frozen status bar
-// (spec 6.4), and screenshots. Only the device named by `--device` is ever touched.
+// The device itself, outside Maestro: is it there, its profile name, its prep (spec 6.4: a frozen
+// status bar; on Android, no error dialogs), and screenshots. Only the device named by `--device`
+// is ever touched, and `restore` puts back every setting `prepare` changed.
 
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -68,8 +69,27 @@ const demo = (device: string, command: string, extra: string[] = []) => [
   ...extra,
 ]
 
-/** Freezes the status bar: 9:41, full battery and signal, no notifications. */
-export async function prepare(platform: PhonePlatform, device: string): Promise<void> {
+/**
+ * Android global settings `prepare` sets to 1, and why:
+ * - `sysui_demo_allowed`: demo mode, for the frozen status bar;
+ * - `hide_error_dialogs`: no "System UI isn't responding" or "app keeps stopping" dialog over
+ *   the app; one broke a real run. A crash still fails the step that meets it.
+ */
+const ANDROID_SETTINGS = ['sysui_demo_allowed', 'hide_error_dialogs'] as const
+
+/** What `prepare` found before it changed a setting (null: it was not set), to put back. */
+export type Saved = Partial<Record<(typeof ANDROID_SETTINGS)[number], string | null>>
+
+/**
+ * Freezes the status bar: 9:41, full battery and signal, no notifications. On Android it also
+ * hides error dialogs. Each Android setting's earlier value goes into `saved` before it changes,
+ * so `restore` can put it back even when a later command fails.
+ */
+export async function prepare(
+  platform: PhonePlatform,
+  device: string,
+  saved: Saved = {},
+): Promise<void> {
   if (platform === 'ios') {
     await out('xcrun', [
       'simctl',
@@ -89,7 +109,11 @@ export async function prepare(platform: PhonePlatform, device: string): Promise<
     ])
     return
   }
-  await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', 'sysui_demo_allowed', '1'])
+  for (const key of ANDROID_SETTINGS) {
+    const now = (await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])).trim()
+    saved[key] = now === 'null' || now === '' ? null : now
+    await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, '1'])
+  }
   for (const args of [
     demo(device, 'enter'),
     demo(device, 'clock', ['-e', 'hhmm', '0941']),
@@ -101,10 +125,28 @@ export async function prepare(platform: PhonePlatform, device: string): Promise<
     await out('adb', args)
 }
 
-/** Undoes `prepare`. */
-export async function restore(platform: PhonePlatform, device: string): Promise<void> {
-  if (platform === 'ios') await out('xcrun', ['simctl', 'status_bar', device, 'clear'])
-  else await out('adb', demo(device, 'exit'))
+/** Undoes `prepare`: the status bar, and each Android setting back to what `saved` holds. */
+export async function restore(
+  platform: PhonePlatform,
+  device: string,
+  saved: Saved = {},
+): Promise<void> {
+  if (platform === 'ios') {
+    await out('xcrun', ['simctl', 'status_bar', device, 'clear'])
+    return
+  }
+  const errors: string[] = []
+  await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
+  for (const key of ANDROID_SETTINGS) {
+    if (!(key in saved)) continue
+    const was = saved[key]
+    const args =
+      was === null || was === undefined
+        ? ['-s', device, 'shell', 'settings', 'delete', 'global', key]
+        : ['-s', device, 'shell', 'settings', 'put', 'global', key, was]
+    await out('adb', args).catch((e: unknown) => errors.push(String(e)))
+  }
+  if (errors.length > 0) throw new Error(errors.join('; '))
 }
 
 /**

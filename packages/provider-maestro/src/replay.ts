@@ -8,12 +8,13 @@ import {
   compileStep,
   escapeRegExp,
   flowYaml,
+  launchApp,
 } from './compile.ts'
 
 export function replayFlow(appId: string, flows: ResolvedStep[][], ctx: CompileContext): string {
   const commands: Command[] = []
   for (const steps of flows) {
-    if (steps.length > 0) commands.push({ launchApp: { appId, clearState: true } })
+    if (steps.length > 0) commands.push(launchApp(appId))
     for (const step of steps) {
       let pieces: ReturnType<typeof compileStep>
       try {

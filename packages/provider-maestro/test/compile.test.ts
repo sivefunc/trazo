@@ -107,7 +107,10 @@ test('the replay file relaunches the app at the start of each flow', () => {
   )
   const [header, body] = yaml.split('---\n')
   assert.equal(header, 'appId: dev.example\n')
-  const launch = { launchApp: { appId: 'dev.example', clearState: true } }
+  // Every permission granted up front (spec 6.4), written out rather than left to Maestro's default.
+  const launch = {
+    launchApp: { appId: 'dev.example', clearState: true, permissions: { all: 'allow' } },
+  }
   assert.deepEqual(parse(body ?? ''), [
     launch,
     { tapOn: { id: 'a' } },

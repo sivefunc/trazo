@@ -21,10 +21,11 @@ import {
   DEFAULT_TIMEOUT,
   flowYaml,
   label,
+  launchApp,
   type Piece,
   type PhonePlatform,
 } from './compile.ts'
-import { checkDevice, prepare, restore, screenshot } from './device.ts'
+import { checkDevice, prepare, restore, type Saved, screenshot } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { replayFlow } from './replay.ts'
 import { normalize } from './tree.ts'
@@ -69,14 +70,15 @@ export function maestroProvider(): Provider {
       if (!versionSupported(v))
         throw new Error(`Maestro ${v} is not supported; install a 2.x version from 2.13.0 on.`)
       const profile = await checkDevice(platform, opts.device)
-      await prepare(platform, opts.device).catch((e: unknown) => {
-        opts.log(`The status bar could not be frozen: ${firstLine(e)}`)
+      const saved: Saved = {}
+      await prepare(platform, opts.device, saved).catch((e: unknown) => {
+        opts.log(`The device could not be prepared: ${firstLine(e)}`)
       })
       let maestro: Maestro
       try {
         maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
       } catch (e) {
-        await restore(platform, opts.device).catch(() => {})
+        await restore(platform, opts.device, saved).catch(() => {})
         throw e
       }
       return new PhoneSession(maestro, {
@@ -86,6 +88,8 @@ export function maestroProvider(): Provider {
         target,
         profile,
         log: opts.log,
+        saved,
+        configDir: opts.configDir,
       })
     },
   }
@@ -98,6 +102,8 @@ interface Setup {
   target: TargetConfig
   profile: string
   log: (line: string) => void
+  saved: Saved // device settings before `prepare`
+  configDir: string // `upload` files are relative to it
 }
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
@@ -128,7 +134,7 @@ class PhoneSession implements Session {
   }
 
   async relaunch(): Promise<void> {
-    await this.run([{ launchApp: { appId: this.setup.appId, clearState: true } }])
+    await this.run([launchApp(this.setup.appId)])
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -228,8 +234,8 @@ class PhoneSession implements Session {
     const maestro = this.maestro
     this.maestro = undefined
     await maestro?.close()
-    await restore(this.setup.platform, this.setup.device).catch((e: unknown) => {
-      this.setup.log(`The status bar could not be restored: ${firstLine(e)}`)
+    await restore(this.setup.platform, this.setup.device, this.setup.saved).catch((e: unknown) => {
+      this.setup.log(`The device could not be restored: ${firstLine(e)}`)
     })
   }
 }
