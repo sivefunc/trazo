@@ -148,6 +148,20 @@ Found along the way, for the runner and the providers:
 - On the web build, Expo Router keeps earlier stack screens mounted and hidden, so one `testID` can exist several times. The Playwright provider matches visible elements only.
 - Not tested: the native photo picker, native tabs, a real device, and runs longer than one flow.
 
+### 5.2 The engine on the 12 sample flows (2026-12-08)
+
+`trazo run` with all 12 flows, twice per platform. The numbers come from the sample's store (`runs`, `flow_runs` and `steps`), read by a small script.
+
+| | Web (390 px, headless Chromium) | iOS (simulator) | Android (emulator) |
+|---|---|---|---|
+| Flows that passed | 12 of 12, both runs | 12 of 12, both runs | 12 of 12, both runs |
+| Steps that passed per run | 198 | 193 | 193 |
+| Time per run | 79 s | 838 s | 885 s and 880 s |
+
+- Web has 5 more steps because the photo uploads are `only: [web]`. On iOS and Android those flows go on without photos: the native photo picker is still not tested.
+- Before each phone run, the provider passed the conformance check (29 of 29 on each platform).
+- One provider fix came from the device runs: `xcrun simctl io <udid> screenshot -` writes a file named "-" instead of writing to stdout, so the iOS screenshot goes through a temporary file.
+
 ## 6. Design
 
 ### 6.1 Concepts
