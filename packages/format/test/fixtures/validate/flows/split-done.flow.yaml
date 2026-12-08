@@ -1,0 +1,11 @@
+name: split-done
+title: Ends on done on web and on done-native on phones
+steps:
+  - on: mobile
+    screen: form
+  - on: mobile
+    screen: done
+    only: [web]
+  - on: mobile
+    screen: done-native
+    only: [ios, android]

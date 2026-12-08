@@ -262,7 +262,7 @@ Rules:
 - `type` empties the field before it types. On iOS and Android it erases up to 500 characters (Maestro's `eraseText`, which erases 50 when not told a count, and has no command that empties a field of any length).
 - `replaces: [a, b, c]` on a step says this screen replaces those older screens. It is a hint for the diff (6.7).
 - `mask:` lists elements or rectangles that the pixel diff ignores on that screen.
-- `use: <flow>` runs another flow inline. `from: <flow>@<screen>` runs that flow up to that screen first. Cycles are a validation error.
+- `use: <flow>` runs another flow inline. `from: <flow>@<screen>` runs that flow up to that screen first: up to the first step that ends on it and runs on the platform, so a step whose `only:` leaves the platform out does not count. Validation reports each platform the flow has steps for where that flow never reaches the screen. Cycles are a validation error.
 
 ### 6.3 Providers
 

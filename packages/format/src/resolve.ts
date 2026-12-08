@@ -22,17 +22,18 @@ interface Item {
 
 /**
  * The steps that run for `flowName` on `platform`: the `from:` flow up to and including the
- * first step that ends on the named screen, then this flow's steps with every `use:` step
- * replaced by that flow's steps, then without the steps whose `only:` excludes the platform.
- * A step inlined by `use:` keeps only the platforms both it and the `use:` step allow.
+ * first step that ends on the named screen and runs on this platform, then this flow's steps
+ * with every `use:` step replaced by that flow's steps, then without the steps whose `only:`
+ * excludes the platform. A step inlined by `use:` keeps only the platforms both it and the
+ * `use:` step allow.
  */
 export function resolve(
   flowName: string,
   flows: Map<string, Flow>,
   platform: Platform,
 ): ResolvedStep[] {
-  return expand(flowName, flows, [])
-    .filter((it) => it.only === undefined || it.only.includes(platform))
+  return expand(flowName, flows, [], platform)
+    .filter((it) => runsOn(it, platform))
     .map((it, i) => {
       const r: ResolvedStep = { ...it.step, flow: it.flow, index: i + 1 }
       if (it.only !== undefined) r.only = it.only
@@ -40,7 +41,14 @@ export function resolve(
     })
 }
 
-function expand(name: string, flows: Map<string, Flow>, chain: string[]): Item[] {
+const runsOn = (it: Item, platform: Platform) => it.only === undefined || it.only.includes(platform)
+
+function expand(
+  name: string,
+  flows: Map<string, Flow>,
+  chain: string[],
+  platform: Platform,
+): Item[] {
   const seen = chain.indexOf(name)
   if (seen >= 0) {
     const cycle = [...chain.slice(seen), name]
@@ -56,12 +64,13 @@ function expand(name: string, flows: Map<string, Flow>, chain: string[]): Item[]
   const out: Item[] = []
   if (flow.from) {
     const { flow: fromFlow, screen } = flow.from
-    const before = expand(fromFlow, flows, next)
-    const cut = before.findIndex((it) => it.step.screen === screen)
+    const before = expand(fromFlow, flows, next, platform)
+    // A step that does not run on this platform never reaches the screen here.
+    const cut = before.findIndex((it) => it.step.screen === screen && runsOn(it, platform))
     if (cut < 0) {
       throw new ResolveError(
         'missing-screen',
-        `The flow \`${fromFlow}\` never reaches the screen \`${screen}\`.`,
+        `The flow \`${fromFlow}\` never reaches the screen \`${screen}\` on ${platform}.`,
       )
     }
     out.push(...before.slice(0, cut + 1))
@@ -73,7 +82,7 @@ function expand(name: string, flows: Map<string, Flow>, chain: string[]): Item[]
       )
       continue
     }
-    for (const it of expand(step.use, flows, next)) {
+    for (const it of expand(step.use, flows, next, platform)) {
       const only = intersect(step.only, it.only)
       out.push(only === undefined ? { step: it.step, flow: it.flow } : { ...it, only })
     }

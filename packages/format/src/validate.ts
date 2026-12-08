@@ -112,21 +112,26 @@ export function validate(
       )
     } else if (flow.from) {
       const { flow: fromFlow, screen } = flow.from
-      let reached: boolean | undefined = false
-      for (const p of allPlatforms) {
+      // Each platform this flow has a step for must reach the screen there.
+      const platforms = allPlatforms.filter((p) =>
+        flow.steps.some((s) => s.only === undefined || s.only.includes(p)),
+      )
+      let missing: Platform[] | undefined = []
+      for (const p of platforms) {
         try {
-          if (resolve(fromFlow, flows, p).some((s) => s.screen === screen)) reached = true
+          if (!resolve(fromFlow, flows, p).some((s) => s.screen === screen)) missing.push(p)
         } catch {
-          reached = undefined // the other flow's own problem, reported on that flow
+          missing = undefined // the other flow's own problem, reported on that flow
           break
         }
       }
-      if (reached === false) {
+      if (missing?.length) {
+        const where = missing.length === platforms.length ? '' : ` on ${missing.join(', ')}`
         add(
           { file: flow.file, ...(pos.from ?? pos.name) },
           'error',
           'from-screen',
-          `The flow \`${fromFlow}\` never reaches the screen \`${screen}\`.`,
+          `The flow \`${fromFlow}\` never reaches the screen \`${screen}\`${where}.`,
         )
       }
     }

@@ -81,3 +81,21 @@ test('only: steps vanish on other platforms, also through use:', () => {
   assert.deepEqual(screens('new', all, 'android'), ['1:new:start'])
   assert.deepEqual(resolve('new', all, 'ios')[2]?.only, ['ios'])
 })
+
+test('from: cuts the other flow after its only: filter, per platform', () => {
+  const split = flow('split', [
+    step({ screen: 'form' }),
+    step({ screen: 'done', only: ['web'] }),
+    step({ screen: 'done-native', only: ['ios', 'android'] }),
+  ])
+  const all = flows(split, flow('next', [step({ screen: 'next' })], 'split@done'))
+  assert.deepEqual(screens('next', all, 'web'), ['1:split:form', '2:split:done', '3:next:next'])
+  // On a phone the web-only step does not end on `done`: the flow never gets there.
+  assert.throws(
+    () => resolve('next', all, 'ios'),
+    (e: unknown) =>
+      e instanceof ResolveError &&
+      e.kind === 'missing-screen' &&
+      e.message === 'The flow `split` never reaches the screen `done` on ios.',
+  )
+})

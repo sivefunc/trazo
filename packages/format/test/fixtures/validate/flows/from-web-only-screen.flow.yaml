@@ -1,0 +1,6 @@
+name: from-web-only-screen
+title: From a screen only the web run reaches
+from: split-done@done
+steps:
+  - on: mobile
+    screen: next

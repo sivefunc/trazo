@@ -85,6 +85,18 @@ test('from: names a flow that does not exist, or a screen that flow never reache
   ])
 })
 
+test('from: a screen that only some platforms reach is an error on the others', () => {
+  assert.deepEqual(of('split-done'), [])
+  assert.deepEqual(of('from-web-only-screen'), [
+    {
+      line: 3,
+      severity: 'error',
+      code: 'from-screen',
+      message: 'The flow `split-done` never reaches the screen `done` on ios, android.',
+    },
+  ])
+})
+
 test('a value used before any earlier step saves it, and only there', () => {
   // The diagnostic points at the value that uses it (line 5), not at the step (line 4).
   assert.deepEqual(of('value-before-save'), [
