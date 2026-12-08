@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Trazo Example",
+    "slug": "trazo-example",
+    "version": "1.0.0",
+    "scheme": "trazoexample",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "dev.trazo.example",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "dev.trazo.example",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["expo-router", "expo-status-bar"]
+  }
+}

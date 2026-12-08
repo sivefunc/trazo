@@ -4,5 +4,13 @@
   "files": { "includes": ["examples/**", "packages/**"] },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
-  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noReactNativeRawText": { "level": "error", "options": { "skip": ["Title"] } }
+      }
+    }
+  }
 }

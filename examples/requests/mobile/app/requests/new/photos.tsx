@@ -1,0 +1,55 @@
+// new-photos
+import { launchImageLibraryAsync } from 'expo-image-picker'
+import { router } from 'expo-router'
+import { Image, StyleSheet, Text, View } from 'react-native'
+import { useSession } from '../../../src/session'
+import { Button, Screen, Title } from '../../../src/ui'
+
+const MAX_PHOTOS = 3
+
+export default function NewPhotos() {
+  const { draft, updateDraft } = useSession()
+
+  // The native photo library on iOS and Android; a file input on the web build.
+  async function addPhoto() {
+    const result = await launchImageLibraryAsync({ base64: true, quality: 0.3 })
+    const picked = result.assets?.[0]?.base64
+    if (!result.canceled && picked) updateDraft({ photos: [...draft.photos, picked] })
+  }
+
+  return (
+    <Screen>
+      <Title>Add photos</Title>
+      <Text testID="photos-count">
+        {draft.photos.length} of {MAX_PHOTOS}
+      </Text>
+      <View style={styles.photos}>
+        {draft.photos.map((photo, i) => (
+          <Image
+            // biome-ignore lint/suspicious/noArrayIndexKey: photos are only ever appended
+            key={i}
+            source={{ uri: `data:image/jpeg;base64,${photo}` }}
+            style={styles.photo}
+          />
+        ))}
+      </View>
+      <Button
+        testID="photos-add"
+        label="Add photo"
+        disabled={draft.photos.length >= MAX_PHOTOS}
+        onPress={addPhoto}
+      />
+      {/* Continuing without a photo is allowed. */}
+      <Button
+        testID="photos-continue"
+        label="Continue"
+        onPress={() => router.push('/requests/new/review')}
+      />
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  photos: { flexDirection: 'row', gap: 8 },
+  photo: { width: 96, height: 96, borderRadius: 8, backgroundColor: '#eee' },
+})

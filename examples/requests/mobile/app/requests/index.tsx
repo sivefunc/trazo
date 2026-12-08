@@ -1,0 +1,87 @@
+// my-requests: refreshes on focus and every 3 seconds, so a change made in the back office shows
+// up while the screen is open.
+import { Redirect, router, useFocusEffect } from 'expo-router'
+import { useCallback, useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { categoryNames, listRequests, type RequestSummary } from '../../src/api'
+import { useSession } from '../../src/session'
+import { Button, Screen, Title } from '../../src/ui'
+
+type Filter = 'open' | 'closed' | 'all'
+const filters: { id: Filter; label: string }[] = [
+  { id: 'open', label: 'Open' },
+  { id: 'closed', label: 'Closed' },
+  { id: 'all', label: 'All' },
+]
+
+export default function MyRequests() {
+  const { person } = useSession()
+  const [requests, setRequests] = useState<RequestSummary[] | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!person) return
+      const load = () => listRequests(person.personId).then(setRequests, () => {})
+      load()
+      const timer = setInterval(load, 3000)
+      return () => clearInterval(timer)
+    }, [person]),
+  )
+
+  if (!person) return <Redirect href="/" />
+
+  const shown = (requests ?? []).filter(
+    (r) => filter === 'all' || (filter === 'closed') === (r.status === 'closed'),
+  )
+
+  return (
+    <Screen>
+      <Title>My requests</Title>
+      <View style={styles.filters}>
+        {filters.map((f) => (
+          <Button
+            key={f.id}
+            testID={`requests-filter-${f.id}`}
+            label={f.label}
+            selected={filter === f.id}
+            onPress={() => setFilter(f.id)}
+          />
+        ))}
+      </View>
+      {requests && shown.length === 0 ? (
+        <Text testID="requests-empty">No requests here</Text>
+      ) : null}
+      {shown.map((r) => (
+        // The status is a sibling of the row, not inside it, so its text stays its own element.
+        <View key={r.id} style={styles.row}>
+          <Pressable
+            testID={`request-row-${r.id}`}
+            style={styles.rowButton}
+            onPress={() => router.push(`/requests/${r.id}`)}
+          >
+            <Text>
+              #{r.id} · {categoryNames[r.category]}
+            </Text>
+          </Pressable>
+          <Text testID={`request-status-${r.id}`} style={styles.status}>
+            {r.label}
+          </Text>
+        </View>
+      ))}
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  filters: { flexDirection: 'row', gap: 8 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+  },
+  rowButton: { flex: 1, padding: 14 },
+  status: { padding: 14, fontWeight: '600' },
+})
