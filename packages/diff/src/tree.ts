@@ -7,6 +7,8 @@ export type TreeChange =
   | { kind: 'text'; id?: string; role: string; from: string; to: string }
   | { kind: 'added' | 'removed'; id?: string; role: string; text?: string }
   | { kind: 'moved'; id?: string; role: string; text?: string; dx: number; dy: number } // tree units
+  /** The same id with another role: a button that became plain text. `role` is the new one. */
+  | { kind: 'role'; id?: string; role: string; from: string; text?: string }
 
 /** A change with the bounds of the nodes it is about, for matching pixel regions to it. */
 export interface PlacedChange {
@@ -30,6 +32,7 @@ interface Flat {
 }
 
 const MOVE_MIN = 8 // tree units
+const GENERIC = new Set(['group', 'text'])
 const SAME_SHIFT = 2
 
 const has = (s: string | undefined): s is string => s !== undefined && s.trim() !== ''
@@ -301,6 +304,10 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode, phone: b
       place({ kind: 'text', ...base(y), from: x.text, to: y.text }, pos(y), x, y)
     else if ((x.text === undefined) !== (y.text === undefined))
       place({ kind: 'text', ...base(y), from: x.text ?? '', to: y.text ?? '' }, pos(y), x, y)
+    // Only an id pairs nodes of two roles. `group` and `text` are both "no
+    // role": the iOS tree gives one id either from run to run, so only a real role counts.
+    if (x.role !== y.role && !(GENERIC.has(x.role) && GENERIC.has(y.role)))
+      place({ kind: 'role', ...named(y), from: x.role }, pos(y), x, y)
 
     const s = shiftOf(p)
     if (!s || Math.max(Math.abs(s[0]), Math.abs(s[1])) <= MOVE_MIN) continue
@@ -349,6 +356,8 @@ export function sentence(c: TreeChange): string {
       return `Added ${what(c.text)}${id}`
     case 'removed':
       return `Removed ${what(c.text)}${id}`
+    case 'role':
+      return `${c.from}${c.text === undefined ? '' : ` ${quote(c.text)}`} became ${c.role}${id}`
     case 'moved': {
       const way = [
         c.dy > 0 ? `down ${c.dy}` : c.dy < 0 ? `up ${-c.dy}` : '',

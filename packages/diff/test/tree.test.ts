@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ElementNode } from '@trazo/provider-api'
-import { diffTrees, diffTreesPlaced, sentence } from '../src/tree.ts'
+import { diffTrees, diffTreesPlaced, sentence, type TreeChange } from '../src/tree.ts'
 
 type Opts = { id?: string; text?: string; at?: [number, number, number, number] }
 const n = (role: string, o: Opts, children: ElementNode[] = []): ElementNode => {
@@ -237,4 +237,27 @@ test('a window that holds the keyboard and the app keeps the app, and leaves the
   assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'text', id: 'login-pin', role: 'text', from: '1234', to: '9999' },
   ])
+})
+
+test('a node that keeps its id but changes role says so', () => {
+  const node = (role: string) => ({
+    role: 'group',
+    bounds: [0, 0, 400, 800] as [number, number, number, number],
+    children: [
+      {
+        role,
+        id: 'review-send',
+        text: 'Send',
+        bounds: [10, 700, 380, 44] as [number, number, number, number],
+        children: [],
+      },
+    ],
+  })
+  const changes = diffTrees(node('button'), node('text'), true)
+  assert.deepEqual(changes, [
+    { kind: 'role', id: 'review-send', role: 'text', text: 'Send', from: 'button' },
+  ])
+  assert.equal(sentence(changes[0] as TreeChange), 'button "Send" became text (review-send)')
+  // group and text are both "no role": the iOS tree flips an id between them from run to run.
+  assert.deepEqual(diffTrees(node('group'), node('text'), true), [])
 })
