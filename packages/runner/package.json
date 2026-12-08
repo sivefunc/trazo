@@ -1,0 +1,18 @@
+{
+  "name": "@trazo/runner",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs flows across the app, the sites and the backend, with a capture after every step.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@trazo/format": "workspace:*",
+    "@trazo/provider-api": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}
