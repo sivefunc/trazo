@@ -76,7 +76,9 @@ trazo run new-request --platform web --from 3 --to 5 $C   # a slice of one flow
 ```
 
 iOS and Android need `--device`; Trazo never picks one. The runner starts the servers the config
-lists, keeps one app session for the whole run, and stores a screenshot and an element tree after
+lists (a server whose `ready` URL already answers is used as it is, and the `server … already up`
+line names the pid and folder of the process that answered: check it is the one you meant), keeps
+one app session for the whole run, and stores a screenshot and an element tree after
 every step, each step as soon as it ends.
 
 A run stopped with Ctrl-C or SIGTERM marks itself and its current flow `interrupted`, keeps the

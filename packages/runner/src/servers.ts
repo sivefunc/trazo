@@ -2,10 +2,13 @@
 // does not answer, and only the ones started here are stopped at the end, also on failure and on
 // Ctrl-C or SIGTERM (the whole process group, since commands are shell lines).
 
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { openSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import type { ServerConfig } from '@trazo/format'
+
+const run = promisify(execFile)
 
 /** Any HTTP answer below 500 counts: the server is up. */
 export async function answers(url: string): Promise<boolean> {
@@ -47,7 +50,11 @@ export function createServers(dir: string, logDir: string, log: (line: string) =
     for (const server of servers) {
       if (stopped) return
       if (await answers(server.ready)) {
-        log(`server ${server.name}: already up at ${server.ready}`)
+        // Any process on that port counts, so say which one answered.
+        const who = await whoListens(server.ready)
+        log(
+          `server ${server.name}: already up at ${server.ready}${who ? ` (${who})` : ''}; this run did not start it, and uses it as it is`,
+        )
         continue
       }
       if (stopped) return
@@ -90,6 +97,34 @@ export function createServers(dir: string, logDir: string, log: (line: string) =
       }
     },
     stop,
+  }
+}
+
+/**
+ * The process listening on a local URL's port, as "pid 123 in /its/folder", when `lsof` can tell;
+ * undefined for another host, or when it cannot.
+ */
+export async function whoListens(url: string): Promise<string | undefined> {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (!['127.0.0.1', 'localhost', '[::1]', '0.0.0.0'].includes(u.hostname)) return undefined
+  const port = u.port || (u.protocol === 'https:' ? '443' : '80')
+  try {
+    const pids = await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
+      timeout: 3000,
+    })
+    const pid = pids.stdout.trim().split('\n')[0]
+    if (!pid) return undefined
+    const cwd = await run('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'], { timeout: 3000 })
+      .then((r) => /^n(.+)$/m.exec(r.stdout)?.[1])
+      .catch(() => undefined)
+    return cwd ? `pid ${pid} in ${cwd}` : `pid ${pid}`
+  } catch {
+    return undefined
   }
 }
 
