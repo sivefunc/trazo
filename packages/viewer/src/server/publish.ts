@@ -49,8 +49,12 @@ export function imagesOf(model: Model): { thumbs: Set<string>; full: Set<string>
   }
   const thumbs = new Set(full)
   for (const v of model.visits) for (const it of v.items) if (it.image) thumbs.add(it.image)
-  // Highlight images are shown full size and never as thumbnails.
-  for (const c of model.changes) if (c.highlight) full.add(c.highlight)
+  // Highlight images are shown full size on the screen page and as thumbnails in the review list.
+  for (const c of model.changes)
+    if (c.highlight) {
+      full.add(c.highlight)
+      thumbs.add(c.highlight)
+    }
   return { thumbs, full }
 }
 
