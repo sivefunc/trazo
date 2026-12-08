@@ -14,7 +14,10 @@ module.exports = (config) =>
       const file = path.join(c.modRequest.platformProjectRoot, 'Podfile')
       const podfile = fs.readFileSync(file, 'utf8')
       if (!podfile.includes(LINE)) {
-        fs.writeFileSync(file, podfile.replace(/(react_native_post_install\([\s\S]*?\n\s*\))/, `$1\n${LINE}`))
+        fs.writeFileSync(
+          file,
+          podfile.replace(/(react_native_post_install\([\s\S]*?\n\s*\))/, `$1\n${LINE}`),
+        )
       }
       return c
     },
