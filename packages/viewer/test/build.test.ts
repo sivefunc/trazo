@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { openStore } from '@trazo/store'
-import { buildModel } from '../src/model/build.ts'
+import sharp from 'sharp'
+import { build, buildModel } from '../src/model/build.ts'
 import { latestCapture, runsAgo, visitAt, visitScreens } from '../src/model/query.ts'
 import { makeSample } from './fixture.ts'
 
@@ -166,6 +167,119 @@ test('a read-only model keeps the first line of a step error and URLs without th
     const local = await buildModel({ config, readOnly: false, cache: false, gitLog: false })
     assert.ok(JSON.stringify(local).includes('secret-code'))
     assert.ok(JSON.stringify(local).includes('line two'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('after an acceptance, later captures are compared with it once, not step by step', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-viewer-'))
+  try {
+    const { config } = await makeSample(dir)
+    // Runs 4 and 5: screen b drifts on, B2 (run 3) → C → D.
+    const store = openStore(join(dir, '.trazo'))
+    const box = async (color: string) =>
+      store.put(
+        new Uint8Array(
+          await sharp({ create: { width: 60, height: 120, channels: 4, background: '#ffffff' } })
+            .composite([
+              {
+                input: { create: { width: 30, height: 30, channels: 4, background: color } },
+                left: 15,
+                top: 45,
+              },
+            ])
+            .png()
+            .toBuffer(),
+        ),
+        'png',
+      )
+    const [a] = store.captures('mobile', 'a')
+    const [b] = store.captures('mobile', 'b')
+    for (const [id, color] of [
+      ['run-4', '#aa22dd'],
+      ['run-5', '#111111'],
+    ] as const) {
+      store.createRun({
+        id,
+        started: `2026-12-0${id.at(-1)}T10:00:00.000Z`,
+        machine: 'test',
+        platform: 'web',
+      })
+      const fr = store.addFlowRun(id, { name: 'two', hash: 'h' })
+      const step = (index: number, screen: string, image: string, tree: string) =>
+        store.addStep(fr, {
+          flow: 'two',
+          index,
+          target: 'mobile',
+          platform: 'web',
+          profile: 'web-390',
+          screen,
+          image,
+          tree,
+          result: 'ok',
+          ms: 10,
+        })
+      step(1, 'a', a?.image as string, a?.tree as string)
+      step(2, 'b', await box(color), b?.tree as string)
+      store.finishFlowRun(fr, 'ok')
+      store.finishRun(id, 'ok', `2026-12-0${id.at(-1)}T10:01:00.000Z`)
+    }
+    store.close()
+
+    const built = await build({ config, readOnly: false, gitLog: false })
+    const onB = (m: typeof built.model) =>
+      m.changes
+        .filter((c) => c.screen === 'mobile/b' && c.kind === 'changed')
+        .map((c) => `${c.from}→${c.to}${c.sinceAccepted ? ' since accepted' : ''}`)
+    // Nothing accepted: each step on its own.
+    assert.deepEqual(onB(built.model), ['run-2→run-3', 'run-3→run-4', 'run-4→run-5'])
+
+    // B2 accepted from run 3: one change from it to the newest capture, D in run 5.
+    const b3 = built.model.captures.find((c) => c.screen === 'mobile/b' && c.run === 'run-3')
+    const accepted = (run: string, image: string) => ({
+      screen: 'mobile/b',
+      profile: 'web-390',
+      image,
+      tree: b3?.tree as string,
+      by: 'person',
+      at: '2026-12-06T00:00:00.000Z',
+      run,
+    })
+    const m = await built.decide({ labels: [], accepted: [accepted('run-3', b3?.image as string)] })
+    assert.deepEqual(onB(m), ['run-2→run-3', 'run-3→run-5 since accepted'])
+    const drift = m.changes.find((c) => c.sinceAccepted)
+    assert.equal(drift?.before, b3?.image)
+    assert.equal(
+      drift?.after,
+      m.captures.find((c) => c.screen === 'mobile/b' && c.run === 'run-5')?.image,
+    )
+    assert.ok(drift?.highlight, 'the drift has its highlight image')
+
+    // A labeled step on the way stays, with its label.
+    const label = {
+      screen: 'mobile/b',
+      profile: 'web-390',
+      from: 'run-3',
+      to: 'run-4',
+      verdict: 'bug' as const,
+      reason: 'purple',
+      by: 'person',
+      at: '2026-12-06T00:00:00.000Z',
+    }
+    const labeled = await built.decide({
+      labels: [label],
+      accepted: [accepted('run-3', b3?.image as string)],
+    })
+    assert.deepEqual(onB(labeled), ['run-2→run-3', 'run-3→run-4', 'run-3→run-5 since accepted'])
+
+    // The newest capture accepted: nothing differs, and the history before it stays.
+    const d5 = m.captures.find((c) => c.screen === 'mobile/b' && c.run === 'run-5')
+    const latest = await built.decide({
+      labels: [],
+      accepted: [accepted('run-5', d5?.image as string)],
+    })
+    assert.deepEqual(onB(latest), ['run-2→run-3', 'run-3→run-4', 'run-4→run-5'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

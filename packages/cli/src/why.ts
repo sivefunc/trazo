@@ -42,7 +42,7 @@ interface Baseline {
   kind: 'accepted' | 'first'
   capture: ScreenCapture
   image: string
-  run?: string // the run it came from, when it is the first capture
+  run?: string // the run it came from (an accepted row from before runs were kept has none)
   flow?: string
   visit?: number
   at: string
@@ -61,8 +61,13 @@ async function whyProfile(
   const accepted = store.accepted(target, screen, profile)
   const first = visits.find((v) => toCapture(v.row))
   let baseline: Baseline | undefined
+  // The visit the accepted capture came from, so the latest run's same visit is compared first.
+  const from = accepted?.run
+    ? visits.find((v) => v.row.run === accepted.run && v.row.image === accepted.image)
+    : undefined
   if (accepted?.tree)
     baseline = {
+      ...(from ? { run: from.row.run, flow: from.flow, visit: from.visit } : {}),
       kind: 'accepted',
       capture: {
         target,

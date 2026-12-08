@@ -46,6 +46,10 @@ accepts (spec 6.8).
 
 - **Accept** makes the later run's capture of the screen the one new runs are compared with. It
   writes a row to the store's `accepted` table, by `person`, with the run it was accepted from.
+  After that, the review list does not show the screen's changes run by run: when the newest
+  capture differs from the accepted one, it shows one change, "Differs from what was accepted in
+  run N", from that run to the newest (a change in between that someone labeled stays too).
+  `trazo why` compares the same two captures.
   A change counts as accepted only by a row from its own run: when the same look comes back in a
   later run, that change waits for its own decision (the screen page's ✓ says which runs a look
   was accepted from). For a possible split, each new

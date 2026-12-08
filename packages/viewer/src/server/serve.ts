@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Config } from '@trazo/format'
 import { BUSY_MS, objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
-import { buildModel, readDecisionsFrom, storeDirOf } from '../model/build.ts'
+import { type Built, build, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
 import { capturesOf, latestIn } from '../model/query.ts'
 import type { Model } from '../model/types.ts'
@@ -174,15 +174,22 @@ export async function serve(opts: ServeOptions): Promise<Served> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
   const log = opts.log ?? (() => {})
-  const build = () => buildModel({ config, storeDir: dir, readOnly: false })
+  const make = () => build({ config, storeDir: dir, readOnly: false })
   let seen = storeSignature(dir)
-  let model: Model = await build()
+  let built: Built = await make()
+  let model: Model = built.model
   let modelJson = JSON.stringify(model)
   const rebuild = async () => {
     const now = storeSignature(dir)
-    model = await build()
+    built = await make()
+    model = built.model
     modelJson = JSON.stringify(model)
     seen = now
+  }
+  /** New decisions: an acceptance also changes what new captures are compared with (6.8). */
+  const decide = async () => {
+    model = await built.decide(readDecisionsFrom(dir))
+    modelJson = JSON.stringify(model)
   }
   /**
    * Before the model is sent: runs made since the last build are built in, and
@@ -199,15 +206,14 @@ export async function serve(opts: ServeOptions): Promise<Served> {
       return building
     }
     if (now.decisions !== seen.decisions) {
-      model = { ...model, ...readDecisionsFrom(dir) }
-      modelJson = JSON.stringify(model)
+      await decide()
       seen = now
     }
   }
   /**
    * Writes through the store's own functions; the store is opened only for the write. Accept
-   * and label change only the decisions, so only those are read again (a full build redoes the
-   * flow diffs and takes seconds).
+   * and label change only the decisions, so only those are applied again (a full build redoes
+   * the flow diffs and takes seconds; the comparisons with accepted captures are cached).
    */
   const write = async (f: (store: ReturnType<typeof openStore>) => void) => {
     const store = openStore(dir)
@@ -216,8 +222,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     } finally {
       store.close()
     }
-    model = { ...model, ...readDecisionsFrom(dir) }
-    modelJson = JSON.stringify(model)
+    await decide()
     seen = { ...seen, decisions: storeSignature(dir).decisions }
   }
 

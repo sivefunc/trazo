@@ -121,6 +121,83 @@ function numbered(shots: Shot[]): Map<string, (Shot & { visit: number })[]> {
   return out
 }
 
+/** A screen's accepted capture, as the model's decisions list it. */
+export interface AcceptedCapture {
+  screen: string // target/name
+  profile: string
+  image: string
+  tree: string // '' when the row has none
+  run?: string
+}
+
+/**
+ * Spec 6.8: new captures are compared with the accepted one. For each screen and profile whose
+ * newest accepted capture (the last row) has a later capture, the changes after the acceptance
+ * (`changed` and `masked`, unless someone labeled them) are dropped, and one `changed` change
+ * from the accepted run to the newest run is added when the newest capture has a pixel region
+ * against the accepted one: the same rule as `trazo why`'s "differs".
+ */
+export async function sinceAccepted(
+  base: ModelChange[],
+  accepted: AcceptedCapture[],
+  labeled: (c: ModelChange) => boolean,
+  input: Pick<ChangesInput, 'runs' | 'shots' | 'load' | 'dir' | 'cache'>,
+): Promise<ModelChange[]> {
+  const order = new Map(input.runs.map((r, i) => [r, i]))
+  const at = (run: string) => order.get(run) ?? -1
+  const latest = new Map<string, AcceptedCapture>()
+  for (const a of accepted) latest.set(`${a.screen}|${a.profile}`, a)
+  const changes = new Map(base.map((c) => [c.id, c]))
+  const visits = [...numbered(input.shots).values()].flat()
+  for (const a of latest.values()) {
+    if (!a.tree) continue
+    const list = visits.filter((s) => s.screen === a.screen && s.profile === a.profile)
+    // A row from before acceptances kept their run: the last run that still looked like it.
+    const run = a.run ?? list.filter((s) => s.image === a.image).at(-1)?.run
+    const was = list.find((s) => s.run === run && s.image === a.image)
+    if (run === undefined || !was) continue
+    // A site's data comes from the app that ran with it: compare within that app profile. In
+    // the newest run, the same visit of the same flow, else its first visit (as `trazo why`).
+    const mine = list.filter((s) => s.app === was.app)
+    const last = mine.reduce((r, s) => (at(s.run) > at(r) ? s.run : r), run)
+    const inLast = mine.filter((s) => s.run === last)
+    const newest = inLast.find((s) => s.flow === was.flow && s.visit === was.visit) ?? inLast[0]
+    if (!newest || at(newest.run) <= at(run)) continue
+    for (const [id, c] of changes)
+      if (
+        c.screen === a.screen &&
+        c.profile === a.profile &&
+        (c.kind === 'changed' || c.kind === 'masked') &&
+        at(c.from) >= at(run) &&
+        !labeled(c)
+      )
+        changes.delete(id)
+    if (newest.image === a.image) continue
+    const s = await summary(was, newest, input as ChangesInput)
+    if (s.changed === 0 && s.moved === 0 && !s.sizeChanged) continue
+    const id = `${a.screen}|${a.profile}|${run}|${newest.run}`
+    changes.set(id, {
+      id,
+      screen: a.screen,
+      profile: a.profile,
+      from: run,
+      to: newest.run,
+      kind: 'changed',
+      sentences: s.sentences,
+      changed: s.changed,
+      moved: s.moved,
+      ...(s.highlight ? { highlight: s.highlight } : {}),
+      before: was.image,
+      after: newest.image,
+      flows: [newest.flow],
+      sinceAccepted: true,
+    })
+  }
+  return [...changes.values()].sort(
+    (x, y) => at(x.to) - at(y.to) || x.screen.localeCompare(y.screen),
+  )
+}
+
 export async function computeChanges(input: ChangesInput): Promise<ModelChange[]> {
   const order = new Map(input.runs.map((r, i) => [r, i]))
   const at = (run: string) => order.get(run) ?? -1

@@ -221,9 +221,14 @@ export function setModel(model: Model): void {
     const pct = share ? Number(share[1]) : undefined
     const related = c.related ?? []
     const regions = c.changed + c.moved
+    const what =
+      c.sentences.join(' · ') || `${regions} area${regions === 1 ? '' : 's'} of pixels changed`
+    // Compared with the accepted capture (spec 6.8), not with the run before: said once.
     const reason =
       c.kind === 'changed'
-        ? c.sentences.join(' · ') || `${regions} area${regions === 1 ? '' : 's'} of pixels changed`
+        ? c.sinceAccepted
+          ? `Differs from what was accepted in run ${runOrder(model, c.from) + 1}: ${what}`
+          : what
         : c.kind === 'masked'
           ? 'Only masked areas changed, so nothing is reported.'
           : c.kind === 'new'

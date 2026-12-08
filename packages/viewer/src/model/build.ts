@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type Config, loadFlows } from '@trazo/format'
 import { BUSY_MS, flowRunState, objectPath, runState } from '@trazo/store'
-import { computeChanges, type Shot } from './changes.ts'
+import { computeChanges, type Shot, sinceAccepted } from './changes.ts'
 import { repoLogs } from './commits.ts'
-import type { Capture, Model, ModelRun, Visit } from './types.ts'
+import type { Capture, Model, ModelChange, ModelRun, Visit } from './types.ts'
 
 export interface BuildOptions {
   config: Config
@@ -77,18 +77,48 @@ export function storeDirOf(config: Config): string {
   return resolve(config.dir, config.store)
 }
 
+export type Decisions = Pick<Model, 'labels' | 'accepted'>
+
+/**
+ * A built model, and how to apply new decisions to it without building it again: an acceptance
+ * changes which captures new runs are compared with (spec 6.8), so the changes are redone too.
+ */
+export interface Built {
+  model: Model
+  decide(decisions: Decisions): Promise<Model>
+}
+
 export async function buildModel(opts: BuildOptions): Promise<Model> {
+  return (await build(opts)).model
+}
+
+export async function build(opts: BuildOptions): Promise<Built> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
   const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true, timeout: BUSY_MS })
+  let built: { model: Model; base: ModelChange[]; input: Parameters<typeof sinceAccepted>[3] }
   try {
-    return await fromDb(db, dir, opts)
+    built = await fromDb(db, dir, opts)
   } finally {
     db.close()
   }
+  const decide = async (d: Decisions): Promise<Model> => {
+    const labeled = (c: ModelChange) =>
+      d.labels.some(
+        (l) =>
+          l.screen === c.screen && l.profile === c.profile && l.from === c.from && l.to === c.to,
+      )
+    const changes = await sinceAccepted(built.base, d.accepted, labeled, built.input)
+    return { ...built.model, ...d, changes }
+  }
+  return { model: await decide(built.model), decide }
 }
 
-async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promise<Model> {
+async function fromDb(
+  db: DatabaseSync,
+  dir: string,
+  opts: BuildOptions,
+): Promise<{ model: Model; base: ModelChange[]; input: Parameters<typeof sinceAccepted>[3] }> {
   const { config } = opts
   const cols = new Set(
     (db.prepare('PRAGMA table_info(steps)').all() as { name: string }[]).map((c) => c.name),
@@ -268,22 +298,23 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
   const { labels, accepted } = readDecisions(db)
 
   const flowResult = new Map(flowRunRows.map((f) => [`${f.run}|${f.flow}`, f.result ?? undefined]))
-  const changes = await computeChanges({
+  const input = {
     runs: runs.map((r) => r.id),
     shots,
     visits,
-    flowResult: (run, flow) => flowResult.get(`${run}|${flow}`),
-    load: async (hash) => readObject(dir, hash),
+    flowResult: (run: string, flow: string) => flowResult.get(`${run}|${flow}`),
+    load: async (hash: string) => readObject(dir, hash),
     dir,
     cache: opts.cache ?? true,
-  })
+  }
+  const changes = await computeChanges(input)
 
   const repos = Object.fromEntries(
     Object.entries(config.repos ?? {}).map(([name, d]) => [name, resolve(config.dir, d)]),
   )
   const log = opts.gitLog === false ? [] : await repoLogs(runs, repos)
 
-  return {
+  const model: Model = {
     readOnly: opts.readOnly,
     built: new Date().toISOString(),
     targets: Object.values(config.targets).map((t) => ({
@@ -312,6 +343,7 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
     accepted,
     log,
   }
+  return { model, base: changes, input }
 }
 
 /** The people's and agents' decisions: labels and accepted captures, oldest first. */

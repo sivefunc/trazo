@@ -391,6 +391,7 @@ Between two runs of a flow:
 ### 6.8 Accepting changes
 
 - Each screen has an accepted capture. New captures are compared against it, and against the previous run.
+  - As built: until a screen has an accepted capture, the viewer lists each change between consecutive runs. Once it has one, the changes after it are not listed one by one; when the newest capture has a pixel region against the accepted one, the review list shows one change, "Differs from what was accepted in run N", from the accepted run to the newest. A change after the acceptance that someone labeled stays listed. The newest capture is the same visit of the same flow as the accepted one, else the newest run's first visit, and `trazo why` uses the same rule ("differs" or "matches the baseline").
 - Agents can label a change ("intended" or "bug", with a reason). Only a person can accept, and only from the viewer running locally (`serve`). The CLI has no accept command, and the agent guide says agents must not accept.
 
 ### 6.9 Viewer
