@@ -10,6 +10,12 @@ import type { Rect } from './regions.ts'
 
 export type MaskSpec = MaskItem
 
+/** The width in a PNG's header; 0 when the bytes are not a PNG. */
+export function pngWidth(png: Uint8Array): number {
+  if (png.length < 24 || png[0] !== 0x89 || png[1] !== 0x50) return 0
+  return new DataView(png.buffer, png.byteOffset, png.length).getUint32(16)
+}
+
 /** The first node, depth first, that has bounds. */
 function rootBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
   if (tree.bounds) return tree.bounds

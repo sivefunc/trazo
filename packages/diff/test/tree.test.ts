@@ -220,3 +220,19 @@ test('a node that moved alone among nodes that did not is still a move', () => {
   )
   assert.deepEqual(diffTrees(a, b), [{ kind: 'moved', role: 'text', text: 'Two', dx: 0, dy: 40 }])
 })
+
+test('a window that holds the keyboard and the app keeps the app, and leaves the keyboard out', () => {
+  const keys = n('group', { id: 'com.google.android.inputmethod.latin:id/keyboard_holder' }, [
+    row(600, { text: '1' }, 'button'),
+  ])
+  const window = (text: string, withKeys: boolean) =>
+    n('group', { at: [0, 0, 390, 844] }, [
+      row(100, { id: 'login-pin', text }),
+      ...(withKeys ? [keys] : []),
+    ])
+  const a = screen(window('1234', false))
+  const b = screen(window('9999', true))
+  assert.deepEqual(diffTrees(a, b), [
+    { kind: 'text', id: 'login-pin', role: 'text', from: '1234', to: '9999' },
+  ])
+})

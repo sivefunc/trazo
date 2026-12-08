@@ -3,7 +3,7 @@
 
 import type { ElementNode } from '@trazo/provider-api'
 import sharp from 'sharp'
-import { scaleOf, toPixels } from './masks.ts'
+import { pngWidth, scaleOf, toPixels } from './masks.ts'
 import { diffImages, type PixelDiff } from './pixels.ts'
 import { intersection, type Rect } from './regions.ts'
 import { diffTreesPlaced, flatten, sentence, systemBars, type TreeChange } from './tree.ts'
@@ -92,12 +92,6 @@ async function dominant(
 
 const COLOR_DISTANCE = 40
 
-/** The width in a PNG's header; 0 when the bytes are not a PNG. */
-function pngWidth(png: Uint8Array): number {
-  if (png.length < 24 || png[0] !== 0x89 || png[1] !== 0x50) return 0
-  return new DataView(png.buffer, png.byteOffset, png.length).getUint32(16)
-}
-
 export async function diffScreen(
   a: ScreenCapture,
   b: ScreenCapture,
@@ -175,8 +169,14 @@ export async function diffScreen(
     explained.push(...s.rects)
   }
 
+  // The strip only the larger screenshot has is what the size sentence says.
+  const common = [
+    Math.min(pixels.sizeA[0], pixels.sizeB[0]),
+    Math.min(pixels.sizeA[1], pixels.sizeB[1]),
+  ] as const
+  const inStrip = (r: Rect) => r[0] >= common[0] || r[1] >= common[1]
   for (const r of pixels.changed) {
-    if (covered(r, explained)) continue
+    if (covered(r, explained) || (pixels.sizeChanged && inStrip(r))) continue
     const label = nodeAt(treeB, scaleB, r) ?? nodeAt(treeA, scaleA, r)
     sentences.push(label ? `looks different: ${label}` : `something changed at ${r[0]},${r[1]}`)
   }

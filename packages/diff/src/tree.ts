@@ -54,6 +54,10 @@ const isKeyboard = (n: ElementNode) =>
 // Only the Android keyboard has a window of its own to drop.
 const holdsKeyboard = (n: ElementNode): boolean =>
   (n.id !== undefined && KEYBOARD.test(n.id)) || n.children.some(holdsKeyboard)
+// The app's own ids are its testIDs, which have no `package:` prefix as system ids do. A window
+// that holds one is the app's, keyboard or not: only the keyboard's own nodes leave it.
+const holdsApp = (n: ElementNode): boolean =>
+  (n.id !== undefined && !n.id.includes(':') && !isKeyboard(n)) || n.children.some(holdsApp)
 
 function firstBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
   if (tree.bounds) return tree.bounds
@@ -100,7 +104,7 @@ export function flatten(tree: ElementNode): Flat[] {
   const band = statusBand(tree)
   const walk = (n: ElementNode, parentText: string | undefined) => {
     if (isSystemBar(n, band) || isKeyboard(n)) return
-    if (n !== tree && tree.children.includes(n) && holdsKeyboard(n)) return
+    if (n !== tree && tree.children.includes(n) && holdsKeyboard(n) && !holdsApp(n)) return
     let text = parentText
     if (has(n.text) || has(n.id)) {
       const t = has(n.text) ? squash(n.text) : undefined

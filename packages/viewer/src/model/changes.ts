@@ -53,7 +53,7 @@ const capture = (s: Shot): ScreenCapture => ({
 })
 
 /** Part of the cache key: raise it when `@trazo/diff` changes what it says, so old entries are redone. */
-const DIFF_VERSION = 3
+const DIFF_VERSION = 4
 
 /** One screen's diff, from the cache when both captures were compared before. */
 async function summary(a: Shot, b: Shot, input: ChangesInput): Promise<Summary> {
