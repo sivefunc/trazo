@@ -32,7 +32,7 @@ function project(flows: Record<string, string[]>) {
   return loadConfig(join(dir, 'flows.config.yaml'))
 }
 
-type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws'
+type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still'
 
 /**
  * A session whose screen is the text of the last named step. `behave` says what a step does
@@ -41,11 +41,20 @@ type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws'
 function fakeProvider(behave: Record<string, Behavior> = {}) {
   let screen = ''
   let broken: Behavior | undefined
-  const tree = (): ElementNode => ({
-    role: 'group',
-    bounds: [0, 0, 100, 100],
-    children: [{ role: 'text', text: screen, bounds: [0, 0, 100, 10], children: [] }],
-  })
+  // 'slides': the screen is still sliding in for the next reads (its x goes 30, 20, 10, 0).
+  // 'never-still': it moves on every read.
+  let moving = 0
+  let forever = false
+  let x = 0
+  const tree = (): ElementNode => {
+    if (forever) x += 1
+    else x = moving > 0 ? moving-- * 10 : 0
+    return {
+      role: 'group',
+      bounds: [0, 0, 100, 100],
+      children: [{ role: 'text', text: screen, bounds: [x, 0, 100, 10], children: [] }],
+    }
+  }
   const session: Session = {
     profile: 'web-390',
     async relaunch() {
@@ -56,11 +65,13 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
       broken = b === 'tree-throws' || b === 'shot-throws' ? b : undefined
       if (b === 'fail') return { ok: false, error: 'Next is not on the screen.', ms: 1 }
       if (b !== 'stay' && s.screen !== undefined) screen = s.screen
+      moving = b === 'slides' ? 3 : 0
+      forever = b === 'never-still'
       return { ok: true, ms: 1 }
     },
     async screenshot() {
       if (broken === 'shot-throws') throw new Error('the device went away')
-      return new Uint8Array([1, 2, 3])
+      return new Uint8Array([x])
     },
     async tree() {
       if (broken === 'tree-throws') throw new Error('inspect_screen timed out')
@@ -87,13 +98,17 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
 
 /** The store in memory. `throwOn` makes `addStep` throw once, for the step with that index. */
 function fakeStore(throwOn?: number) {
+  const puts: Uint8Array[] = []
   const runs = new Map<string, { result?: FlowOutcome }>()
   const flowRuns: { name: string; result?: FlowOutcome }[] = []
   const steps: (StepRecord & { flowRun: number })[] = []
   let thrown = false
   const store: StoreWriter = {
     dir: join(root, 'store'),
-    put: () => 'f'.repeat(64),
+    put: (bytes: Uint8Array) => {
+      puts.push(bytes)
+      return 'f'.repeat(64)
+    },
     createRun: (r) => void runs.set(r.id, {}),
     addCommit() {},
     addFlowRun(_run, f) {
@@ -116,7 +131,7 @@ function fakeStore(throwOn?: number) {
       if (r) r.result = result
     },
   }
-  return { store, runs, flowRuns, steps }
+  return { store, runs, flowRuns, steps, puts }
 }
 
 const quick = { platform: 'web' as const, arrivalMs: 300 }
@@ -260,4 +275,35 @@ test('a screen that cannot be read or saved fails its step', async () => {
     '1 start ok',
     '2 form failed: The screenshot or element tree could not be saved: the device went away',
   ])
+})
+
+test('a capture waits for the screen to stand still, and gives up on one that never does', async () => {
+  const config = project({ f: [step('form'), step('done')] })
+  const sliding = fakeStore()
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider({ 'f:3': 'slides' }),
+    store: sliding.store,
+  })
+  assert.equal(r.result, 'ok')
+  // The last capture is step 3's: its screenshot and its tree are of the screen at rest (x 0).
+  const [png, json] = sliding.puts.slice(-2)
+  assert.deepEqual([...(png ?? [])], [0])
+  const settled = JSON.parse(new TextDecoder().decode(json)) as ElementNode
+  assert.equal(settled.children[0]?.bounds?.[0], 0)
+
+  const restless = fakeStore()
+  const started = Date.now()
+  const r2 = await run({
+    ...quick,
+    settleMs: 400,
+    config,
+    flows: ['f'],
+    providers: fakeProvider({ 'f:3': 'never-still' }),
+    store: restless.store,
+  })
+  assert.equal(r2.result, 'ok')
+  assert.ok(Date.now() - started < 3000, 'a screen that never stands still does not hold the run')
 })

@@ -103,9 +103,13 @@ export interface RunOptions {
   onStep?: (step: StepRecord) => void // each captured step as it finishes, for live output
   /** How long the arrival check waits; tests shorten it. Default 5000 ms. */
   arrivalMs?: number
+  /** How long a capture waits for the screen to stand still. Default 3000 ms. */
+  settleMs?: number
 }
 
 const ARRIVAL_MS = 5000
+const SETTLE_MS = 3000
+const SETTLE_POLL_MS = 150
 /** On a signal, how long the sessions get to stop, and how long the caller gets to print. */
 const STOP_MS = 10_000
 const EXIT_GRACE_MS = 1000
@@ -405,6 +409,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 )
               }
               tree ??= await session.tree()
+              if (capture) tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log)
               // Only a step that names a screen is the baseline for the next arrival check:
               // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
               if (record.screen !== undefined)
@@ -504,6 +509,36 @@ async function arrival(
       return tree
     }
     await new Promise((r) => setTimeout(r, 250))
+  }
+}
+
+/**
+ * The screen once it stands still. The arrival check passes as soon as the landmarks are there,
+ * and on a phone that can be in the middle of a transition: the screen before it, and its
+ * keyboard, still sliding out, so a capture shows both. The tree is read again until two reads
+ * in a row are the same, bounds included. A screen that never stands still (a clock, a spinner)
+ * is kept as it is when the time is up, and the log says so.
+ */
+async function settle(
+  session: Session,
+  first: ElementNode,
+  waitMs: number,
+  log: (line: string) => void,
+): Promise<ElementNode> {
+  const until = Date.now() + waitMs
+  let tree = first
+  let shape = JSON.stringify(tree)
+  for (;;) {
+    await new Promise((r) => setTimeout(r, SETTLE_POLL_MS))
+    const next = await session.tree()
+    const nextShape = JSON.stringify(next)
+    if (nextShape === shape) return next
+    tree = next
+    shape = nextShape
+    if (Date.now() > until) {
+      log(`the screen was still moving after ${waitMs} ms; captured as it was`)
+      return tree
+    }
   }
 }
 
