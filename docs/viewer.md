@@ -1,0 +1,94 @@
+# The viewer
+
+The viewer shows a project's history in a browser: the map of its flows at any run, what changed
+between two runs, each screen's captures with four ways to compare them, and each run's steps.
+It is one web app (`packages/viewer`) over one JSON model built from the store, the config and the
+flow files.
+
+It runs two ways:
+
+|                  | `trazo serve`                                  | `trazo publish --out <dir>`         |
+| ---------------- | ---------------------------------------------- | ----------------------------------- |
+| What             | A local server on `127.0.0.1`                  | A folder of static files            |
+| Who              | The person on the machine that holds the store | Anyone the folder is shared with    |
+| Accept and label | Yes                                            | No: read-only                       |
+| Model            | Built on start                                 | Built once, written to `model.json` |
+
+Build the app once (and again after changing `packages/viewer/app`):
+
+```bash
+bun run --cwd packages/viewer build
+```
+
+## `trazo serve`
+
+```bash
+node packages/cli/src/main.ts serve --config examples/requests/flows.config.yaml [--port 4300]
+```
+
+Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, and takes writes only from
+its own page.
+
+Building the model diffs every pair of consecutive captures. The first build on a store takes a
+while; the pixel and tree diffs are then kept in the store's `objects/`, keyed by both captures,
+so the next build only redoes what is new. Renames, merges and splits are worked out on every
+build and never stored. `serve` also keeps the thumbnails it makes (360 px wide WebP) next to the
+screenshots. The model also lists, for each repo in the config, the commits between the commits
+the runs recorded (`git log`), so the screen page can show what landed between two runs.
+
+### Accept, undo and label
+
+These exist only in the local viewer. Agents label from the CLI (`trazo label`); only a person
+accepts (spec 6.8).
+
+- **Accept** makes the later run's capture of the screen the one new runs are compared with. It
+  writes a row to the store's `accepted` table, by `person`. For a possible split, each new
+  screen's capture is accepted. A screen that is gone has no capture, so it is labeled instead.
+- **Undo accept** (in the "⋯" menu) removes that row; the screen goes back to the capture
+  accepted before it.
+- **Label as bug / intended** asks for a reason and writes a row to `labels`, by `person`. Labels
+  are history: a newer label shows instead of an older one, and none is deleted.
+
+A change is "waiting for a person" until a person accepts it or labels it. An agent's label is
+advice: the change still waits. Masked changes (only masked areas moved) never wait.
+
+Keys on the Review page: `J` / `K` next and previous, `A` accept, `X` label as bug, `Enter` open.
+`?` lists every key.
+
+## `trazo publish`
+
+```bash
+node packages/cli/src/main.ts publish --out ./viewer-site --config examples/requests/flows.config.yaml
+```
+
+The folder holds:
+
+- the built app (`index.html`, `assets/`)
+- `model.json`, built with `readOnly: true`
+- `thumbs/<hash>.webp`, a thumbnail of every screenshot the model names
+- `objects/<hash>.png`, the full screenshots and the highlight images the screen page shows
+- `.trazo-export`, which marks the folder as an export
+
+Nothing else leaves the store: no element trees, logs, replays or database. For the sample (20
+runs) the folder is about 40 MB.
+
+`--out` must be a new folder, an empty one, or an earlier export, which is replaced. Any other
+folder is refused before anything is built.
+
+Every path in the app is relative, so the folder works from any host that serves static files,
+under any path. `publish` does not upload: where the folder is hosted is the project's call.
+
+### What is read-only when hosted
+
+The hosted viewer shows a "Read-only" chip and has no Accept, Undo or Label buttons; the keys
+for them do nothing. Everything else works as it does locally: the map and its time slider, the
+screen page and its four diff modes, the review list and its filters, the runs. Decisions made
+locally show up in the next export.
+
+## Not in the viewer yet
+
+- **Coverage placeholders**: grey screens for routes no flow reaches (spec 6.9).
+- **Shot mode**: rendering one view to a PNG for reports.
+- **Uploading**: `publish` writes a folder and stops.
+- The element tree of a capture is not shown on the screen page; `trazo screens` and
+  `trazo diff --json` print it.

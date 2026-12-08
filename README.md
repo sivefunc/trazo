@@ -7,6 +7,9 @@ them as a map and shows what changed between runs.
 Status: early. The design is in [`docs/design/design.md`](docs/design/design.md).
 The library itself does not exist yet; this repository holds the sample product it is shown on.
 
+The viewer (`trazo serve` locally, `trazo publish` for a read-only folder) is described in
+[`docs/viewer.md`](docs/viewer.md).
+
 ## The sample: `examples/requests/`
 
 People ask for help with a problem, staff review the request, a partner office meets the person,
