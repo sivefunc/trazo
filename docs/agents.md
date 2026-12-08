@@ -2,8 +2,8 @@
 
 How a coding agent writes a flow, runs it, reads what changed and labels it. The worked example is
 the sample in `examples/requests/`. Every command takes `--config <path to flows.config.yaml>`
-(found upward from the current folder when left out) and `--json`, which prints data with stable
-keys and absolute paths. Without `--json` each command prints one plain line per item.
+(found upward from the current folder when left out). Every command but `serve` takes `--json`,
+which prints data with stable keys and absolute paths. Without `--json` each command prints one plain line per item.
 
 Exit codes: `0` ok; `1` the thing asked about failed, or has a `bug` label; `2` the input is wrong
 (an unknown run, screen or option, or a flow that does not validate).

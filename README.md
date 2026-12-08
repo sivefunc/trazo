@@ -4,11 +4,26 @@ One YAML flow format for end-to-end tests, compiled to Maestro (iOS, Android) an
 (web). One flow can cross an app, web sites and a backend. Trazo keeps every run's screens, draws
 them as a map and shows what changed between runs.
 
-Status: early. The design is in [`docs/design/design.md`](docs/design/design.md).
-The library itself does not exist yet; this repository holds the sample product it is shown on.
+Status: v1, tried on the sample product in this repository and not yet on a real one. The
+design, with notes on what was built and what was left out, is in
+[`docs/design/design.md`](docs/design/design.md).
 
-The viewer (`trazo serve` locally, `trazo publish` for a read-only folder) is described in
-[`docs/viewer.md`](docs/viewer.md).
+What is built, in `packages/`: the flow format and its checks, the Maestro and Playwright
+providers, the runner, the store, the screen and flow diffs, the `trazo` command and the viewer.
+
+```bash
+bun install
+alias trazo='node packages/cli/src/main.ts'
+C='--config examples/requests/flows.config.yaml'
+trazo validate $C                                       # check every flow
+trazo run login --platform web $C                       # run flows (iOS and Android need --device)
+trazo runs --limit 2 $C                                 # the latest runs
+trazo diff <runA> <runB> $C                             # what changed between two runs
+trazo serve $C                                          # the viewer, on 127.0.0.1
+```
+
+How an agent writes, runs and reads flows: [`docs/agents.md`](docs/agents.md). The viewer
+(`trazo serve` locally, `trazo publish` for a read-only folder): [`docs/viewer.md`](docs/viewer.md).
 
 ## The sample: `examples/requests/`
 
