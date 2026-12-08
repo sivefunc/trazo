@@ -10,28 +10,28 @@ import {
   flowYaml,
 } from './compile.ts'
 
-export function replayFlow(appId: string, steps: ResolvedStep[], ctx: CompileContext): string {
+export function replayFlow(appId: string, flows: ResolvedStep[][], ctx: CompileContext): string {
   const commands: Command[] = []
-  let previous = Number.POSITIVE_INFINITY
-  for (const step of steps) {
-    if (step.index <= previous) commands.push({ launchApp: { appId, clearState: true } })
-    previous = step.index
-    let pieces: ReturnType<typeof compileStep>
-    try {
-      pieces = compileStep(step, ctx)
-    } catch {
-      continue // validate keeps unsupported actions out; nothing to replay
-    }
-    for (const p of pieces) {
-      if (p.kind === 'run') commands.push(...p.commands)
-      // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
-      else
-        commands.push({
-          extendedWaitUntil: {
-            visible: p.equals.length > 0 ? escapeRegExp(p.equals) : '.*',
-            timeout: p.timeout,
-          },
-        })
+  for (const steps of flows) {
+    if (steps.length > 0) commands.push({ launchApp: { appId, clearState: true } })
+    for (const step of steps) {
+      let pieces: ReturnType<typeof compileStep>
+      try {
+        pieces = compileStep(step, ctx)
+      } catch {
+        continue // validate keeps unsupported actions out; nothing to replay
+      }
+      for (const p of pieces) {
+        if (p.kind === 'run') commands.push(...p.commands)
+        // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
+        else
+          commands.push({
+            extendedWaitUntil: {
+              visible: p.equals.length > 0 ? escapeRegExp(p.equals) : '.*',
+              timeout: p.timeout,
+            },
+          })
+      }
     }
   }
   return flowYaml(appId, commands)

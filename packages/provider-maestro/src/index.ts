@@ -34,8 +34,12 @@ export { normalize } from './tree.ts'
 
 export function maestroProvider(): Provider {
   let version: Promise<string> | undefined
+  let known: string | undefined
   const getVersion = () => {
-    version ??= maestroVersion(maestroBin())
+    version ??= maestroVersion(maestroBin()).then((v) => {
+      known = v
+      return v
+    })
     return version
   }
 
@@ -43,7 +47,9 @@ export function maestroProvider(): Provider {
     async info(): Promise<ProviderInfo> {
       return {
         name: 'maestro',
-        version: await getVersion().catch(() => 'unknown'),
+        // Not awaited here: `maestro --version` starts a JVM, and validate only needs the capabilities.
+        // `start()` checks the version before any run.
+        version: known ?? 'checked when a session starts',
         platforms: ['ios', 'android'],
         // `upload` is missing on purpose: the native photo library is not a file chooser.
         actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'wait', 'open'],
@@ -66,7 +72,13 @@ export function maestroProvider(): Provider {
       await prepare(platform, opts.device).catch((e: unknown) => {
         opts.log(`The status bar could not be frozen: ${firstLine(e)}`)
       })
-      const maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
+      let maestro: Maestro
+      try {
+        maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
+      } catch (e) {
+        await restore(platform, opts.device).catch(() => {})
+        throw e
+      }
       return new PhoneSession(maestro, {
         platform,
         device: opts.device,
@@ -88,7 +100,9 @@ interface Setup {
   log: (line: string) => void
 }
 
-const notFound = (message: string) => /not found|no visible|not visible/i.test(message)
+// `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
+const notFound = (message: string) =>
+  /not found|no visible|not visible|Assertion is false/i.test(message)
 
 class PhoneSession implements Session {
   profile: string
@@ -202,11 +216,11 @@ class PhoneSession implements Session {
     }
   }
 
-  replay(steps: ResolvedStep[]): ReplayFile | undefined {
-    if (steps.length === 0) return undefined
+  replay(flows: ResolvedStep[][]): ReplayFile | undefined {
+    if (flows.every((f) => f.length === 0)) return undefined
     return {
       file: `replay-${this.setup.target.name}-${this.setup.platform}.yaml`,
-      content: replayFlow(this.setup.appId, steps, this.ctx),
+      content: replayFlow(this.setup.appId, flows, this.ctx),
     }
   }
 

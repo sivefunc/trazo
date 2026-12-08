@@ -253,11 +253,11 @@ class WebSession implements Session {
     })
   }
 
-  replay(steps: ResolvedStep[]): { file: string; content: string } | undefined {
-    if (steps.length === 0) return undefined
+  replay(flows: ResolvedStep[][]): { file: string; content: string } | undefined {
+    if (flows.every((f) => f.length === 0)) return undefined
     return {
       file: `replay-${this.target.name}.mjs`,
-      content: replayScript(steps, {
+      content: replayScript(flows, {
         target: this.target.name,
         base: this.base,
         viewport: this.viewport,

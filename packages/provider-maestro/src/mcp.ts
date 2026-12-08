@@ -64,7 +64,13 @@ export class Maestro {
     } catch (e) {
       throw new Error(`\`maestro mcp\` did not start: ${firstLine(e)}`)
     }
-    const { tools } = await client.listTools()
+    let tools: { name: string }[]
+    try {
+      ;({ tools } = await client.listTools())
+    } catch (e) {
+      await client.close().catch(() => {})
+      throw new Error(`\`maestro mcp\` did not list its tools: ${firstLine(e)}`)
+    }
     const names = new Set(tools.map((t) => t.name))
     const missing = NEEDED_TOOLS.filter((t) => !names.has(t))
     if (missing.length > 0) {

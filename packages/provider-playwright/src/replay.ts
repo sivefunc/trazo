@@ -56,16 +56,12 @@ function expectation(e: Expect): string {
   return `await textEquals(${loc(e.text.of)}, ${j(e.text.equals)}, ${timeout})`
 }
 
-export function replayScript(steps: ResolvedStep[], setup: ReplaySetup): string {
+export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): string {
   const join = (path: string) => `${setup.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   const body: string[] = []
-  let previous = Number.POSITIVE_INFINITY
-  for (const step of steps) {
-    // The index starts again at 1 with each flow, and each flow starts fresh.
-    if (step.index <= previous) {
-      body.push('', '// A new flow starts fresh.', 'await relaunch()')
-    }
-    previous = step.index
+  for (const step of flows.flatMap((steps) => steps.map((s, i) => ({ ...s, first: i === 0 })))) {
+    // Each flow starts fresh.
+    if (step.first) body.push('', '// A new flow starts fresh.', 'await relaunch()')
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
     if (step.open !== undefined) body.push(`await page.goto(${j(join(step.open))})`)

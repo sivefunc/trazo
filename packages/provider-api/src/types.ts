@@ -43,7 +43,8 @@ export interface Session {
   tree(): Promise<ElementNode>
   /** For `save:`; '' when the element has no text. Throws when the element is not found. */
   read(selector: Selector): Promise<string>
-  replay(steps: ResolvedStep[]): ReplayFile | undefined
+  /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */
+  replay(flows: ResolvedStep[][]): ReplayFile | undefined
   stop(): Promise<void>
 }
 

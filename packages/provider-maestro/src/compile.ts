@@ -144,7 +144,8 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
 
 /** Commands as the YAML body of a Maestro flow. */
 export function commandsYaml(commands: Command[]): string {
-  return commands.length === 0 ? '' : stringify(commands)
+  // Maestro reads YAML 1.1, where a bare No, yes, on or 1:20 is not text: quote them.
+  return commands.length === 0 ? '' : stringify(commands, { version: '1.1' })
 }
 
 /** A Maestro flow: the `appId` header, `---`, then the commands. */

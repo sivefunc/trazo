@@ -62,6 +62,17 @@ test('an id with a text fallback compiles to the id, with the text as the retry'
   assert.deepEqual(piece.fallback, [{ tapOn: 'Go to My requests' }])
 })
 
+test('expect.visible with an id and a text also carries the text as its retry', () => {
+  const [piece] = compileStep(
+    step({ expect: [{ visible: { id: 'request-status', text: 'Approved' } }] }),
+    android,
+  )
+  assert.equal(piece?.kind, 'run')
+  if (piece?.kind !== 'run') return
+  assert.ok(piece.fallback, 'an expect with { id, text } must have a fallback')
+  assert.match(JSON.stringify(piece.fallback), /Approved/)
+})
+
 test('open drops the leading slash; expect.text is read, not compiled; upload is refused', () => {
   const pieces = compileStep(
     step({ open: '/requests/1001', expect: [{ text: { of: { id: 'sent-id' }, equals: '1001' } }] }),
@@ -80,9 +91,12 @@ test('the replay file relaunches the app at the start of each flow', () => {
   const yaml = replayFlow(
     'dev.example',
     [
-      step({ index: 1, do: [{ tap: { id: 'a' } }] }),
-      step({ index: 2, do: [{ tap: { id: 'b' } }] }),
-      step({ flow: 'y', index: 1, do: [{ tap: { id: 'c' } }] }),
+      [
+        step({ index: 1, do: [{ tap: { id: 'a' } }] }),
+        step({ index: 2, do: [{ tap: { id: 'b' } }] }),
+      ],
+      // A flow whose first step on this target comes late: still a fresh app.
+      [step({ flow: 'y', index: 7, do: [{ tap: { id: 'c' } }] })],
     ],
     android,
   )
