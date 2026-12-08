@@ -15,7 +15,14 @@ import { useTextScale } from './text'
 
 export function Screen({ children }: { children: ReactNode }) {
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      // iOS 26+ draws the header over the page; this keeps the page below it (and below the status bar).
+      contentInsetAdjustmentBehavior="automatic"
+      // Without this, the first tap on a button while a text field has focus only closes the keyboard.
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </ScrollView>
   )
