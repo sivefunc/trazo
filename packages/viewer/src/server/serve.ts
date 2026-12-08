@@ -5,8 +5,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
 import type { Config } from '@trazo/format'
-import { objectPath, openStore } from '@trazo/store'
+import { objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
 import { buildModel, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
@@ -66,8 +67,13 @@ class HttpError extends Error {
 }
 
 function send(res: ServerResponse, status: number, body: string | Uint8Array, type: string) {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' })
-  res.end(body)
+  res.writeHead(status, {
+    'content-type': type,
+    'cache-control': 'no-store',
+    'content-length': typeof body === 'string' ? Buffer.byteLength(body) : body.length,
+  })
+  // A HEAD answer has the headers only.
+  res.end(res.req?.method === 'HEAD' ? undefined : body)
 }
 
 const json = (res: ServerResponse, status: number, value: unknown) =>
@@ -131,16 +137,72 @@ function captureIn(model: Model, screen: string, profile: string, run: string, i
   return c
 }
 
+/**
+ * What the store holds, cheaply: `runs` changes when a run starts, ends or is found cut off;
+ * `decisions` when a label or an acceptance is written (also by `trazo label` from outside).
+ */
+export function storeSignature(dir: string): { runs: string; decisions: string } {
+  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true })
+  try {
+    const cols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map(
+      (c) => c.name,
+    )
+    const runs = db
+      .prepare(
+        `SELECT id, started, finished, result, ${cols.includes('pid') ? 'pid' : 'NULL'} AS pid
+         FROM runs ORDER BY id`,
+      )
+      .all() as unknown as {
+      id: string
+      started: string
+      finished: string | null
+      result: string | null
+      pid: number | null
+    }[]
+    const count = (table: string) =>
+      JSON.stringify(db.prepare(`SELECT count(*) AS n, max(at) AS at FROM ${table}`).get())
+    return {
+      runs: JSON.stringify(runs.map((r) => [r.id, r.finished, runState(r)])),
+      decisions: `${count('labels')}${count('accepted')}`,
+    }
+  } finally {
+    db.close()
+  }
+}
+
 export async function serve(opts: ServeOptions): Promise<Served> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
   const log = opts.log ?? (() => {})
   const build = () => buildModel({ config, storeDir: dir, readOnly: false })
+  let seen = storeSignature(dir)
   let model: Model = await build()
   let modelJson = JSON.stringify(model)
   const rebuild = async () => {
+    const now = storeSignature(dir)
     model = await build()
     modelJson = JSON.stringify(model)
+    seen = now
+  }
+  /**
+   * Before the model is sent: runs made since the last build are built in, and
+   * decisions written from outside (`trazo label`) are read again. One build at a time.
+   */
+  let building: Promise<void> | undefined
+  const fresh = async () => {
+    if (building) return building
+    const now = storeSignature(dir)
+    if (now.runs !== seen.runs) {
+      building = rebuild().finally(() => {
+        building = undefined
+      })
+      return building
+    }
+    if (now.decisions !== seen.decisions) {
+      model = { ...model, ...readDecisionsFrom(dir) }
+      modelJson = JSON.stringify(model)
+      seen = now
+    }
   }
   /**
    * Writes through the store's own functions; the store is opened only for the write. Accept
@@ -156,6 +218,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     }
     model = { ...model, ...readDecisionsFrom(dir) }
     modelJson = JSON.stringify(model)
+    seen = { ...seen, decisions: storeSignature(dir).decisions }
   }
 
   const server = createServer(async (req, res) => {
@@ -179,6 +242,8 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           await rebuild()
           return json(res, 200, { ok: true })
         }
+        // A write is checked against the store as it is now.
+        await fresh()
         if (path === '/api/accept') {
           // Every part is checked before anything is written, then all are written in one
           // transaction: a possible split is accepted whole or not at all.
@@ -198,6 +263,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
               acceptedBy: 'person',
               at,
               note,
+              run,
             }
           })
           await write((store) => store.acceptAll(rows))
@@ -220,7 +286,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           })
           let gone = 0
           await write((store) => {
-            gone = store.unacceptAll(parts)
+            gone = store.unacceptAll(parts, run)
           })
           if (gone === 0) throw new HttpError(404, `Nothing from run ${run} was accepted.`)
           for (const p of parts)
@@ -234,12 +300,23 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           if (verdict !== 'intended' && verdict !== 'bug')
             throw new HttpError(400, '`verdict` is `intended` or `bug`.')
           const { target, name } = split(screen)
+          // Only a screen, profile and runs the model has.
+          const profile = text(b, 'profile')
+          const from = text(b, 'from')
+          const to = text(b, 'to')
+          const known = model.screens.find((s) => s.key === screen)
+          if (!known) throw new HttpError(404, `There is no screen ${screen}.`)
+          if (!known.profiles.includes(profile))
+            throw new HttpError(404, `${screen} has no captures on ${profile}.`)
+          for (const id of [from, to])
+            if (!model.runs.some((r) => r.id === id))
+              throw new HttpError(404, `There is no run ${id}.`)
           const label = {
             target,
             screen: name,
-            profile: text(b, 'profile'),
-            runA: text(b, 'from'),
-            runB: text(b, 'to'),
+            profile,
+            runA: from,
+            runB: to,
             verdict,
             reason: text(b, 'reason'),
             labeledBy: 'person',
@@ -253,7 +330,10 @@ export async function serve(opts: ServeOptions): Promise<Served> {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'GET or POST.')
 
-      if (path === '/model.json') return send(res, 200, modelJson, TYPES['.json'] as string)
+      if (path === '/model.json') {
+        await fresh()
+        return send(res, 200, modelJson, TYPES['.json'] as string)
+      }
       const obj = /^\/objects\/([0-9a-f]{64})\.(png|json)$/.exec(path)
       if (obj) {
         const file = objectPath(dir, obj[1] as string, obj[2] as string)

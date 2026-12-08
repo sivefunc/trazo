@@ -42,6 +42,8 @@ export interface Model {
     by: string
     at: string
     note?: string
+    /** the run whose capture was accepted; absent in rows from before it was kept */
+    run?: string
   }[]
   /** the commits between the commits the runs recorded, per repo, from `git log` at build time */
   log: RepoLog[]

@@ -298,10 +298,15 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
       )
       .all() as unknown as (Model['labels'][number] & { target: string })[]
   ).map(({ target, ...l }) => ({ ...l, screen: `${target}/${l.screen}` }))
+  // A store from before acceptances kept their run has no such column (opened read-only).
+  const hasRun = (db.prepare('PRAGMA table_info(accepted)').all() as { name: string }[]).some(
+    (c) => c.name === 'run',
+  )
   const accepted = (
     db
       .prepare(
-        `SELECT target, screen, profile, image, tree, accepted_by AS "by", at, note
+        `SELECT target, screen, profile, image, tree, accepted_by AS "by", at, note,
+                ${hasRun ? 'run' : 'NULL'} AS run
          FROM accepted ORDER BY at`,
       )
       .all() as unknown as {
@@ -313,6 +318,7 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
       by: string
       at: string
       note: string | null
+      run: string | null
     }[]
   ).map((a) => ({
     screen: `${a.target}/${a.screen}`,
@@ -322,6 +328,7 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
     by: a.by,
     at: a.at,
     ...(a.note ? { note: a.note } : {}),
+    ...(a.run ? { run: a.run } : {}),
   }))
   return { labels, accepted }
 }

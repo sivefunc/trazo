@@ -93,3 +93,27 @@ test('the model: a run cut off with no result reads interrupted, with its flow',
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('"runs ago" counts the runs of the capture\'s platform only', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-viewer-'))
+  try {
+    const { config } = await makeSample(dir)
+    const store = openStore(join(dir, '.trazo'))
+    // Two iOS runs after web run 3, with no capture of the web screens.
+    for (const id of ['run-4', 'run-5']) {
+      store.createRun({
+        id,
+        started: `2026-12-0${id.at(-1)}T10:00:00.000Z`,
+        machine: 'm',
+        platform: 'ios',
+      })
+      store.finishRun(id, 'ok', `2026-12-0${id.at(-1)}T10:01:00.000Z`)
+    }
+    store.close()
+    const model = await buildModel({ config, readOnly: true, gitLog: false })
+    assert.equal(runsAgo(model, 'run-3', 'run-5'), 0)
+    assert.equal(runsAgo(model, 'run-2', 'run-5'), 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

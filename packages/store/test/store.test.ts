@@ -208,3 +208,26 @@ test('accepting several screens is all or nothing; undoing them removes all', ()
   assert.equal(store.unacceptAll(parts), 0)
   store.close()
 })
+
+test("an acceptance keeps its run; undo with a run takes that run's row, not an older one", () => {
+  const store = openStore(join(dir, 'accept-run'))
+  const row = (image: string, run: string | null, at: string) => ({
+    target: 'mobile',
+    screen: 'home',
+    profile: 'web-390',
+    image,
+    tree: null,
+    acceptedBy: 'person',
+    at,
+    note: null,
+    run,
+  })
+  // A → B accepted from run 2; later the same look B comes back in run 4 and is accepted again.
+  store.accept(row('B', 'run-2', '2026-12-01T00:00:00.000Z'))
+  store.accept(row('B', 'run-4', '2026-12-02T00:00:00.000Z'))
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.run, 'run-4')
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['B'], 'run-2'), 1)
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.run, 'run-4')
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['B'], 'run-2'), 0)
+  store.close()
+})

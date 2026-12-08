@@ -80,9 +80,18 @@ export function latestIn(
     .at(-1)
 }
 
-/** How many runs (of any platform) lie between the capture's run and the run shown; 0 = this run. */
+/**
+ * How many runs of the capture's platform came after the capture's run, up to the run shown;
+ * 0 = none (runs of other platforms do not age a capture).
+ */
 export function runsAgo(model: Model, captureRun: string, run: string): number {
-  return runOrder(model, run) - runOrder(model, captureRun)
+  const from = runOrder(model, captureRun)
+  const to = runOrder(model, run)
+  const platform = model.runs.find((r) => r.id === captureRun)?.platform
+  return model.runs.filter((r) => {
+    const at = runOrder(model, r.id)
+    return at > from && at <= to && r.platform === platform
+  }).length
 }
 
 /** The flow's latest run at or before the run, with the app on this profile. */

@@ -398,7 +398,7 @@ One static web app per product, built from the store. It is read-only when hoste
 - **Whole map:** one button shows every screen of every target in one ELK layered layout, in the order the flows visit them. Edges are the transitions the flows took; clicking one lists the flows that use it. Picking a flow there highlights its screens and zooms to them.
 - **Flows:** the side list groups flows by category (their folder) and shows each flow's title only; the short name is in a tooltip and in the commands.
 - **Less on screen:** titles, not short names; systems and devices as icons; one line of context under a title; one main action per panel; keyboard shortcuts only in the help. "Next change" steps through the changed screens.
-- **Time slider:** moves the whole map to any run. Each screen shows the latest capture at or before that run, plus how old it is ("captured 3 runs ago"). Screens that did not exist then are hidden. Diff colors: new green, gone red, changed yellow, merged with a bracket.
+- **Time slider:** moves the whole map to any run. Each screen shows the latest capture at or before that run, plus how old it is ("captured 3 runs ago", counting the runs of the capture's platform). Screens that did not exist then are hidden. Diff colors: new green, gone red, changed yellow, merged with a bracket.
 - **Screen page:** history of captures, the four diff modes, the text diff, labels, and the commits between any two captures.
 - **Run page:** each step in order, with screenshot, result, error and timing.
 - **Flip in place:** on the map, a changed screen can flip between before and after. *(Idea from screenmap.)*

@@ -103,6 +103,11 @@ export let FLOWS: Flow[] = []
 export let TARGETS: { name: string; kind: 'app' | 'site' | 'backend' }[] = []
 /** `screen|profile|image` of every accepted capture */
 let ACCEPTED = new Set<string>()
+/** `screen|profile|image|run` of every acceptance; `*` for a row that does not name its run */
+let ACCEPTED_IN = new Set<string>()
+const acceptedIn = (screen: string, profile: string, image: string, run: string) =>
+  ACCEPTED_IN.has(`${screen}|${profile}|${image}|${run}`) ||
+  ACCEPTED_IN.has(`${screen}|${profile}|${image}|*`)
 
 const PLAT_WORD: Record<Plat, string> = { ios: 'iOS', android: 'Android', web: 'Web' }
 
@@ -200,6 +205,11 @@ export function setModel(model: Model): void {
   })
 
   ACCEPTED = new Set(model.accepted.map((a) => `${a.screen}|${a.profile}|${a.image}`))
+  // A change is accepted by a row from its own run (the same look accepted in an
+  // earlier run does not decide a later change); a row from before runs were kept counts for any.
+  ACCEPTED_IN = new Set(
+    model.accepted.map((a) => `${a.screen}|${a.profile}|${a.image}|${a.run ?? '*'}`),
+  )
   CHANGES = model.changes.map((c) => {
     const label = model.labels
       .filter(
@@ -451,7 +461,7 @@ export function isAccepted(c: Change): boolean {
           x.screen === t.screen &&
           x.profile === t.profile &&
           x.run === to &&
-          ACCEPTED.has(`${t.screen}|${t.profile}|${x.image}`),
+          acceptedIn(t.screen, t.profile, x.image, to),
       ),
     )
   )
@@ -468,13 +478,22 @@ export function isPartlyAccepted(c: Change): boolean {
         x.screen === t.screen &&
         x.profile === t.profile &&
         x.run === to &&
-        ACCEPTED.has(`${t.screen}|${t.profile}|${x.image}`),
+        acceptedIn(t.screen, t.profile, x.image, to),
     ),
   )
 }
 /** Whether a person accepted this very screenshot of the screen on that profile. */
 export const isAcceptedImage = (screen: string, profile: string, image: string): boolean =>
   ACCEPTED.has(`${screen}|${profile}|${image}`)
+/** The run numbers this look was accepted from (empty for rows that do not name their run). */
+export const acceptedFrom = (screen: string, profile: string, image: string): number[] => [
+  ...new Set(
+    M.accepted
+      .filter((a) => a.screen === screen && a.profile === profile && a.image === image && a.run)
+      .map((a) => runNo(a.run as string))
+      .filter((n) => n > 0),
+  ),
+]
 export const canAccept = (c: Change): boolean => !M.readOnly && acceptTargets(c).length > 0
 /**
  * A person's decision: accepted, or a label a person gave (an agent's label is advice, not a

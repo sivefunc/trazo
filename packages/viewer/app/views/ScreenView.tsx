@@ -13,6 +13,7 @@ import {
   flowsThrough,
   isAccepted,
   isAcceptedImage,
+  acceptedFrom,
   isSite,
   profFor,
   runNo,
@@ -490,7 +491,16 @@ export function ScreenView() {
                 <span className="rl">
                   run {r}
                   {isAcceptedImage(n, pkn, h.image) && (
-                    <span title="A person accepted this capture"> ✓</span>
+                    <span
+                      title={`A person accepted this look${
+                        acceptedFrom(n, pkn, h.image).length
+                          ? ` from run ${acceptedFrom(n, pkn, h.image).join(', ')}`
+                          : ''
+                      }`}
+                    >
+                      {' '}
+                      ✓
+                    </span>
                   )}
                 </span>
               </button>

@@ -28,7 +28,9 @@ node packages/cli/src/main.ts serve --config examples/requests/flows.config.yaml
 
 Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, answers only requests addressed
 to `127.0.0.1` or `localhost` (so a page on another site that points its name at this machine gets
-nothing), and takes writes only from its own page. Runs made while it is up show after a restart.
+nothing), and takes writes only from its own page. Runs made while it is up, and labels written with
+`trazo label`, show when the page is reloaded: each time the page asks for the model, `serve`
+checks the store and builds the new runs in first.
 
 Building the model diffs every pair of consecutive captures. The first build on a store takes a
 while; the pixel and tree diffs are then kept in the store's `objects/`, keyed by both captures,
@@ -43,13 +45,17 @@ These exist only in the local viewer. Agents label from the CLI (`trazo label`);
 accepts (spec 6.8).
 
 - **Accept** makes the later run's capture of the screen the one new runs are compared with. It
-  writes a row to the store's `accepted` table, by `person`. For a possible split, each new
+  writes a row to the store's `accepted` table, by `person`, with the run it was accepted from.
+  A change counts as accepted only by a row from its own run: when the same look comes back in a
+  later run, that change waits for its own decision (the screen page's ✓ says which runs a look
+  was accepted from). For a possible split, each new
   screen's capture is accepted, in one request and one transaction: all of them or none. A
   screen that is gone has no capture, so it is labeled instead.
 - **Undo accept** (in the "⋯" menu) removes those rows, all in one transaction; each screen goes
   back to the capture accepted before it.
 - **Label as bug / intended** asks for a reason and writes a row to `labels`, by `person`. Labels
-  are history: a newer label shows instead of an older one, and none is deleted.
+  are history: a newer label shows instead of an older one, and none is deleted. `serve` takes a
+  label only for a screen, profile and runs it knows.
 
 A change is "waiting for a person" until a person accepts it or labels it. An agent's label is
 advice: the change still waits. Masked changes (only masked areas moved) never wait.
@@ -75,7 +81,7 @@ Nothing else leaves the store: no element trees, logs, replays or database. For 
 runs) the folder is about 40 MB.
 
 `--out` must be a new folder, an empty one, or an earlier export, which is replaced. Any other
-folder is refused before anything is built.
+folder, and a folder that holds the store, is refused before anything is built.
 
 Every path in the app is relative, so the folder works from any host that serves static files,
 under any path. `publish` does not upload: where the folder is hosted is the project's call.

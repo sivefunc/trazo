@@ -118,3 +118,76 @@ test('serve: accepting several screens is one write; a bad part writes nothing; 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const getText = (port: number, path: string, method = 'GET') =>
+  new Promise<{ status: number; body: string }>((ok, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method }, (res) => {
+      let body = ''
+      res.on('data', (b: Buffer) => {
+        body += b.toString('utf8')
+      })
+      res.on('end', () => ok({ status: res.statusCode ?? 0, body }))
+    })
+    req.on('error', fail)
+    req.end()
+  })
+
+test('serve: labels only known screens and runs; HEAD has no body; new runs show without a restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-serve-'))
+  const { config } = await makeSample(dir)
+  const s = await serve({ config, port: 0 })
+  try {
+    const port = Number(new URL(s.url).port)
+    const label = (screen: string, from: string, to: string) =>
+      post(port, '/api/label', {
+        screen,
+        profile: 'web-390',
+        from,
+        to,
+        verdict: 'bug',
+        reason: 'r',
+      })
+    assert.equal((await label('mobile/home', 'run-1', 'run-2')).status, 404)
+    assert.equal((await label('mobile/b', 'a', 'b')).status, 404)
+    assert.equal((await label('mobile/b', 'run-2', 'run-3')).status, 200)
+
+    const head = await getText(port, '/model.json', 'HEAD')
+    assert.equal(head.status, 200)
+    assert.equal(head.body, '')
+
+    const runsIn = async () =>
+      (
+        JSON.parse((await getText(port, '/model.json')).body) as { runs: { id: string }[] }
+      ).runs.map((r) => r.id)
+    assert.deepEqual(await runsIn(), ['run-1', 'run-2', 'run-3'])
+    const store = openStore(join(dir, '.trazo'))
+    store.createRun({
+      id: 'run-4',
+      started: '2026-12-04T10:00:00.000Z',
+      machine: 'm',
+      platform: 'web',
+    })
+    store.finishRun('run-4', 'ok', '2026-12-04T10:01:00.000Z')
+    // A label written from outside (`trazo label`) too.
+    store.addLabel({
+      target: 'mobile',
+      screen: 'b',
+      profile: 'web-390',
+      runA: 'run-1',
+      runB: 'run-2',
+      verdict: 'intended',
+      reason: 'outside',
+      labeledBy: 'agent',
+      at: '2026-12-08T00:00:00.000Z',
+    })
+    store.close()
+    assert.deepEqual(await runsIn(), ['run-1', 'run-2', 'run-3', 'run-4'])
+    const model = JSON.parse((await getText(port, '/model.json')).body) as {
+      labels: { reason: string }[]
+    }
+    assert.ok(model.labels.some((l) => l.reason === 'outside'))
+  } finally {
+    await s.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

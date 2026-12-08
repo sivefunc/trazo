@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS accepted (
   tree TEXT,
   accepted_by TEXT NOT NULL,
   at TEXT NOT NULL,
-  note TEXT
+  note TEXT,
+  run TEXT -- the run whose capture was accepted; NULL in rows written before it was kept
 );
 
 CREATE TABLE IF NOT EXISTS labels (

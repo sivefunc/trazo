@@ -16,6 +16,7 @@ const added: [table: string, column: string, type: string][] = [
   ['steps', 'masks', 'TEXT'],
   ['steps', 'replaces', 'TEXT'],
   ['runs', 'pid', 'INTEGER'],
+  ['accepted', 'run', 'TEXT'],
 ]
 
 export type Rect = [x: number, y: number, w: number, h: number]
@@ -97,6 +98,8 @@ export interface AcceptedRow {
   acceptedBy: string
   at: string
   note: string | null
+  /** The run whose capture was accepted; null in rows written before it was kept. */
+  run?: string | null
 }
 
 export interface LabelRow {
@@ -298,8 +301,9 @@ export class Store {
   accepted(target: string, screen: string, profile: string): AcceptedRow | undefined {
     return this.db
       .prepare(
-        `SELECT target, screen, profile, image, tree, accepted_by AS acceptedBy, at, note
-         FROM accepted WHERE target = ? AND screen = ? AND profile = ? ORDER BY at DESC LIMIT 1`,
+        `SELECT target, screen, profile, image, tree, accepted_by AS acceptedBy, at, note, run
+         FROM accepted WHERE target = ? AND screen = ? AND profile = ?
+         ORDER BY at DESC, rowid DESC LIMIT 1`,
       )
       .get(target, screen, profile) as AcceptedRow | undefined
   }
@@ -311,18 +315,29 @@ export class Store {
 
   /**
    * Accepts every row, or none: one transaction, so a possible split is never half accepted. A
-   * row whose image already is its screen's accepted capture is skipped, so accepting again
-   * after an earlier partial write completes it instead of doubling a row.
+   * row whose image and run already are its screen's accepted capture is skipped, so accepting
+   * again after an earlier partial write completes it instead of doubling a row.
    */
   acceptAll(rows: AcceptedRow[]): void {
     this.transaction(() => {
       const insert = this.db.prepare(
-        `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note, run)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       for (const a of rows) {
-        if (this.accepted(a.target, a.screen, a.profile)?.image === a.image) continue
-        insert.run(a.target, a.screen, a.profile, a.image, a.tree, a.acceptedBy, a.at, a.note)
+        const now = this.accepted(a.target, a.screen, a.profile)
+        if (now?.image === a.image && (now.run ?? null) === (a.run ?? null)) continue
+        insert.run(
+          a.target,
+          a.screen,
+          a.profile,
+          a.image,
+          a.tree,
+          a.acceptedBy,
+          a.at,
+          a.note,
+          a.run ?? null,
+        )
       }
     })
   }
@@ -344,17 +359,25 @@ export class Store {
    * Undoes the newest acceptance of one of these images (a person's "undo" in the viewer): the
    * screen's accepted capture goes back to the one before. Returns how many rows went (0 or 1).
    */
-  unaccept(target: string, screen: string, profile: string, images: string[]): number {
+  unaccept(
+    target: string,
+    screen: string,
+    profile: string,
+    images: string[],
+    run?: string,
+  ): number {
     if (images.length === 0) return 0
     const marks = images.map(() => '?').join(', ')
+    // With a run, only that run's acceptance, or a row from before runs were kept, goes.
     const r = this.db
       .prepare(
         `DELETE FROM accepted WHERE rowid = (
            SELECT rowid FROM accepted
            WHERE target = ? AND screen = ? AND profile = ? AND image IN (${marks})
-           ORDER BY at DESC, rowid DESC LIMIT 1)`,
+             AND (? IS NULL OR run IS NULL OR run = ?)
+           ORDER BY run IS NULL, at DESC, rowid DESC LIMIT 1)`,
       )
-      .run(target, screen, profile, ...images)
+      .run(target, screen, profile, ...images, run ?? null, run ?? null)
     return Number(r.changes)
   }
 
@@ -364,9 +387,10 @@ export class Store {
    */
   unacceptAll(
     parts: { target: string; screen: string; profile: string; images: string[] }[],
+    run?: string,
   ): number {
     return this.transaction(() =>
-      parts.reduce((n, p) => n + this.unaccept(p.target, p.screen, p.profile, p.images), 0),
+      parts.reduce((n, p) => n + this.unaccept(p.target, p.screen, p.profile, p.images, run), 0),
     )
   }
 

@@ -162,7 +162,7 @@ const ScreenNode = memo(function ScreenNode({ data: d }: NodeProps<Node<ScreenDa
         {!!d.age && (
           <span
             className="age"
-            title={`The latest capture at or before run ${d.run} is ${d.age} run${d.age === 1 ? '' : 's'} older`}
+            title={`The latest capture at or before run ${d.run}; ${d.age} more run${d.age === 1 ? '' : 's'} of its platform came after it`}
           >
             {d.age} run{d.age === 1 ? '' : 's'} ago
           </span>

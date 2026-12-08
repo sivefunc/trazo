@@ -91,12 +91,16 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
   const log = opts.log ?? (() => {})
+  const out = resolve(opts.out)
+  const store = resolve(dir)
+  if (out === store || out.startsWith(`${store}/`))
+    throw new Error('Write the export outside the store.')
+  // Replacing an earlier export empties the folder: a store inside it would go too.
+  if (store.startsWith(`${out}/`))
+    throw new Error(`The store is inside ${out}; write the export to another folder.`)
+  checkOut(out)
   if (!existsSync(join(appDir, 'index.html')))
     throw new Error('The viewer is not built: run `bun run --cwd packages/viewer build`.')
-  const out = resolve(opts.out)
-  if (out === resolve(dir) || out.startsWith(`${resolve(dir)}/`))
-    throw new Error('Write the export outside the store.')
-  checkOut(out)
 
   log('Building the model…')
   const model = await buildModel({ config, storeDir: dir, readOnly: true })
@@ -105,7 +109,7 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   const modelJson = JSON.stringify(model)
   writeFileSync(join(out, 'model.json'), modelJson)
   writeFileSync(join(out, MARK), 'Written by `trazo publish`; the next export replaces it.\n')
-  let bytes = modelJson.length
+  let bytes = Buffer.byteLength(modelJson)
 
   const { thumbs, full } = imagesOf(model)
   mkdirSync(join(out, 'objects'), { recursive: true })
