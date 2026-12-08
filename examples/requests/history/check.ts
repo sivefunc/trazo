@@ -90,7 +90,8 @@ async function allRuns(): Promise<RunInfo[]> {
 }
 
 /** The newest recorded run of a version that ran the flow, or, for version 1 on a phone, the
- * newest run of that platform that `run.ts` did not record (runs made by hand). */
+ * newest finished run of that platform that `run.ts` did not record (runs made by hand). A run.ts
+ * run that was stopped is not recorded, and stays "running" in the store, so it is skipped. */
 async function runOf(
   version: number,
   platform: string,
@@ -108,7 +109,9 @@ async function runOf(
     .at(-1)
   if (found) return found.runId
   if (version !== 1 || platform === 'web') return undefined
-  return (await allRuns()).find((r) => r.platform === platform && !recorded.has(r.id))?.id
+  return (await allRuns()).find(
+    (r) => r.platform === platform && r.result !== 'running' && !recorded.has(r.id),
+  )?.id
 }
 
 const inter = (a: Rect, b: Rect) =>
