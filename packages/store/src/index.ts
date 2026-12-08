@@ -9,6 +9,14 @@ export { objectPath } from './objects.ts'
 
 const schema = readFileSync(new URL('schema.sql', import.meta.url), 'utf8')
 
+/** Columns added after a store may have been created; added when missing. */
+const added: [table: string, column: string][] = [
+  ['steps', 'masks'],
+  ['steps', 'replaces'],
+]
+
+export type Rect = [x: number, y: number, w: number, h: number]
+
 export interface RunRow {
   id: string
   started: string
@@ -31,6 +39,8 @@ export interface StepInput {
   result: 'ok' | 'failed' | 'not-run'
   ms: number
   error?: string
+  masks?: Rect[] // image pixels
+  replaces?: string[]
 }
 
 export interface StepRow {
@@ -49,6 +59,8 @@ export interface StepRow {
   result: string
   ms: number
   error: string | null
+  masks: Rect[] // [] when the step has none
+  replaces: string[]
 }
 
 export class Store {
@@ -61,6 +73,11 @@ export class Store {
     this.db = new DatabaseSync(join(dir, 'store.sqlite'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(schema)
+    for (const [table, column] of added) {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+      if (!cols.some((c) => c.name === column))
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`)
+    }
   }
 
   put(bytes: Uint8Array, ext: string): string {
@@ -98,8 +115,8 @@ export class Store {
   addStep(flowRunId: number, s: StepInput): void {
     this.db
       .prepare(
-        `INSERT INTO steps (flow_run, idx, flow, target, platform, profile, screen, image, tree, url, result, ms, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO steps (flow_run, idx, flow, target, platform, profile, screen, image, tree, url, result, ms, error, masks, replaces)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         flowRunId,
@@ -115,6 +132,8 @@ export class Store {
         s.result,
         s.ms,
         s.error ?? null,
+        s.masks?.length ? JSON.stringify(s.masks) : null,
+        s.replaces?.length ? JSON.stringify(s.replaces) : null,
       )
     // A capture without a screen (an `only:` step, a backend step) is kept, but is no screen.
     if (s.result !== 'ok' || s.screen === undefined || s.profile === undefined) return
@@ -150,14 +169,23 @@ export class Store {
 
   /** The steps of one run, in the order they ran. */
   steps(runId: string): StepRow[] {
-    return this.db
+    const rows = this.db
       .prepare(
         `SELECT s.flow_run AS flowRun, f.run AS run, f.flow AS runFlow, s.flow AS flow, s.idx AS "index",
-                s.target, s.platform, s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error
+                s.target, s.platform, s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
+                s.masks, s.replaces
          FROM steps s JOIN flow_runs f ON f.id = s.flow_run
          WHERE f.run = ? ORDER BY f.id, s.idx`,
       )
-      .all(runId) as unknown as StepRow[]
+      .all(runId) as unknown as (Omit<StepRow, 'masks' | 'replaces'> & {
+      masks: string | null
+      replaces: string | null
+    })[]
+    return rows.map((r) => ({
+      ...r,
+      masks: r.masks ? (JSON.parse(r.masks) as Rect[]) : [],
+      replaces: r.replaces ? (JSON.parse(r.replaces) as string[]) : [],
+    }))
   }
 
   /** The screens table, for checks and later blocks. */

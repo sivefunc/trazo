@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS steps (
   result TEXT NOT NULL, -- ok | failed | not-run
   ms INTEGER NOT NULL,
   error TEXT,
+  masks TEXT, -- JSON: the step's mask rectangles in image pixels, [[x, y, w, h], ...]
+  replaces TEXT, -- JSON: the step's `replaces:` screen names
   PRIMARY KEY (flow_run, idx)
 );
 

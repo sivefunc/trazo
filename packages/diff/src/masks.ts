@@ -1,0 +1,53 @@
+// Mask rectangles in image pixels, from a step's `mask:` entries and the tree captured with it.
+// Pure and without image code, so the runner can import it on its own (`@trazo/diff/masks`).
+//
+// Tree bounds are in points on iOS, pixels on Android and CSS pixels on web, while screenshots are
+// in device pixels: every rectangle is scaled by `image width / root width`.
+
+import type { MaskItem } from '@trazo/format'
+import { type ElementNode, findBy } from '@trazo/provider-api'
+import type { Rect } from './regions.ts'
+
+export type MaskSpec = MaskItem
+
+/** The first node, depth first, that has bounds. */
+function rootBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
+  if (tree.bounds) return tree.bounds
+  for (const c of tree.children) {
+    const b = rootBounds(c)
+    if (b) return b
+  }
+  return undefined
+}
+
+/** Image pixels per tree unit, or undefined when the tree has no usable bounds. */
+export function scaleOf(tree: ElementNode, imageWidth: number): number | undefined {
+  const root = rootBounds(tree)
+  if (!root || root[2] <= 0 || imageWidth <= 0) return undefined
+  return imageWidth / root[2]
+}
+
+/** Tree units to image pixels, rounded outward. */
+export function toPixels(bounds: Rect, scale: number): Rect {
+  const [x, y, w, h] = bounds
+  const x0 = Math.floor(x * scale)
+  const y0 = Math.floor(y * scale)
+  return [x0, y0, Math.ceil((x + w) * scale) - x0, Math.ceil((y + h) * scale) - y0]
+}
+
+/**
+ * Each entry is a selector, found in the tree (its bounds), or a `rect` in the tree's units. A
+ * selector that is not found, or a node without bounds, gives no rectangle and no error.
+ */
+export function maskRects(tree: ElementNode, imageWidth: number, selectors: MaskSpec[]): Rect[] {
+  const scale = scaleOf(tree, imageWidth)
+  if (scale === undefined) return []
+  const out: Rect[] = []
+  for (const item of selectors) {
+    const bounds =
+      typeof item === 'object' && 'rect' in item ? item.rect : findBy(tree, item)?.bounds
+    if (!bounds || bounds[2] <= 0 || bounds[3] <= 0) continue
+    out.push(toPixels(bounds, scale))
+  }
+  return out
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@trazo/diff",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What changed between two captures of a screen, and between two runs of a flow.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./masks": "./src/masks.ts"
+  },
+  "dependencies": {
+    "@trazo/format": "workspace:*",
+    "@trazo/provider-api": "workspace:*",
+    "pixelmatch": "8.0.0",
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

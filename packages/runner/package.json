@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@trazo/diff": "workspace:*",
     "@trazo/format": "workspace:*",
     "@trazo/provider-api": "workspace:*"
   },

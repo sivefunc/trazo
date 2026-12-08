@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { ElementNode } from '@trazo/provider-api'
+import { maskRects } from '../src/masks.ts'
+
+// A root with the screen's size in tree units, and one timestamp line on it.
+const screen = (w: number, h: number, stamp: [number, number, number, number]): ElementNode => ({
+  role: 'group',
+  children: [
+    {
+      role: 'group',
+      bounds: [0, 0, w, h],
+      children: [
+        { role: 'text', id: 'chat-updated', text: 'Updated 23:41', bounds: stamp, children: [] },
+      ],
+    },
+  ],
+})
+
+test('iOS: points times 3 (402 wide tree, 1206 wide image)', () => {
+  const tree = screen(402, 874, [20, 100, 120, 18])
+  assert.deepEqual(maskRects(tree, 1206, [{ id: 'chat-updated' }]), [[60, 300, 360, 54]])
+  assert.deepEqual(maskRects(tree, 1206, [{ rect: [0, 0, 402, 54] }]), [[0, 0, 1206, 162]])
+})
+
+test('Android: pixels times 1, rounded outward', () => {
+  const tree = screen(1080, 2400, [10.5, 20.2, 30, 10])
+  assert.deepEqual(maskRects(tree, 1080, ['Updated 23:41']), [[10, 20, 31, 11]])
+})
+
+test('web: CSS pixels times 2 (390 wide tree, 780 wide image)', () => {
+  const tree = screen(390, 844, [16, 200, 100, 20])
+  assert.deepEqual(maskRects(tree, 780, [{ id: 'chat-updated' }, { rect: [10, 10, 100, 20] }]), [
+    [32, 400, 200, 40],
+    [20, 20, 200, 40],
+  ])
+})
+
+test('a selector that is not found gives no rect and no error', () => {
+  const tree = screen(390, 844, [16, 200, 100, 20])
+  assert.deepEqual(maskRects(tree, 780, [{ id: 'nothing-here' }, 'No such text']), [])
+  assert.deepEqual(maskRects({ role: 'group', children: [] }, 780, [{ rect: [0, 0, 1, 1] }]), [])
+})

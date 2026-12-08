@@ -4,6 +4,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
+import { maskRects } from '@trazo/diff/masks'
 import {
   type Config,
   loadFlows,
@@ -44,6 +45,8 @@ export interface StepRecord {
   url?: string
   image?: string
   tree?: string
+  masks?: [x: number, y: number, w: number, h: number][] // image pixels, from the step's `mask:`
+  replaces?: string[]
 }
 
 export interface FlowResult {
@@ -192,6 +195,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           ms: 0,
         }
         if (step.screen !== undefined) record.screen = step.screen
+        if (step.replaces?.length) record.replaces = step.replaces
         if (failed) {
           if (capture) {
             records.push(record)
@@ -282,7 +286,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (record.screen !== undefined)
                 last.set(target.name, { screen: record.screen, text: toText(tree) })
               if (capture) {
-                record.image = store.put(await session.screenshot(), 'png')
+                const png = await session.screenshot()
+                record.image = store.put(png, 'png')
+                // Masks are kept in image pixels, scaled from the tree's units.
+                const width = pngWidth(png)
+                if (filled.mask?.length && width !== undefined)
+                  record.masks = maskRects(tree, width, filled.mask)
                 record.tree = store.put(
                   new TextEncoder().encode(`${JSON.stringify(tree, null, 1)}\n`),
                   'json',
@@ -357,6 +366,12 @@ async function arrival(
     }
     await new Promise((r) => setTimeout(r, 250))
   }
+}
+
+/** The width in a PNG's header, or undefined when the bytes are not a PNG. */
+function pngWidth(png: Uint8Array): number | undefined {
+  if (png.length < 24 || png[0] !== 0x89 || png[1] !== 0x50) return undefined
+  return new DataView(png.buffer, png.byteOffset, png.length).getUint32(16)
 }
 
 function label(selector: Selector): string {
