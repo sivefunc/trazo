@@ -1,0 +1,67 @@
+// The web element tree: a walk over the DOM in the page, not Playwright's ARIA snapshot,
+// because the ARIA snapshot does not carry `data-testid` and the ids must match the phone
+// trees. Visible elements only.
+
+import { collapse, type ElementNode } from '@trazo/provider-api'
+import type { Page } from 'playwright'
+
+export async function domTree(page: Page): Promise<ElementNode> {
+  const raw = await page.evaluate(walkDocument)
+  return collapse(raw ?? { role: 'group', children: [] })
+}
+
+// Runs in the page: it must not use anything from outside its own body.
+function walkDocument(): ElementNode | null {
+  const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const roleOf = (el: Element): string => {
+    const role = el.getAttribute('role')
+    if (role) return role
+    const tag = el.tagName.toLowerCase()
+    if (tag === 'button') return 'button'
+    if (tag === 'a') return 'link'
+    if (tag === 'textarea' || tag === 'select') return 'textbox'
+    if (tag === 'input') {
+      const type = (el as HTMLInputElement).type
+      if (type === 'checkbox') return 'checkbox'
+      if (type === 'radio') return 'radio'
+      if (type === 'submit' || type === 'button') return 'button'
+      return 'textbox'
+    }
+    if (tag === 'img' || tag === 'svg') return 'image'
+    if (/^h[1-6]$/.test(tag)) return 'heading'
+    if (tag === 'dialog') return 'dialog'
+    return 'group'
+  }
+  const walk = (el: Element): ElementNode | null => {
+    if (!el.checkVisibility({ visibilityProperty: true })) return null
+    const node: ElementNode = { role: roleOf(el), children: [] }
+    const id = el.getAttribute('data-testid')
+    if (id) node.id = id
+    const r = el.getBoundingClientRect()
+    node.bounds = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const text = squash(el.value || el.placeholder || '')
+      if (text && el.type !== 'checkbox' && el.type !== 'radio') node.text = text
+      return node
+    }
+    if (el.tagName === 'svg') return node
+    if (el.children.length === 0) {
+      // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what a person reads.
+      const text = squash((el as HTMLElement).innerText ?? el.textContent ?? '')
+      if (text) node.text = text
+      return node
+    }
+    // Mixed content: direct text keeps its place among the element children.
+    for (const child of el.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = squash(child.textContent ?? '')
+        if (text) node.children.push({ role: 'text', text, children: [] })
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        const sub = walk(child as Element)
+        if (sub) node.children.push(sub)
+      }
+    }
+    return node
+  }
+  return document.body ? walk(document.body) : null
+}

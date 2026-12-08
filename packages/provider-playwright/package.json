@@ -1,0 +1,19 @@
+{
+  "name": "@trazo/provider-playwright",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Web provider: the app's web build and the sites, through Playwright.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@trazo/format": "workspace:*",
+    "@trazo/provider-api": "workspace:*",
+    "playwright": "1.65.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

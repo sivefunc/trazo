@@ -282,7 +282,7 @@ interface ElementNode {
 
 The two v1 providers:
 - **Maestro** (iOS, Android): holds one `maestro mcp` process per session (approach D). `step` sends the step's actions as raw Maestro YAML through `run`; `screenshot` and `tree` use `take_screenshot` and `inspect_screen`; `read` searches the normalized tree. `replay` writes a plain Maestro flow file.
-- **Playwright** (web: the app's web build and sites): one browser context per session (phone-sized viewport for an app target). `tree` uses `ariaSnapshot`. `replay` writes a plain Playwright script.
+- **Playwright** (web: the app's web build and sites): one browser context per session (390×844 at scale 2 for an app target, 1440×900 for a site; profiles `web-390` and `site-1440`). Every locator matches visible elements only, because Expo Router keeps earlier stack screens mounted and hidden on the web build. `tree` is a walk over the DOM in the page, not `ariaSnapshot`, because the ARIA snapshot does not carry `data-testid` and the ids must match the phone trees: visible elements only, role from the `role` attribute or the tag, text from a leaf's rendered text or an input's value, id from `data-testid`, bounds in CSS pixels. `replay` writes a plain Playwright script.
 
 Backend steps are not a provider: the runner runs them itself (HTTP with `fetch`, or a command).
 
@@ -292,7 +292,7 @@ The replay files are written to the run folder, so a failure can be rerun by han
 
 - Order: resolve `from:` and `use:`, cut the result into pieces, run them in order, stop at the first failure (the rest is marked "not run").
 - Keeps the app alive for the whole run: one simulator or emulator and one `maestro mcp` process on iOS and Android; on web, one browser context at a phone-sized viewport that stays open between app pieces. Each site gets its own browser context.
-- Records for each step: target, platform, screen, screenshot, element tree (iOS and Android: `inspect_screen`; web: Playwright `ariaSnapshot`), route or URL, duration, result, error and the last log lines.
+- Records for each step: target, platform, screen, screenshot, element tree (iOS and Android: `inspect_screen`; web: a walk over the DOM, see 6.3), route or URL, duration, result, error and the last log lines.
 - Records the commit of every repo the project lists in its config (`git rev-parse HEAD`, branch, dirty yes or no).
 - The flows to run are given by name. `--from`/`--to` run a slice of one flow (useful for agents).
 - **Device prep** before the first step and again after every provider call that may reset it: iOS status bar frozen (`xcrun simctl status_bar override`, time 9:41, full battery and signal), Android demo mode, permissions the flow needs granted up front, Android error dialogs hidden. This removes most noise before any mask is needed. *(Idea from screenmap.)*

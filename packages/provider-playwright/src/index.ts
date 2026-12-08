@@ -1,0 +1,298 @@
+// The web provider: the app's web build (phone-sized) and the sites (desktop-sized), through
+// Playwright. One Chromium per provider, one browser context per session.
+
+import { createRequire } from 'node:module'
+import { resolve as resolvePath } from 'node:path'
+import type { Action, Expect, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import type {
+  ElementNode,
+  Provider,
+  ProviderInfo,
+  Session,
+  StartOptions,
+  StepResult,
+} from '@trazo/provider-api'
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+import { either, label, locate } from './locate.ts'
+import { replayScript } from './replay.ts'
+import { domTree } from './tree.ts'
+
+const version: string = createRequire(import.meta.url)('playwright/package.json').version
+const DEFAULT_TIMEOUT = 15000
+
+export function playwrightProvider(): Provider {
+  let browser: Promise<Browser> | undefined
+  let open = 0
+
+  return {
+    async info(): Promise<ProviderInfo> {
+      return {
+        name: 'playwright',
+        version,
+        platforms: ['web'],
+        actions: ['tap', 'click', 'type', 'scroll', 'back', 'upload', 'wait', 'open'],
+        selectors: ['text', 'id'],
+      }
+    },
+
+    async start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session> {
+      if (platform !== 'web')
+        throw new Error(`The playwright provider runs on web, not on ${platform}.`)
+      if (target.kind === 'backend') {
+        throw new Error(`The target \`${target.name}\` is a backend; the runner calls it itself.`)
+      }
+      const base = target.kind === 'app' ? target.web : target.url
+      if (!base) {
+        throw new Error(
+          `The target \`${target.name}\` has no ${target.kind === 'app' ? '`web`' : '`url`'} in the config.`,
+        )
+      }
+      browser ??= chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })
+      let launched: Browser
+      try {
+        launched = await browser
+      } catch (e) {
+        browser = undefined
+        throw new Error(`Chromium did not start: ${firstLine(e)}`)
+      }
+      open++
+      const session = new WebSession(launched, target, base, opts)
+      session.onStop = async () => {
+        open--
+        if (open === 0 && browser) {
+          const b = browser
+          browser = undefined
+          await (await b).close()
+        }
+      }
+      await session.open()
+      return session
+    },
+  }
+}
+
+class WebSession implements Session {
+  profile: string
+  onStop: () => Promise<void> = async () => {}
+  private browser: Browser
+  private target: TargetConfig
+  private base: string
+  private opts: StartOptions
+  private viewport: { width: number; height: number }
+  private mobile: boolean
+  private context: BrowserContext | undefined
+  private page: Page | undefined
+  private console: string[] = []
+
+  constructor(browser: Browser, target: TargetConfig, base: string, opts: StartOptions) {
+    this.browser = browser
+    this.target = target
+    this.base = base
+    this.opts = opts
+    this.mobile = target.kind === 'app'
+    this.viewport =
+      target.viewport ?? (this.mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+    this.profile = `${this.mobile ? 'web' : 'site'}-${this.viewport.width}`
+  }
+
+  async open(): Promise<void> {
+    await this.context?.close()
+    this.context = await this.browser.newContext({
+      viewport: this.viewport,
+      ...(this.mobile ? { deviceScaleFactor: 2, isMobile: true } : {}),
+    })
+    this.context.setDefaultTimeout(DEFAULT_TIMEOUT)
+    this.page = await this.context.newPage()
+    this.page.on('console', (m) => this.remember(`console.${m.type()}: ${m.text()}`))
+    this.page.on('pageerror', (e) => this.remember(`page error: ${e.message}`))
+  }
+
+  private remember(line: string): void {
+    this.console.push(line)
+    if (this.console.length > 20) this.console.shift()
+  }
+
+  private get p(): Page {
+    if (!this.page) throw new Error('The browser session is closed.')
+    return this.page
+  }
+
+  private url(path: string): string {
+    return `${this.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
+  }
+
+  async relaunch(): Promise<void> {
+    if (this.mobile && this.context && this.page) {
+      // The app: same context, cookies and storage cleared, the app loaded again.
+      await this.context.clearCookies()
+      await this.page
+        .evaluate(() => {
+          localStorage.clear()
+          sessionStorage.clear()
+        })
+        .catch(() => {}) // about:blank has no storage
+    } else {
+      await this.open() // a site: a new context, logged out
+    }
+    this.console = []
+    await this.p.goto(this.base)
+  }
+
+  async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
+    const s = fill(step, values)
+    const started = Date.now()
+    try {
+      if (s.open !== undefined) {
+        await this.p.goto(this.url(s.open)).catch((e: unknown) => {
+          throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
+        })
+      }
+      for (const [i, a] of (s.do ?? []).entries()) await this.act(a, i + 1)
+      for (const [i, e] of (s.expect ?? []).entries()) await this.check(e, i + 1)
+      return { ok: true, ms: Date.now() - started, url: this.p.url() }
+    } catch (e) {
+      return {
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+        ms: Date.now() - started,
+        url: this.page?.url() ?? '',
+        log: [...this.console],
+      }
+    }
+  }
+
+  private async act(a: Action, n: number): Promise<void> {
+    const page = this.p
+    const fail = (what: string) => (e: unknown) => {
+      throw new Error(`Action ${n}, ${what}: ${firstLine(e)}`)
+    }
+    if (a === 'back' || 'back' in a) {
+      await page.goBack().catch(fail('back'))
+    } else if ('tap' in a || 'click' in a) {
+      const sel = 'tap' in a ? a.tap : a.click
+      await (await locate(page, sel)).click().catch(fail(`tap ${label(sel)}`))
+    } else if ('type' in a) {
+      const loc = await locate(page, a.type.into)
+      await loc.fill(a.type.text).catch(fail(`type into ${label(a.type.into)}`))
+    } else if ('scroll' in a) {
+      if (typeof a.scroll === 'object') {
+        const to = a.scroll.to
+        await (
+          await locate(page, to)
+        )
+          .scrollIntoViewIfNeeded()
+          .catch(fail(`scroll to ${label(to)}`))
+      } else {
+        await page.mouse.move(this.viewport.width / 2, this.viewport.height / 2)
+        await page.mouse.wheel(0, (a.scroll === 'down' ? 0.8 : -0.8) * this.viewport.height)
+      }
+    } else if ('upload' in a) {
+      const file = resolvePath(this.opts.configDir, a.upload.file)
+      const into = await locate(page, a.upload.into)
+      await Promise.all([
+        page.waitForEvent('filechooser').then((c) => c.setFiles(file)),
+        into.click(),
+      ]).catch(fail(`upload into ${label(a.upload.into)}`))
+    } else if ('wait' in a) {
+      const loc = await locate(page, a.wait.for)
+      await loc
+        .waitFor({ state: 'visible', timeout: a.wait.timeout ?? DEFAULT_TIMEOUT })
+        .catch(fail(`wait for ${label(a.wait.for)}`))
+    } else {
+      throw new Error(`Action ${n}: \`${Object.keys(a)[0]}\` is not supported on the web.`)
+    }
+  }
+
+  private async check(e: Expect, n: number): Promise<void> {
+    const timeout = e.timeout ?? DEFAULT_TIMEOUT
+    const seconds = `${timeout / 1000} s`
+    if ('visible' in e) {
+      const loc = await locate(this.p, e.visible)
+      await loc.waitFor({ state: 'visible', timeout }).catch(() => {
+        throw new Error(`Expect ${n}: ${label(e.visible)} is not visible after ${seconds}.`)
+      })
+    } else if ('notVisible' in e) {
+      await either(this.p, e.notVisible)
+        .waitFor({ state: 'hidden', timeout })
+        .catch(() => {
+          throw new Error(`Expect ${n}: ${label(e.notVisible)} is still visible after ${seconds}.`)
+        })
+    } else {
+      const until = Date.now() + timeout
+      let got = ''
+      for (;;) {
+        got = await this.read(e.text.of, 1000).catch(() => '')
+        if (got === e.text.equals) return
+        if (Date.now() > until) break
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      throw new Error(`Expect ${n}: ${label(e.text.of)} reads "${got}", not "${e.text.equals}".`)
+    }
+  }
+
+  async screenshot(): Promise<Uint8Array> {
+    return await this.p.screenshot({ type: 'png' })
+  }
+
+  async tree(): Promise<ElementNode> {
+    return await domTree(this.p)
+  }
+
+  async read(selector: Selector, timeout = DEFAULT_TIMEOUT): Promise<string> {
+    const loc: Locator = await locate(this.p, selector)
+    await loc.waitFor({ state: 'visible', timeout }).catch(() => {
+      throw new Error(`${label(selector)} is not on the page, so it cannot be read.`)
+    })
+    return await loc.evaluate((el) => {
+      const raw =
+        el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+          ? el.value
+          : // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what a person reads.
+            (el as HTMLElement).innerText
+      return (raw ?? '').replace(/\s+/g, ' ').trim()
+    })
+  }
+
+  replay(steps: ResolvedStep[]): { file: string; content: string } | undefined {
+    if (steps.length === 0) return undefined
+    return {
+      file: `replay-${this.target.name}.mjs`,
+      content: replayScript(steps, {
+        target: this.target.name,
+        base: this.base,
+        viewport: this.viewport,
+        mobile: this.mobile,
+        configDir: this.opts.configDir,
+      }),
+    }
+  }
+
+  async stop(): Promise<void> {
+    const context = this.context
+    this.context = undefined
+    this.page = undefined
+    await context?.close()
+    await this.onStop()
+  }
+}
+
+/** `${name}` in every string of the step, from `values`; unknown names stay as they are. */
+function fill<T>(value: T, values: Record<string, string>): T {
+  if (typeof value === 'string') {
+    return value.replace(
+      /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+      (m, name: string) => values[name] ?? m,
+    ) as T
+  }
+  if (Array.isArray(value)) return value.map((v) => fill(v, values)) as T
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, values)])) as T
+  }
+  return value
+}
+
+function firstLine(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e)
+  const line = (text.split('\n')[0] ?? '').replace(/^\w+\.\w+: /, '').trim()
+  return `${line.replace(/\.$/, '')}.`
+}

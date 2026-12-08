@@ -63,6 +63,19 @@
         "typescript": "6.0.3",
       },
     },
+    "packages/provider-playwright": {
+      "name": "@trazo/provider-playwright",
+      "version": "0.0.0",
+      "dependencies": {
+        "@trazo/format": "workspace:*",
+        "@trazo/provider-api": "workspace:*",
+        "playwright": "1.65.2",
+      },
+      "devDependencies": {
+        "@types/node": "26.6.11",
+        "typescript": "6.0.3",
+      },
+    },
   },
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": { "2g": "bin/cli.js" } }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],
@@ -410,6 +423,8 @@
     "@trazo/format": ["@trazo/format@workspace:packages/format"],
 
     "@trazo/provider-api": ["@trazo/provider-api@workspace:packages/provider-api"],
+
+    "@trazo/provider-playwright": ["@trazo/provider-playwright@workspace:packages/provider-playwright"],
 
     "@types/babel__core": ["@types/babel__core@7.20.5", "", { "dependencies": { "@babel/parser": "^7.20.7", "@babel/types": "^7.20.7", "@types/babel__generator": "*", "@types/babel__template": "*", "@types/babel__traverse": "*" } }, "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA=="],
 
