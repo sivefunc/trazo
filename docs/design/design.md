@@ -366,7 +366,7 @@ As built (`packages/store`, `node:sqlite` in WAL mode; the tables are in `src/sc
 - `accepted` and `labels` exist and stay empty until blocks 3 and 4.
 - Objects are `objects/ab/<rest of the SHA-256>.<ext>`, `png` for screenshots and `json` for element trees, written once. Each run also has a folder `runs/<run id>/` with `run.log`, the servers' logs and the replay files.
 
-The store lives on the machine that runs the flows. `publish` uploads the store and objects to the product's viewer site.
+The store lives on the machine that runs the flows. `publish` writes a read-only copy of the viewer (the model and the images it names) to a folder. **Not built in v1:** uploading that folder to the product's site; where it is hosted is the project's call.
 
 ### 6.6 Diff: one screen
 
@@ -426,7 +426,7 @@ All commands print JSON with `--json` and use exit codes that mean something (0 
 | `history <screen>` | captures over time |
 | `why <screen>` | the last run where it matched the accepted capture, and the commits in each repo between then and now |
 | `label <screen> intended\|bug --reason` | agent or person verdict |
-| `serve` / `publish` | local viewer / upload to the product's site |
+| `serve` / `publish` | local viewer / a read-only copy of it in a folder |
 
 The repo ships a guide for agents (how to write a flow, run it, read a diff, label, never accept), with the sample project as its worked example.
 
