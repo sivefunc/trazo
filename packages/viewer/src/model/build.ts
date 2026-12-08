@@ -172,7 +172,9 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
     })
     if (s.profile && !profiles.has(s.profile))
       profiles.set(s.profile, profilePlatform(s.profile, s.platform))
-    if (!key || !s.image || !s.profile || !s.screen) continue
+    // Spec 6.5: a failed step's capture is shown on its run page (the visits above) but is no
+    // capture of the screen: never a baseline, never diffed as a design change.
+    if (!key || !s.image || !s.profile || !s.screen || s.result !== 'ok') continue
     const sc = screens.get(key) ?? { target: s.target, name: s.screen, profiles: new Set() }
     sc.profiles.add(s.profile)
     screens.set(key, sc)

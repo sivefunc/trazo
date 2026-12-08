@@ -69,7 +69,11 @@ export function ScreenView() {
   const mode: DiffMode = !canOverlay && (s.mode === 'swipe' || s.mode === 'fade') ? 'side' : s.mode
   const W = phone ? 280 : mode === 'side' ? 420 : 640
   const H = Math.round((W * size[1]) / size[0])
-  const hl = chs.find((c) => c.screen === n && c.raw.highlight)?.raw.highlight
+  // Only the highlight of exactly the two captures shown; a wider pair has none of its own.
+  const hl = chs.find(
+    (c) =>
+      c.screen === n && c.raw.highlight && c.raw.from === before?.run && c.raw.to === after?.run,
+  )?.raw.highlight
   const img = (hash: string, alt: string, w = W) => (
     <Shot hash={hash} size={size} width={w} full alt={alt} />
   )

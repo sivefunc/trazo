@@ -9,7 +9,8 @@ Exit codes: `0` ok; `1` the thing asked about failed, or has a `bug` label; `2` 
 (an unknown run, screen or option, or a flow that does not validate).
 
 **Agents never accept a change.** There is no accept command. An agent labels a change `intended`
-or `bug`, with a reason; only a person accepts, from the local viewer.
+or `bug`, with a reason; only a person accepts, from the local viewer. An agent never starts
+`trazo serve` to accept, never posts to its `/api/` routes, and never presses Accept in a browser.
 
 The commands below run from the repo root against the sample:
 

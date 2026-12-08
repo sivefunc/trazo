@@ -108,6 +108,8 @@ function captureIn(model: Model, screen: string, profile: string, run: string, i
       ? capturesOf(model, screen, profile).find((x) => x.run === run && x.image === image)
       : latestIn(model, screen, profile, run)
   if (!c) throw new HttpError(404, `No such capture of ${screen} on ${profile} in run ${run}.`)
+  // Spec 6.5: a capture of a step that failed is never a baseline.
+  if (c.result !== 'ok') throw new HttpError(400, 'A capture of a failed step cannot be accepted.')
   return c
 }
 
@@ -139,14 +141,22 @@ export async function serve(opts: ServeOptions): Promise<Served> {
   }
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
-    const path = decodeURIComponent(url.pathname)
+    let path = '?'
     try {
+      try {
+        path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+      } catch {
+        throw new HttpError(400, 'Bad URL.')
+      }
+      // Only this machine's own names: a page on another site that points its name at
+      // 127.0.0.1 (DNS rebinding) can neither read the model nor write.
+      const host = req.headers.host ?? ''
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+        throw new HttpError(403, 'This viewer answers on 127.0.0.1 only.')
       if (req.method === 'POST') {
-        // Only this page writes: a page on another site cannot post here.
-        const origin = req.headers.origin
-        if (origin !== undefined && origin !== `http://${req.headers.host}`)
-          throw new HttpError(403, 'Writes come from the viewer only.')
+        // Only this page writes: browsers send Origin with every POST; a plain script does not.
+        if (req.headers.origin !== `http://${host}`)
+          throw new HttpError(403, 'Writes come from the viewer page only.')
         if (path === '/api/rebuild') {
           await rebuild()
           return json(res, 200, { ok: true })
@@ -178,9 +188,13 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           const screen = text(b, 'screen')
           const profile = text(b, 'profile')
           const run = text(b, 'run')
-          const images = capturesOf(model, screen, profile)
-            .filter((c) => c.run === run)
-            .map((c) => c.image)
+          // The exact image this change accepted when the page names it; else any of the run's.
+          const images =
+            typeof b.image === 'string' && b.image
+              ? [b.image]
+              : capturesOf(model, screen, profile)
+                  .filter((c) => c.run === run)
+                  .map((c) => c.image)
           const { target, name } = split(screen)
           let gone = 0
           await write((store) => {
@@ -252,12 +266,13 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     }
   })
 
+  let port = opts.port
   await new Promise<void>((ok, fail) => {
     server.once('error', fail)
     server.listen(opts.port, '127.0.0.1', () => ok())
   })
   const address = server.address()
-  const port = typeof address === 'object' && address ? address.port : opts.port
+  if (typeof address === 'object' && address) port = address.port
   return {
     url: `http://127.0.0.1:${port}/`,
     close: () => new Promise<void>((ok) => server.close(() => ok())),

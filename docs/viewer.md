@@ -26,8 +26,9 @@ bun run --cwd packages/viewer build
 node packages/cli/src/main.ts serve --config examples/requests/flows.config.yaml [--port 4300]
 ```
 
-Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, and takes writes only from
-its own page.
+Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, answers only requests addressed
+to `127.0.0.1` or `localhost` (so a page on another site that points its name at this machine gets
+nothing), and takes writes only from its own page. Runs made while it is up show after a restart.
 
 Building the model diffs every pair of consecutive captures. The first build on a store takes a
 while; the pixel and tree diffs are then kept in the store's `objects/`, keyed by both captures,

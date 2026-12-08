@@ -240,7 +240,12 @@ export function App() {
         if (M.readOnly || !isAccepted(c) || busy.current) return
         void write(async () => {
           for (const t of acceptTargets(c))
-            await post('unaccept', { screen: t.screen, profile: t.profile, run: runId(c.run) })
+            await post('unaccept', {
+              screen: t.screen,
+              profile: t.profile,
+              run: runId(c.run),
+              image: t.image,
+            })
         }).then((ok) => {
           if (ok) notify('Undone', `${c.screen} is back to its earlier accepted capture`)
         })

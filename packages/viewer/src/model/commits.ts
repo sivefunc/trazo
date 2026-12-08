@@ -51,9 +51,9 @@ export async function repoLogs(
       if (!dir) return { ...p, commits: [], error: 'The repo is not in the config any more.' }
       try {
         return { ...p, commits: await gitLog(dir, p.from, p.to) }
-      } catch (e) {
-        const msg = String((e as { stderr?: string }).stderr || (e as Error).message)
-        return { ...p, commits: [], error: msg.trim().split('\n')[0] ?? 'git log failed' }
+      } catch {
+        // A fixed sentence: git's own text names folders on this machine, and the model is published.
+        return { ...p, commits: [], error: `git log failed in the repo ${p.repo}.` }
       }
     }),
   )

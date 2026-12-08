@@ -52,12 +52,15 @@ const capture = (s: Shot): ScreenCapture => ({
   replaces: s.replaces,
 })
 
+/** Part of the cache key: raise it when `@trazo/diff` changes what it says, so old entries are redone. */
+const DIFF_VERSION = 2
+
 /** One screen's diff, from the cache when both captures were compared before. */
 async function summary(a: Shot, b: Shot, input: ChangesInput): Promise<Summary> {
   if (!a.tree || !b.tree)
     return { sentences: [], changed: a.image === b.image ? 0 : 1, moved: 0, sizeChanged: false }
   const key = createHash('sha256')
-    .update(JSON.stringify([a.image, a.tree, a.masks, b.image, b.tree, b.masks]))
+    .update(JSON.stringify([DIFF_VERSION, a.image, a.tree, a.masks, b.image, b.tree, b.masks]))
     .digest('hex')
   const path = objectPath(input.dir, key, 'diff.json')
   if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8')) as Summary
