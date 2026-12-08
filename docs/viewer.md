@@ -77,6 +77,17 @@ The folder holds:
 - `objects/<hash>.png`, the full screenshots and the highlight images the screen page shows
 - `.trazo-export`, which marks the folder as an export
 
+`model.json` holds what the app shows, made safer to share in two ways:
+
+- a step's URL loses its query string and fragment, which can hold a token or a code after a login
+  redirect (`/a?code=…` is published as `/a`);
+- a failed step's error is only its first line, cut to 160 characters. The rest can hold a
+  command's output, a backend's answer or a file path. The full error stays in the store, and
+  `trazo serve` shows it.
+
+The first line of an error can still name a command or a URL path; read it before sharing an
+export with people outside the project.
+
 Nothing else leaves the store: no element trees, logs, replays or database. For the sample (20
 runs) the folder is about 40 MB.
 

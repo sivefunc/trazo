@@ -117,3 +117,56 @@ test('"runs ago" counts the runs of the capture\'s platform only', async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a read-only model keeps the first line of a step error and URLs without their query', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-viewer-'))
+  try {
+    const { config } = await makeSample(dir)
+    const store = openStore(join(dir, '.trazo'))
+    store.createRun({
+      id: 'run-4',
+      started: '2026-12-04T10:00:00.000Z',
+      machine: 'test',
+      platform: 'web',
+    })
+    const fr = store.addFlowRun('run-4', { name: 'two', hash: 'h' })
+    const step = (index: number, screen: string, result: 'ok' | 'failed', extra: object) =>
+      store.addStep(fr, {
+        flow: 'two',
+        index,
+        target: 'mobile',
+        platform: 'web',
+        profile: 'web-390',
+        screen,
+        image: store.captures('mobile', 'a')[0]?.image as string,
+        result,
+        ms: 10,
+        ...extra,
+      })
+    step(1, 'a', 'ok', { url: 'http://127.0.0.1:1/a?code=secret-code#token=abc' })
+    const error = `\`./seed.sh --token s3cret\` exited with 1: ${'x'.repeat(300)}\nline two: /home/someone/.env`
+    step(2, 'b', 'failed', { error })
+    store.finishFlowRun(fr, 'failed')
+    store.finishRun('run-4', 'failed', '2026-12-04T10:01:00.000Z')
+    store.close()
+
+    const published = await buildModel({ config, readOnly: true, cache: false, gitLog: false })
+    const a4 = published.captures.find((c) => c.run === 'run-4' && c.screen === 'mobile/a')
+    assert.equal(a4?.url, 'http://127.0.0.1:1/a')
+    const failed = published.visits
+      .find((v) => v.run === 'run-4')
+      ?.items.find((i) => i.result === 'failed')
+    assert.equal(failed?.error?.length, 160)
+    assert.ok(failed?.error?.startsWith('`./seed.sh --token s3cret` exited with 1: xxx'))
+    assert.ok(failed?.error?.endsWith('…'))
+    assert.ok(!JSON.stringify(published).includes('secret-code'))
+    assert.ok(!JSON.stringify(published).includes('line two'))
+
+    // Locally (serve) the model keeps them whole.
+    const local = await buildModel({ config, readOnly: false, cache: false, gitLog: false })
+    assert.ok(JSON.stringify(local).includes('secret-code'))
+    assert.ok(JSON.stringify(local).includes('line two'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

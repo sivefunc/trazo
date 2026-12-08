@@ -55,6 +55,24 @@ function profilePlatform(key: string, platform: string): 'ios' | 'android' | 'we
   return key.startsWith('ios') ? 'ios' : key.startsWith('android') ? 'android' : 'web'
 }
 
+/** How much of a step error a published model keeps: its first line, cut to this many characters. */
+const PUBLIC_ERROR_CHARS = 160
+
+/**
+ * A step error as a published (read-only) model carries it: the first line only, cut short. The
+ * rest can hold a command's output, a backend's answer or a file path.
+ */
+export function publicError(error: string): string {
+  const first = (error.split('\n')[0] ?? '').trim()
+  return first.length > PUBLIC_ERROR_CHARS ? `${first.slice(0, PUBLIC_ERROR_CHARS - 1)}…` : first
+}
+
+/** A URL as a published model carries it: without its query string or fragment (a token, a code). */
+export function publicUrl(url: string): string {
+  const cut = url.search(/[?#]/)
+  return cut === -1 ? url : url.slice(0, cut)
+}
+
 export function storeDirOf(config: Config): string {
   return resolve(config.dir, config.store)
 }
@@ -119,6 +137,13 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
        ORDER BY r.started, r.id, f.id, s.idx`,
     )
     .all() as unknown as StepRaw[]
+
+  // A published model is read by anyone the folder is shared with: see publicError and publicUrl.
+  if (opts.readOnly)
+    for (const s of steps) {
+      if (s.error) s.error = publicError(s.error)
+      if (s.url) s.url = publicUrl(s.url)
+    }
 
   const kinds = new Map(Object.values(config.targets).map((t) => [t.name, t.kind]))
   const isApp = (target: string) => kinds.get(target) === 'app'
