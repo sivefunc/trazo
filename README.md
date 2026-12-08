@@ -49,7 +49,9 @@ cd examples/requests/mobile && bunx expo start
 Logins: back office `staff` / PIN `2468`, partner site `north` / PIN `1357`. After
 `POST /api/test/seed {"preset":"ana"}`, the app's person is `Ana` / PIN `1234`.
 
-The Android emulator reaches the API at `http://10.0.2.2:4010`; the app picks it on its own.
-`EXPO_PUBLIC_API_URL` overrides the address.
+The API listens on `127.0.0.1` only, because its test hooks reset and seed the data. The Android
+emulator reaches it at `http://10.0.2.2:4010`, the host's loopback; the app picks it on its own.
+`EXPO_PUBLIC_API_URL` overrides the address, and `API_HOST=0.0.0.0` makes the API listen on every
+interface (for a real phone on the same network).
 
 Requirements: Node 26 or newer (it runs the `.ts` files directly), Bun 1.4 or newer.

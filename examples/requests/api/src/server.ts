@@ -1,6 +1,8 @@
 // One Node process serves the JSON API (/api), the back office (/backoffice) and the partner site
-// (/partner). Port from PORT, default 4010. It listens on 0.0.0.0 so the Android emulator can reach
-// it as http://10.0.2.2:4010.
+// (/partner). Port from PORT, default 4010. It listens on 127.0.0.1 only: its test hooks (reset,
+// seed, clock, version) must not be open to the network. The Android emulator still reaches it, as
+// http://10.0.2.2:4010, which is the host's loopback. API_HOST=0.0.0.0 listens on every interface
+// (a real phone on the same network, say).
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { backoffice } from '../../backoffice/routes.ts'
@@ -273,7 +275,8 @@ const server = createServer(async (req, res) => {
 // Only when run as the server, not when a test imports `api`.
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4010)
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`Sample API and sites on http://127.0.0.1:${port}`)
+  const host = process.env.API_HOST ?? '127.0.0.1'
+  server.listen(port, host, () => {
+    console.log(`Sample API and sites on http://${host}:${port}`)
   })
 }
