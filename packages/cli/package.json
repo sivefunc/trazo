@@ -17,7 +17,8 @@
     "@trazo/provider-maestro": "workspace:*",
     "@trazo/provider-playwright": "workspace:*",
     "@trazo/runner": "workspace:*",
-    "@trazo/store": "workspace:*"
+    "@trazo/store": "workspace:*",
+    "@trazo/viewer": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

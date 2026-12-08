@@ -10,6 +10,7 @@ import { EXIT, printJson, UsageError } from './output.ts'
 import { runCommand } from './run.ts'
 import { runsCommand } from './runs.ts'
 import { screensCommand } from './screens.ts'
+import { serveCommand } from './serve.ts'
 import { validateCommand } from './validate.ts'
 import { whyCommand } from './why.ts'
 
@@ -21,7 +22,8 @@ const usage = `Usage:
   trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p] [--config path] [--json]
   trazo history <target/screen> [--profile p] [--config path] [--json]
   trazo why <target/screen> [--profile p] [--config path] [--json]
-  trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--config path] [--json]`
+  trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--config path] [--json]
+  trazo serve [--port 4300] [--config path]`
 
 const common = {
   config: { type: 'string' },
@@ -139,6 +141,13 @@ async function main(argv: string[]): Promise<number> {
         )
       const [screen, verdict] = positionals as [string, string]
       return await labelCommand({ ...given(values), screen, verdict, runs, json: values.json, cwd })
+    }
+    if (command === 'serve') {
+      const { values } = parseArgs({
+        args: rest,
+        options: { port: { type: 'string' }, config: { type: 'string' } },
+      })
+      return await serveCommand({ ...given(values), cwd })
     }
     if (command === 'accept')
       throw new UsageError(

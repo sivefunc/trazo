@@ -1,0 +1,234 @@
+// `trazo serve`: the viewer on 127.0.0.1, read-write. It serves the built app, the model, the
+// store's objects and thumbnails, and takes accept and label from a person (spec 6.8).
+
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { extname, join, normalize, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Config } from '@trazo/format'
+import { objectPath, openStore } from '@trazo/store'
+import sharp from 'sharp'
+import { buildModel, storeDirOf } from '../model/build.ts'
+import { putFile } from '../model/objects.ts'
+import { latestIn } from '../model/query.ts'
+import type { Model } from '../model/types.ts'
+
+export interface ServeOptions {
+  config: Config
+  port: number
+  /** The store folder; default: the config's. */
+  storeDir?: string
+  log?: (line: string) => void
+}
+
+export interface Served {
+  url: string
+  close(): Promise<void>
+}
+
+/** The built app; `bun run build` in packages/viewer writes it. */
+export const appDir = fileURLToPath(new URL('../../dist/', import.meta.url))
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+}
+
+const HASH = /^[0-9a-f]{64}$/
+export const THUMB_WIDTH = 360
+
+/** A screenshot at 360 px wide as WebP, made once and kept next to the screenshot. */
+export async function thumbnail(dir: string, hash: string, cache: boolean): Promise<Uint8Array> {
+  const cached = objectPath(dir, hash, `w${THUMB_WIDTH}.webp`)
+  if (existsSync(cached)) return readFileSync(cached)
+  const bytes = new Uint8Array(
+    await sharp(readFileSync(objectPath(dir, hash, 'png')))
+      .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer(),
+  )
+  if (cache) putFile(dir, bytes, `w${THUMB_WIDTH}.webp`, hash)
+  return bytes
+}
+
+class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+function send(res: ServerResponse, status: number, body: string | Uint8Array, type: string) {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' })
+  res.end(body)
+}
+
+const json = (res: ServerResponse, status: number, value: unknown) =>
+  send(res, status, JSON.stringify(value), TYPES['.json'] as string)
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!req.headers['content-type']?.startsWith('application/json'))
+    throw new HttpError(415, 'Send JSON.')
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length
+    if (size > 64 * 1024) throw new HttpError(413, 'The request is too large.')
+    chunks.push(chunk)
+  }
+  const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (!value || typeof value !== 'object') throw new HttpError(400, 'Send a JSON object.')
+  return value as Record<string, unknown>
+}
+
+function text(b: Record<string, unknown>, key: string): string {
+  const v = b[key]
+  if (typeof v !== 'string' || v.trim() === '') throw new HttpError(400, `\`${key}\` is missing.`)
+  return v
+}
+
+/** `target/name` → its parts; the name may hold slashes (a site's path). */
+function split(screen: string): { target: string; name: string } {
+  const i = screen.indexOf('/')
+  if (i <= 0) throw new HttpError(400, 'Name the screen as `target/name`.')
+  return { target: screen.slice(0, i), name: screen.slice(i + 1) }
+}
+
+export async function serve(opts: ServeOptions): Promise<Served> {
+  const { config } = opts
+  const dir = opts.storeDir ?? storeDirOf(config)
+  const log = opts.log ?? (() => {})
+  const build = () => buildModel({ config, storeDir: dir, readOnly: false })
+  let model: Model = await build()
+  let modelJson = JSON.stringify(model)
+  const rebuild = async () => {
+    model = await build()
+    modelJson = JSON.stringify(model)
+  }
+  /** Writes through the store's own functions; the store is opened only for the write. */
+  const write = async (f: (store: ReturnType<typeof openStore>) => void) => {
+    const store = openStore(dir)
+    try {
+      f(store)
+    } finally {
+      store.close()
+    }
+    await rebuild()
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const path = decodeURIComponent(url.pathname)
+    try {
+      if (req.method === 'POST') {
+        // Only this page writes: a page on another site cannot post here.
+        const origin = req.headers.origin
+        if (origin !== undefined && origin !== `http://${req.headers.host}`)
+          throw new HttpError(403, 'Writes come from the viewer only.')
+        if (path === '/api/rebuild') {
+          await rebuild()
+          return json(res, 200, { ok: true })
+        }
+        if (path === '/api/accept') {
+          const b = await body(req)
+          const screen = text(b, 'screen')
+          const profile = text(b, 'profile')
+          const run = text(b, 'run')
+          const c = latestIn(model, screen, profile, run)
+          if (!c) throw new HttpError(404, `No capture of ${screen} on ${profile} in run ${run}.`)
+          const { target, name } = split(screen)
+          await write((store) =>
+            store.accept({
+              target,
+              screen: name,
+              profile,
+              image: c.image,
+              tree: c.tree ?? null,
+              acceptedBy: 'person',
+              at: new Date().toISOString(),
+              note: typeof b.note === 'string' && b.note ? b.note : null,
+            }),
+          )
+          log(`accepted ${screen} (${profile}) from run ${run}`)
+          return json(res, 200, { ok: true })
+        }
+        if (path === '/api/label') {
+          const b = await body(req)
+          const screen = text(b, 'screen')
+          const verdict = text(b, 'verdict')
+          if (verdict !== 'intended' && verdict !== 'bug')
+            throw new HttpError(400, '`verdict` is `intended` or `bug`.')
+          const { target, name } = split(screen)
+          const label = {
+            target,
+            screen: name,
+            profile: text(b, 'profile'),
+            runA: text(b, 'from'),
+            runB: text(b, 'to'),
+            verdict,
+            reason: text(b, 'reason'),
+            labeledBy: 'person',
+            at: new Date().toISOString(),
+          } as const
+          await write((store) => store.addLabel(label))
+          log(`labeled ${screen} ${verdict}`)
+          return json(res, 200, { ok: true })
+        }
+        throw new HttpError(404, 'Not found.')
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'GET or POST.')
+
+      if (path === '/model.json') return send(res, 200, modelJson, TYPES['.json'] as string)
+      const obj = /^\/objects\/([0-9a-f]{64})\.(png|json)$/.exec(path)
+      if (obj) {
+        const file = objectPath(dir, obj[1] as string, obj[2] as string)
+        if (!existsSync(file)) throw new HttpError(404, 'No such object.')
+        return send(res, 200, readFileSync(file), TYPES[`.${obj[2]}`] as string)
+      }
+      const thumb = /^\/thumbs\/([0-9a-f]{64})\.webp$/.exec(path)
+      if (thumb) {
+        const hash = thumb[1] as string
+        if (!HASH.test(hash) || !existsSync(objectPath(dir, hash, 'png')))
+          throw new HttpError(404, 'No such screenshot.')
+        return send(res, 200, await thumbnail(dir, hash, true), TYPES['.webp'] as string)
+      }
+
+      // The app's files.
+      const rel = normalize(path === '/' ? '/index.html' : path).replace(/^[/\\]+/, '')
+      const file = join(appDir, rel)
+      if (!file.startsWith(appDir) || rel.split(sep).includes('..'))
+        throw new HttpError(404, 'Not found.')
+      if (!existsSync(file) || !statSync(file).isFile()) {
+        if (rel === 'index.html')
+          throw new HttpError(
+            500,
+            'The viewer is not built: run `bun run build` in packages/viewer.',
+          )
+        throw new HttpError(404, 'Not found.')
+      }
+      return send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream')
+    } catch (e) {
+      const status = e instanceof HttpError ? e.status : e instanceof SyntaxError ? 400 : 500
+      if (status === 500) log(`error on ${req.method} ${path}: ${(e as Error).stack ?? e}`)
+      return json(res, status, { ok: false, error: (e as Error).message })
+    }
+  })
+
+  await new Promise<void>((ok, fail) => {
+    server.once('error', fail)
+    server.listen(opts.port, '127.0.0.1', () => ok())
+  })
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : opts.port
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () => new Promise<void>((ok) => server.close(() => ok())),
+  }
+}

@@ -282,6 +282,16 @@ export class Store {
       .get(target, screen, profile) as AcceptedRow | undefined
   }
 
+  /** Accept a capture as the screen's expected look. Only the viewer's `serve` calls this. */
+  accept(a: AcceptedRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(a.target, a.screen, a.profile, a.image, a.tree, a.acceptedBy, a.at, a.note)
+  }
+
   addLabel(l: LabelRow): void {
     this.db
       .prepare(
