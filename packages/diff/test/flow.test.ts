@@ -161,3 +161,14 @@ test('replaces: wins over the texts', async () => {
   assert.ok(renamed?.kind === 'renamed')
   assert.equal(renamed.similarity, 0)
 })
+
+test('a replaces: on the first of several steps on one screen still wins', async () => {
+  const intro = cap('intro', ['Welcome'], ['intro-1', 'intro-2'])
+  const introAgain = cap('intro', ['Welcome'])
+  const items = await diffFlow(
+    [cap('intro-1', ['One']), cap('intro-2', ['Two'])],
+    [intro, introAgain],
+    load,
+  )
+  assert.deepEqual(show(items), ['possible-merge intro-1+intro-2→intro'])
+})

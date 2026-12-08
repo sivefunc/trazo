@@ -128,3 +128,49 @@ test('sentences', () => {
     'Moved button "Add photos" up 50 (review-photos)',
   )
 })
+
+test('a label that changed and shifted with its neighbors is not also moved', () => {
+  const a = screen(
+    row(100, { id: 'title', text: 'Review' }),
+    row(150, { id: 'details', text: 'Window' }),
+    row(200, { text: 'Send' }, 'button'),
+    row(250, { id: 'cancel', text: 'Cancel' }),
+  )
+  const b = screen(
+    row(50, { id: 'banner', text: 'Offline' }),
+    row(150, { id: 'title', text: 'Review' }),
+    row(200, { id: 'details', text: 'Window' }),
+    row(250, { text: 'Send request' }, 'button'),
+    row(300, { id: 'cancel', text: 'Cancel' }),
+  )
+  assert.deepEqual(diffTrees(a, b), [
+    { kind: 'added', id: 'banner', role: 'text', text: 'Offline' },
+    { kind: 'text', role: 'button', from: 'Send', to: 'Send request' },
+  ])
+})
+
+test('the iOS keyboard is left out, and the app around it is kept', () => {
+  const app = (...extra: ElementNode[]) =>
+    n('group', {}, [
+      n('group', { text: 'Example', at: [0, 0, 402, 874] }, [
+        n('group', { at: [0, 0, 402, 874] }, [row(100, { id: 'login-pin', text: 'PIN' })]),
+        ...extra,
+      ]),
+    ])
+  const keyboard = [
+    n('group', { id: 'inputView', at: [0, 572, 402, 302] }),
+    n('group', { at: [0, 572, 402, 302] }, [
+      n('group', { id: 'UIKeyboardLayoutStar Preview', at: [0, 589, 402, 227] }, [
+        row(596, { text: '1' }),
+        row(650, { text: '2' }),
+      ]),
+      n('text', { id: 'dictation', text: 'Dictate', at: [325, 805, 68, 69] }),
+    ]),
+  ]
+  assert.deepEqual(diffTrees(app(), app(...keyboard)), [])
+  const changed = app(...keyboard)
+  ;(changed.children[0] as ElementNode).children[0] = n('group', { at: [0, 0, 402, 874] }, [
+    row(100, { id: 'login-pin', text: 'Code' }),
+  ])
+  assert.equal(diffTrees(app(), changed).length, 1)
+})

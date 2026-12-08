@@ -136,6 +136,14 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
     const names = [...new Set([...flowsA, ...flowsB].map((f) => f.flow))]
     if (args.flow !== undefined && !names.includes(args.flow))
       throw new UsageError(`Neither run ran the flow \`${args.flow}\`.`)
+    // A typo in --screen or --profile is bad input, not "nothing changed".
+    const captured = [...stepsA, ...stepsB].filter((s) => s.screen !== null)
+    if (args.profile !== undefined && !captured.some((s) => s.profile === args.profile))
+      throw new UsageError(`Neither run captured the profile \`${args.profile}\`.`)
+    if (only && !captured.some((s) => s.target === only.target && s.screen === only.screen))
+      throw new UsageError(
+        `Neither run captured the screen \`${only.target}/${only.screen}\`; \`trazo screens\` lists them.`,
+      )
 
     const load = loader(store)
     const flows = []

@@ -68,7 +68,10 @@ async function trazo(args: string[]): Promise<unknown> {
 }
 
 async function diff(a: string, b: string, flow: string): Promise<FlowDiff[]> {
-  const out = (await trazo(['diff', a, b, '--flow', flow])) as { flows: FlowDiff[] }
+  const out = (await trazo(['diff', a, b, '--flow', flow])) as { flows?: FlowDiff[] }
+  // An error (unknown run, missing object) must not quietly drop the row.
+  if (!Array.isArray(out.flows))
+    throw new Error(`trazo diff ${a} ${b} --flow ${flow} gave no flows: ${JSON.stringify(out)}`)
   return out.flows
 }
 
@@ -196,9 +199,11 @@ const said = (i: Item | undefined) =>
   if (android && ios && webRun) {
     const b = (f: FlowDiff[]) => f[0]?.b
     const fa = b(android)?.failedStep
+    // The failure must be the empty list itself, not a timeout or a tap that missed.
     const pass =
       b(android)?.result === 'failed' &&
       fa?.screen === 'mobile/my-requests' &&
+      /request-status-|Needs info|request-row-/.test(fa.error) &&
       b(ios)?.result === 'ok' &&
       b(webRun)?.result === 'ok'
     rows.push({
@@ -222,7 +227,10 @@ const said = (i: Item | undefined) =>
     const text = i?.tree?.some(
       (c) => c.kind === 'text' && c.from === 'Send' && c.to === 'Send request',
     )
-    const color = i?.sentences?.some((s) => s.startsWith('looks different')) ?? false
+    const color =
+      i?.sentences?.some(
+        (s) => s.startsWith('looks different') && /review-send|"Send request"/.test(s),
+      ) ?? false
     rows.push({ ...row, reported: [`new-review: ${said(i)}`], pass: Boolean(text && color) })
   }
 }
@@ -251,14 +259,27 @@ const said = (i: Item | undefined) =>
         [...(c.a?.masks ?? []), ...(c.b?.masks ?? [])].some((m) => inter(r, m) > 0),
       ),
     )
+    // Masked pixels never differ, so the regions alone cannot catch the time: the tree must
+    // not report it either.
+    const timeSaid = chats.filter(
+      (c) =>
+        (c.tree?.some((t) => t.id === 'chat-updated') ?? false) ||
+        (c.sentences?.some((s) => s.includes('Updated')) ?? false),
+    )
     rows.push({
       ...row,
       reported: [
         `new-review: ${said(review)}`,
         `new-details: ${said(details)}`,
-        `chat v4 → v5: ${chats.map((c) => c.kind).join(', ') || 'not in the diff'}; ${masked ? 'masked' : 'NOT masked'}; ${touching.length} with a region on the mask`,
+        `chat v4 → v5: ${chats.map((c) => c.kind).join(', ') || 'not in the diff'}; ${masked ? 'masked' : 'NOT masked'}; ${touching.length} with a region on the mask; ${timeSaid.length} that report the time`,
       ],
-      pass: moved && urgent && chats.length > 0 && masked && touching.length === 0,
+      pass:
+        moved &&
+        urgent &&
+        chats.length > 0 &&
+        masked &&
+        touching.length === 0 &&
+        timeSaid.length === 0,
     })
   }
 }
@@ -315,19 +336,23 @@ const said = (i: Item | undefined) =>
   const row = { version: 7, says: 'possible split 1 → 2; Android-only regression' }
   const reg = await pair(row, 'web', 'register-for-me', 6, 7)
   const android = reg && (await pair(row, 'android', 'case-happy-path', 1, 7))
-  if (reg && android) {
+  // "Android-only": the same flow at the same version passes on web.
+  const webCase = android && (await pair(row, 'web', 'case-happy-path', 6, 7))
+  if (reg && android && webCase) {
     const split = itemsOf(reg, 'web-390').find((i) => i.kind === 'possible-split')
     const fail = android[0]?.b?.failedStep
     const pass =
       split?.from === 'mobile/contact' &&
       JSON.stringify(split.to) === JSON.stringify(['mobile/phone', 'mobile/email']) &&
       android[0]?.b?.result === 'failed' &&
-      fail?.screen === 'mobile/appointment'
+      fail?.screen === 'mobile/appointment' &&
+      webCase[0]?.b?.result === 'ok'
     rows.push({
       ...row,
       reported: [
         split ? `possible-split ${split.from} → ${[split.to].flat().join(', ')}` : 'no split',
         `android: ${android[0]?.b?.result}${fail ? ` at step ${fail.index} ${fail.screen ?? ''}: ${fail.error}` : ''}`,
+        `web case-happy-path v7: ${webCase[0]?.b?.result}`,
       ],
       pass,
     })
@@ -351,10 +376,24 @@ const said = (i: Item | undefined) =>
     rows.push({
       ...row,
       reported: [`home at 1280: ${said(w)}`, `home at 390: ${said(n)}`, `ios request: ${said(r)}`],
-      pass: w?.kind === 'changed' && n?.kind === 'same' && r?.kind === 'changed',
+      pass:
+        w?.kind === 'changed' &&
+        n?.kind === 'same' &&
+        r?.kind === 'changed' &&
+        (r.sentences?.some((s) => s.includes('Request #')) ?? false),
     })
   }
 }
+
+// Every row must be there: a row that is missing is a failure, not a pass.
+for (let v = 1; v <= 8; v++)
+  if (!rows.some((r) => r.version === v))
+    rows.push({
+      version: v,
+      says: '(row missing)',
+      reported: ['the check made no row'],
+      pass: false,
+    })
 
 rows.sort((a, b) => a.version - b.version)
 console.log('| Version | The row says | Trazo reported | Pass |')
@@ -363,4 +402,9 @@ for (const r of rows)
   console.log(
     `| ${r.version} | ${r.says} | ${r.reported.join('<br>').replaceAll('|', '\\|')} | ${r.pass === 'no runs' ? 'no runs' : r.pass ? 'yes' : 'no'} |`,
   )
-process.exitCode = rows.some((r) => r.pass === 'no runs') ? 2 : rows.every((r) => r.pass) ? 0 : 1
+// A failed row wins over a row with no runs.
+process.exitCode = rows.some((r) => r.pass === false)
+  ? 1
+  : rows.some((r) => r.pass === 'no runs')
+    ? 2
+    : 0

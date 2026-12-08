@@ -46,9 +46,14 @@ const BAND = 0.08 // of the screen's height, from the top
 // nodes, and the whole window (a child of the root) that holds them, with its `android:id/content`
 // and `parentPanel`. Its pixels are not masked: a keyboard really on screen still shows there.
 const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/(inputArea$|input_method_)/
+// On iOS the keyboard sits inside the app's own window, so only its own nodes are left out.
+const IOS_KEYBOARD = /^(inputView|dictation)$|^UIKeyboardLayout/
 
-const isKeyboard = (n: ElementNode) => n.id !== undefined && KEYBOARD.test(n.id)
-const holdsKeyboard = (n: ElementNode): boolean => isKeyboard(n) || n.children.some(holdsKeyboard)
+const isKeyboard = (n: ElementNode) =>
+  n.id !== undefined && (KEYBOARD.test(n.id) || IOS_KEYBOARD.test(n.id))
+// Only the Android keyboard has a window of its own to drop.
+const holdsKeyboard = (n: ElementNode): boolean =>
+  (n.id !== undefined && KEYBOARD.test(n.id)) || n.children.some(holdsKeyboard)
 
 function firstBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
   if (tree.bounds) return tree.bounds
@@ -234,6 +239,8 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
   const anchors = pairs.filter((_, i) => inOrder.has(i))
 
   // 3. Between anchors, the rest lined up by role: a node at the same place whose text changed.
+  // They are in order between anchors by construction, so they may count as shifted with neighbors.
+  const lined = new Set<[Flat, Flat]>()
   const bounds = [
     { a: -1, b: -1 },
     ...anchors.map((p) => ({ a: p[0].order, b: p[1].order })),
@@ -249,7 +256,9 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
       const y = gb[j] as Flat
       matchedA.add(x.order)
       matchedB.add(y.order)
-      pairs.push([x, y])
+      const pair: [Flat, Flat] = [x, y]
+      lined.add(pair)
+      pairs.push(pair)
     }
   }
 
@@ -291,7 +300,7 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
       const t = shiftOf(n) as [number, number]
       return Math.abs(t[0] - s[0]) <= SAME_SHIFT && Math.abs(t[1] - s[1]) <= SAME_SHIFT
     })
-    if (anchorSet.has(p) && withNeighbors) {
+    if ((anchorSet.has(p) || lined.has(p)) && withNeighbors) {
       shifted.push({ a: x.bounds as Rect, b: y.bounds as Rect })
       continue
     }

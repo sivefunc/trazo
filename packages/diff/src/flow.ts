@@ -14,12 +14,13 @@ export type FlowItem =
 
 const key = (c: ScreenCapture) => `${c.target}/${c.screen}`
 
-/** Consecutive captures of the same screen collapse to the last one. */
+/** Consecutive captures of the same screen collapse to the last one, keeping every `replaces:` of the run. */
 export function collapseRepeats(list: ScreenCapture[]): ScreenCapture[] {
   const out: ScreenCapture[] = []
   for (const c of list) {
     const last = out[out.length - 1]
-    if (last && key(last) === key(c)) out[out.length - 1] = c
+    if (last && key(last) === key(c))
+      out[out.length - 1] = { ...c, replaces: [...new Set([...last.replaces, ...c.replaces])] }
     else out.push(c)
   }
   return out

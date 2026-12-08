@@ -76,7 +76,7 @@ trazo run new-request --platform web --from 3 --to 5 $C   # a slice of one flow
 
 iOS and Android need `--device`; Trazo never picks one. The runner starts the servers the config
 lists, keeps one app session for the whole run, and stores a screenshot and an element tree after
-every step. The last line names the run id. `--viewport 1280x800` runs the app's web build at
+every step. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
 another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
 
 ## 4. See what changed
@@ -149,8 +149,9 @@ trazo label mobile/my-requests bug \
 
 A label is a verdict about the change between two runs, on one screen and profile (`--profile`
 when the screen was captured on more than one). It is written `by agent` unless `--by person` is
-given. Labels are kept; nothing is accepted. A `bug` label on the latest run makes `history`, `why`
-and that run pair's `diff` exit 1 until the screen is fixed.
+given. Labels are kept; nothing is accepted. Nothing tells an agent from a person: an agent never passes `--by person`. A `bug` label on the latest run makes `history`, `why`
+and that run pair's `diff` exit 1 until a newer run exists. Exit 0 after a newer run does not mean the screen
+is fixed: look at its `diff`.
 
 ## The sample's history
 
