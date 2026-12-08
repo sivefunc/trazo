@@ -46,8 +46,8 @@ It is a standalone library with its own sample project. Real products use it the
 
 ## 3. Constraints
 
-- Runs happen on one Apple Silicon laptop, often on battery, started by a person when they choose, and only for the flows they pick.
-- Only one simulator or emulator at a time. Docker on that machine is shared with other work and must not be stopped.
+- Runs happen on one developer machine, started by a person when they choose, and only for the flows they pick.
+- Only one simulator or emulator at a time.
 - Scenarios that change data run against a development backend, never production.
 - The core is ours: the flow format, compiling, the runner, how runs and screens are stored, the flow diff and the agent interface. No existing E2E or visual-testing product (flowshot, Argos, WebdriverIO, Midscene and similar) is adopted as the base; they are ideas only. Generic building blocks are libraries. The set:
   - map canvas with zoom and pan: React Flow (`@xyflow/react`), so the viewer uses React;
