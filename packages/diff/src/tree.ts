@@ -41,6 +41,10 @@ const norm = (s: string) => squash(s).toLowerCase()
 const SYSTEM_UI = 'com.android.systemui:' // Android: every status bar node has this id prefix
 const STATUS_TEXT = /^\d{1,2}:\d{2}(\s?[AP]M)?$|signal|\bbars?\b|battery|wi-?fi/i // iOS: by text
 const BAND = 0.08 // of the screen's height, from the top
+// The Android keyboard is the system's too. A capture can hold its nodes while the screenshot
+// shows it gone (taken as it closes), so its nodes are left out of the tree diff. Its pixels are
+// not masked: a keyboard that is really on screen still shows in the pixel diff.
+const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/inputArea$/
 
 function firstBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
   if (tree.bounds) return tree.bounds
@@ -80,13 +84,13 @@ export function systemBars(tree: ElementNode): Rect[] {
 /**
  * Nodes with text or an id, in reading order (top to bottom, then left to right, by bounds). A
  * node without an id whose text repeats its nearest kept ancestor's text adds nothing and is left
- * out, so one changed label is one change. The status bar is left out.
+ * out, so one changed label is one change. The status bar and the Android keyboard are left out.
  */
 export function flatten(tree: ElementNode): Flat[] {
   const out: Omit<Flat, 'order'>[] = []
   const band = statusBand(tree)
   const walk = (n: ElementNode, parentText: string | undefined) => {
-    if (isSystemBar(n, band)) return
+    if (isSystemBar(n, band) || (n.id !== undefined && KEYBOARD.test(n.id))) return
     let text = parentText
     if (has(n.text) || has(n.id)) {
       const t = has(n.text) ? squash(n.text) : undefined

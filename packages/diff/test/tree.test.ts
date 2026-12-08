@@ -73,6 +73,18 @@ test('a removed node', () => {
   ])
 })
 
+test('the Android keyboard is left out of the tree diff', () => {
+  const a = screen(row(100, { id: 'login-pin', text: '1234' }))
+  const keyboard = n('group', { id: 'android:id/inputArea', at: [0, 500, 390, 344] }, [
+    n('group', { id: 'com.google.android.inputmethod.latin:id/keyboard_holder' }, [
+      row(600, { text: '1' }, 'button'),
+      row(650, { text: '2' }, 'button'),
+    ]),
+  ])
+  const b = screen(row(100, { id: 'login-pin', text: '1234' }), keyboard)
+  assert.deepEqual(diffTrees(a, b), [])
+})
+
 test('a list that scrolled is not reported as many moves', () => {
   const items = (dy: number) =>
     Array.from({ length: 8 }, (_, i) =>
