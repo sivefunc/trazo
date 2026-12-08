@@ -1,0 +1,24 @@
+{
+  "name": "@trazo/viewer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The viewer: one model from the store, the app that shows it, and the local server.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p app"
+  },
+  "dependencies": {
+    "@trazo/diff": "workspace:*",
+    "@trazo/format": "workspace:*",
+    "@trazo/store": "workspace:*",
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

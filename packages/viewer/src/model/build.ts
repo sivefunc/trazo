@@ -1,0 +1,308 @@
+// Builds the viewer's model from the store (read-only), the config and the flow files.
+
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { type Config, loadFlows } from '@trazo/format'
+import { objectPath } from '@trazo/store'
+import { computeChanges, type Shot } from './changes.ts'
+import type { Capture, Model, ModelRun, Visit } from './types.ts'
+
+export interface BuildOptions {
+  config: Config
+  /** The store folder; default: the config's. */
+  storeDir?: string
+  readOnly: boolean
+  /** Write diff summaries and highlight images into the store's objects (default true). */
+  cache?: boolean
+}
+
+interface StepRaw {
+  run: string
+  flowRun: number
+  runFlow: string
+  idx: number
+  target: string
+  platform: string
+  profile: string | null
+  screen: string | null
+  image: string | null
+  tree: string | null
+  url: string | null
+  result: string
+  ms: number
+  error: string | null
+  masks: string | null
+  replaces: string | null
+}
+
+const WORD: Record<string, string> = { ios: 'iOS', android: 'Android', web: 'Web', site: 'Site' }
+
+/** `ios-iphone-18-pro` → "iOS · iphone 18 pro"; `web-390` → "Web · 390 px". */
+export function profileLabel(key: string): string {
+  const [head, ...rest] = key.split('-')
+  const tail = rest.join('-')
+  const word = WORD[head ?? ''] ?? head ?? key
+  if (!tail) return word
+  return `${word} · ${/^\d+$/.test(tail) ? `${tail} px` : tail.replace(/-/g, ' ')}`
+}
+
+function profilePlatform(key: string, platform: string): 'ios' | 'android' | 'web' {
+  if (platform === 'ios' || platform === 'android' || platform === 'web') return platform
+  return key.startsWith('ios') ? 'ios' : key.startsWith('android') ? 'android' : 'web'
+}
+
+export function storeDirOf(config: Config): string {
+  return resolve(config.dir, config.store)
+}
+
+export async function buildModel(opts: BuildOptions): Promise<Model> {
+  const { config } = opts
+  const dir = opts.storeDir ?? storeDirOf(config)
+  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true })
+  try {
+    return await fromDb(db, dir, opts)
+  } finally {
+    db.close()
+  }
+}
+
+async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promise<Model> {
+  const { config } = opts
+  const cols = new Set(
+    (db.prepare('PRAGMA table_info(steps)').all() as { name: string }[]).map((c) => c.name),
+  )
+  const opt = (c: string) => (cols.has(c) ? `s.${c}` : 'NULL')
+
+  const runRows = db
+    .prepare('SELECT id, started, finished, platform, result FROM runs ORDER BY started, id')
+    .all() as unknown as {
+    id: string
+    started: string
+    finished: string | null
+    platform: string
+    result: string | null
+  }[]
+  const commitRows = db
+    .prepare(
+      'SELECT run, repo, commit_id AS "commit", branch, dirty FROM run_commits ORDER BY repo',
+    )
+    .all() as unknown as {
+    run: string
+    repo: string
+    commit: string
+    branch: string
+    dirty: number
+  }[]
+  const flowRunRows = db
+    .prepare('SELECT id, run, flow, result FROM flow_runs ORDER BY id')
+    .all() as unknown as { id: number; run: string; flow: string; result: string | null }[]
+  const steps = db
+    .prepare(
+      `SELECT f.run AS run, f.id AS flowRun, f.flow AS runFlow, s.idx, s.target, s.platform,
+              s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
+              ${opt('masks')} AS masks, ${opt('replaces')} AS replaces
+       FROM steps s JOIN flow_runs f ON f.id = s.flow_run JOIN runs r ON r.id = f.run
+       ORDER BY r.started, r.id, f.id, s.idx`,
+    )
+    .all() as unknown as StepRaw[]
+
+  const kinds = new Map(Object.values(config.targets).map((t) => [t.name, t.kind]))
+  const isApp = (target: string) => kinds.get(target) === 'app'
+
+  // The run's app profile: the profile its app steps ran on.
+  const runProfile = new Map<string, string>()
+  for (const s of steps)
+    if (s.profile && isApp(s.target) && !runProfile.has(s.run)) runProfile.set(s.run, s.profile)
+  for (const s of steps) if (s.profile && !runProfile.has(s.run)) runProfile.set(s.run, s.profile)
+
+  const msOf = new Map<number, number>()
+  for (const s of steps) msOf.set(s.flowRun, (msOf.get(s.flowRun) ?? 0) + s.ms)
+
+  const runs: ModelRun[] = runRows.map((r) => {
+    const profile = runProfile.get(r.id)
+    return {
+      id: r.id,
+      started: r.started,
+      ...(r.finished ? { finished: r.finished } : {}),
+      platform: r.platform,
+      ...(profile ? { profile } : {}),
+      ...(r.result ? { result: r.result } : {}),
+      commits: commitRows
+        .filter((c) => c.run === r.id)
+        .map((c) => ({ repo: c.repo, commit: c.commit, branch: c.branch, dirty: c.dirty === 1 })),
+      flows: flowRunRows
+        .filter((f) => f.run === r.id)
+        .map((f) => ({
+          name: f.flow,
+          ...(f.result ? { result: f.result } : {}),
+          ms: msOf.get(f.id) ?? 0,
+        })),
+    }
+  })
+
+  // Captures, shots (captures with what the diff needs) and visits, in store order.
+  const captures: Capture[] = []
+  const shots: Shot[] = []
+  const visits: Visit[] = []
+  const byFlowRun = new Map<number, Visit>()
+  const profiles = new Map<string, 'ios' | 'android' | 'web'>()
+  const screens = new Map<string, { target: string; name: string; profiles: Set<string> }>()
+  for (const s of steps) {
+    let v = byFlowRun.get(s.flowRun)
+    if (!v) {
+      v = { run: s.run, flow: s.runFlow, profile: runProfile.get(s.run) ?? '', items: [] }
+      byFlowRun.set(s.flowRun, v)
+      visits.push(v)
+    }
+    const key = s.screen ? `${s.target}/${s.screen}` : undefined
+    v.items.push({
+      target: s.target,
+      ...(key ? { screen: key } : {}),
+      ...(s.profile ? { profile: s.profile } : {}),
+      platform: s.platform,
+      result: s.result,
+      step: s.idx,
+      ms: s.ms,
+      ...(s.image ? { image: s.image } : {}),
+      ...(s.error ? { error: s.error } : {}),
+    })
+    if (s.profile && !profiles.has(s.profile))
+      profiles.set(s.profile, profilePlatform(s.profile, s.platform))
+    if (!key || !s.image || !s.profile || !s.screen) continue
+    const sc = screens.get(key) ?? { target: s.target, name: s.screen, profiles: new Set() }
+    sc.profiles.add(s.profile)
+    screens.set(key, sc)
+    const c: Capture = {
+      screen: key,
+      profile: s.profile,
+      run: s.run,
+      flow: s.runFlow,
+      step: s.idx,
+      image: s.image,
+      ...(s.tree ? { tree: s.tree } : {}),
+      result: s.result,
+      ms: s.ms,
+      ...(s.url ? { url: s.url } : {}),
+      ...(s.error ? { error: s.error } : {}),
+    }
+    captures.push(c)
+    shots.push({
+      ...c,
+      flowRun: s.flowRun,
+      app: runProfile.get(s.run) ?? '',
+      target: s.target,
+      name: s.screen,
+      masks: s.masks ? JSON.parse(s.masks) : [],
+      replaces: s.replaces ? JSON.parse(s.replaces) : [],
+    })
+  }
+
+  // Flows: the files' titles; a flow that ran but has no file any more keeps its name.
+  const loaded = loadFlows(config).flows
+  const ranTargets = new Map<string, Set<string>>()
+  for (const s of steps) {
+    const set = ranTargets.get(s.runFlow) ?? new Set()
+    set.add(s.target)
+    ranTargets.set(s.runFlow, set)
+  }
+  const targetOrder = Object.keys(config.targets)
+  const byTarget = (a: string, b: string) => targetOrder.indexOf(a) - targetOrder.indexOf(b)
+  const names = [...new Set([...loaded.keys(), ...ranTargets.keys()])]
+  const flows = names.map((name) => {
+    const f = loaded.get(name)
+    const ts = new Set([
+      ...(ranTargets.get(name) ?? []),
+      ...(f?.steps.flatMap((s) => (s.on ? [s.on] : [])) ?? []),
+    ])
+    return {
+      name,
+      title: f?.title ?? name,
+      ...(f?.description ? { description: f.description } : {}),
+      category: f?.category ?? '',
+      targets: [...ts].sort(byTarget),
+    }
+  })
+
+  const labels = (
+    db
+      .prepare(
+        `SELECT target, screen, profile, run_a AS "from", run_b AS "to", verdict, reason,
+                labeled_by AS "by", at FROM labels ORDER BY at`,
+      )
+      .all() as unknown as (Model['labels'][number] & { target: string })[]
+  ).map(({ target, ...l }) => ({ ...l, screen: `${target}/${l.screen}` }))
+  const accepted = (
+    db
+      .prepare(
+        `SELECT target, screen, profile, image, tree, accepted_by AS "by", at, note
+         FROM accepted ORDER BY at`,
+      )
+      .all() as unknown as {
+      target: string
+      screen: string
+      profile: string
+      image: string
+      tree: string | null
+      by: string
+      at: string
+      note: string | null
+    }[]
+  ).map((a) => ({
+    screen: `${a.target}/${a.screen}`,
+    profile: a.profile,
+    image: a.image,
+    tree: a.tree ?? '',
+    by: a.by,
+    at: a.at,
+    ...(a.note ? { note: a.note } : {}),
+  }))
+
+  const flowResult = new Map(flowRunRows.map((f) => [`${f.run}|${f.flow}`, f.result ?? undefined]))
+  const changes = await computeChanges({
+    runs: runs.map((r) => r.id),
+    shots,
+    visits,
+    flowResult: (run, flow) => flowResult.get(`${run}|${flow}`),
+    load: async (hash) => readObject(dir, hash),
+    dir,
+    cache: opts.cache ?? true,
+  })
+
+  return {
+    readOnly: opts.readOnly,
+    built: new Date().toISOString(),
+    targets: Object.values(config.targets).map((t) => ({
+      name: t.name,
+      kind: t.kind,
+      title: t.name,
+    })),
+    profiles: [...profiles].map(([key, platform]) => ({ key, platform, label: profileLabel(key) })),
+    runs,
+    flows,
+    screens: [...screens].map(([key, s]) => ({
+      key,
+      target: s.target,
+      name: s.name,
+      title: s.name,
+      profiles: [...s.profiles],
+    })),
+    captures,
+    visits,
+    changes,
+    labels,
+    accepted,
+  }
+}
+
+/** An object's bytes: screenshots are `png`, element trees `json`. */
+export function readObject(dir: string, hash: string): Uint8Array {
+  for (const ext of ['png', 'json']) {
+    try {
+      return readFileSync(objectPath(dir, hash, ext))
+    } catch {
+      // try the next extension
+    }
+  }
+  throw new Error(`The object ${hash} is not in the store.`)
+}

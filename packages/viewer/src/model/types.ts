@@ -1,0 +1,106 @@
+// The viewer's model: everything the app shows, built from the store, the config and the flow
+// files. One JSON file; `serve` builds it on start, `publish` writes it next to the app.
+
+export interface Model {
+  readOnly: boolean
+  built: string // ISO time
+  targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
+  profiles: { key: string; platform: 'ios' | 'android' | 'web'; label: string }[] // from the steps' profiles
+  runs: ModelRun[] // time order
+  flows: {
+    name: string
+    title: string
+    description?: string
+    category: string
+    targets: string[]
+  }[]
+  screens: { key: string; target: string; name: string; title: string; profiles: string[] }[] // key = target/name
+  captures: Capture[]
+  visits: Visit[] // the order each flow visited screens, per run
+  changes: ModelChange[]
+  labels: {
+    screen: string
+    profile: string
+    from: string
+    to: string
+    verdict: 'intended' | 'bug'
+    reason: string
+    by: string
+    at: string
+  }[]
+  accepted: {
+    screen: string
+    profile: string
+    image: string
+    tree: string
+    by: string
+    at: string
+    note?: string
+  }[]
+}
+
+export interface ModelRun {
+  id: string
+  started: string
+  finished?: string
+  platform: string
+  /** The device profile of the run's app steps; site steps keep their own profile. */
+  profile?: string
+  result?: string
+  commits: { repo: string; commit: string; branch?: string; dirty: boolean }[]
+  flows: { name: string; result?: string; ms: number }[]
+}
+
+/** One step that named a screen and took a screenshot. `screen` is `target/name`. */
+export interface Capture {
+  screen: string
+  profile: string
+  run: string
+  flow: string // the flow that was run
+  step: number
+  image: string
+  tree?: string
+  result: string
+  ms: number
+  url?: string
+  error?: string
+}
+
+export interface VisitItem {
+  target: string
+  screen?: string // `target/name`; absent for a backend step or a step that names no screen
+  profile?: string // the capture's profile: the run's app profile, or a site's own
+  platform: string
+  result: string
+  step: number
+  ms: number
+  image?: string
+  error?: string
+}
+
+/** One flow in one run, every step in order. `profile` is the run's app profile. */
+export interface Visit {
+  run: string
+  flow: string
+  profile: string
+  items: VisitItem[]
+}
+
+export type ChangeKind = 'new' | 'gone' | 'changed' | 'renamed' | 'merge' | 'split' | 'masked'
+
+export interface ModelChange {
+  id: string // `${screen}|${profile}|${from}|${to}`
+  screen: string
+  profile: string
+  from: string // run ids: consecutive captures of this screen and profile
+  to: string
+  kind: ChangeKind
+  sentences: string[] // from diffTrees
+  changed: number // pixel regions
+  moved: number
+  highlight?: string // object hash of the highlight image
+  before?: string // image hashes
+  after?: string
+  related?: string[] // renamed from / merged from / split into (screen keys), from diffFlow
+  flows: string[] // the flows that showed it
+}

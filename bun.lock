@@ -145,6 +145,20 @@
         "typescript": "6.0.3",
       },
     },
+    "packages/viewer": {
+      "name": "@trazo/viewer",
+      "version": "0.0.0",
+      "dependencies": {
+        "@trazo/diff": "workspace:*",
+        "@trazo/format": "workspace:*",
+        "@trazo/store": "workspace:*",
+        "sharp": "0.35.5",
+      },
+      "devDependencies": {
+        "@types/node": "26.6.11",
+        "typescript": "6.0.3",
+      },
+    },
   },
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": { "2g": "bin/cli.js" } }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],
@@ -560,6 +574,8 @@
     "@trazo/runner": ["@trazo/runner@workspace:packages/runner"],
 
     "@trazo/store": ["@trazo/store@workspace:packages/store"],
+
+    "@trazo/viewer": ["@trazo/viewer@workspace:packages/viewer"],
 
     "@types/babel__core": ["@types/babel__core@7.20.5", "", { "dependencies": { "@babel/parser": "^7.20.7", "@babel/types": "^7.20.7", "@types/babel__generator": "*", "@types/babel__template": "*", "@types/babel__traverse": "*" } }, "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA=="],
 
