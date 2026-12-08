@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ElementNode } from '@trazo/provider-api'
-import { diffTrees, sentence } from '../src/tree.ts'
+import { diffTrees, diffTreesPlaced, sentence } from '../src/tree.ts'
 
 type Opts = { id?: string; text?: string; at?: [number, number, number, number] }
 const n = (role: string, o: Opts, children: ElementNode[] = []): ElementNode => {
@@ -173,4 +173,50 @@ test('the iOS keyboard is left out, and the app around it is kept', () => {
     row(100, { id: 'login-pin', text: 'Code' }),
   ])
   assert.equal(diffTrees(app(), changed).length, 1)
+})
+
+test('a field inserted in a dialog over a page: the dialog content shifted together, not moved', () => {
+  // The dialog's nodes read interleaved with the page's by height (v6's bo-reject).
+  const page = (y: number, text: string) => n('heading', { text, at: [240, y, 960, 28] })
+  const a = screen(
+    page(74, 'Request #1001'),
+    n('heading', { text: 'Reject', at: [534, 179, 372, 28] }),
+    n('textbox', { id: 'reject-reason', at: [534, 245, 360, 72] }),
+    page(284, 'Timeline'),
+    n('button', { id: 'reject-confirm', text: 'Reject it', at: [534, 332, 80, 36] }),
+    page(350, 'In review'),
+    page(388, 'Photos'),
+    n('link', { text: 'Cancel', at: [534, 400, 50, 18] }),
+  )
+  const b = screen(
+    page(74, 'Request #1001'),
+    n('heading', { text: 'Reject', at: [534, 179, 372, 28] }),
+    n('textbox', { id: 'reject-category', at: [605, 228, 169, 19] }),
+    n('textbox', { id: 'reject-reason', at: [534, 273, 360, 72] }),
+    page(284, 'Timeline'),
+    page(350, 'In review'),
+    n('button', { id: 'reject-confirm', text: 'Reject it', at: [534, 360, 80, 36] }),
+    page(388, 'Photos'),
+    n('link', { text: 'Cancel', at: [534, 428, 50, 18] }),
+  )
+  const placed = diffTreesPlaced(a, b)
+  assert.deepEqual(
+    placed.changes.map((c) => c.change),
+    [{ kind: 'added', id: 'reject-category', role: 'textbox' }],
+  )
+  assert.equal(placed.shifted.length, 3)
+})
+
+test('a node that moved alone among nodes that did not is still a move', () => {
+  const a = screen(
+    row(100, { text: 'One' }),
+    row(200, { text: 'Two' }),
+    row(300, { text: 'Three' }),
+  )
+  const b = screen(
+    row(100, { text: 'One' }),
+    row(240, { text: 'Two' }),
+    row(300, { text: 'Three' }),
+  )
+  assert.deepEqual(diffTrees(a, b), [{ kind: 'moved', role: 'text', text: 'Two', dx: 0, dy: 40 }])
 })

@@ -343,6 +343,10 @@ const said = (i: Item | undefined) =>
     const modal = find(itemsOf(rej, 'site-1440'), 'backoffice/requests/:id?modal=reject')
     const category =
       modal?.tree?.some((c) => c.kind === 'added' && c.id === 'reject-category') ?? false
+    // What the new field pushed down reads as one shift, not one move per element.
+    const shifted =
+      (modal?.sentences?.some((s) => /elements shifted down \d+ together$/.test(s)) ?? false) &&
+      !(modal?.sentences?.some((s) => /^moved /i.test(s)) ?? false)
     rows.push({
       ...row,
       reported: [
@@ -350,7 +354,7 @@ const said = (i: Item | undefined) =>
         `not-approved-why: ${added ? 'added' : 'not reported as added'}`,
         `bo-reject: ${said(modal)}`,
       ],
-      pass: Boolean(gone && added && category),
+      pass: Boolean(gone && added && category && shifted),
     })
   }
 }

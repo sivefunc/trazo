@@ -7,7 +7,11 @@ import type { Page } from 'playwright'
 
 export async function domTree(page: Page): Promise<ElementNode> {
   const raw = await page.evaluate(walkDocument)
-  return collapse(raw ?? { role: 'group', children: [] })
+  const root = collapse(raw ?? { role: 'group', children: [] })
+  // The root is the viewport, so tree units map to screenshot pixels by the viewport's width
+  // (collapsing can leave a site's centered column as the root).
+  const size = page.viewportSize()
+  return size ? { role: 'group', bounds: [0, 0, size.width, size.height], children: [root] } : root
 }
 
 // Runs in the page: it must not use anything from outside its own body.

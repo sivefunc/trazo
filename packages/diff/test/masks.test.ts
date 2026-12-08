@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ElementNode } from '@trazo/provider-api'
-import { maskRects } from '../src/masks.ts'
+import { maskRects, scaleOf } from '../src/masks.ts'
 
 // A root with the screen's size in tree units, and one timestamp line on it.
 const screen = (w: number, h: number, stamp: [number, number, number, number]): ElementNode => ({
@@ -40,4 +40,17 @@ test('a selector that is not found gives no rect and no error', () => {
   const tree = screen(390, 844, [16, 200, 100, 20])
   assert.deepEqual(maskRects(tree, 780, [{ id: 'nothing-here' }, 'No such text']), [])
   assert.deepEqual(maskRects({ role: 'group', children: [] }, 780, [{ rect: [0, 0, 1, 1] }]), [])
+})
+
+test('a site whose tree root is its centered column: scale from the page width, not the column', () => {
+  // A 1440 wide screenshot of a page whose content is 1008 wide at x 216 (scale 1, not 1.43).
+  const tree: ElementNode = {
+    role: 'group',
+    bounds: [216, 0, 1008, 612],
+    children: [{ role: 'textbox', id: 'reject-reason', bounds: [534, 245, 360, 72], children: [] }],
+  }
+  assert.equal(scaleOf(tree, 1440), 1)
+  assert.deepEqual(maskRects(tree, 1440, [{ id: 'reject-reason' }]), [[534, 245, 360, 72]])
+  // A root that spans the screen keeps its own ratio.
+  assert.equal(scaleOf({ role: 'group', bounds: [0, 0, 390, 844], children: [] }, 780), 2)
 })

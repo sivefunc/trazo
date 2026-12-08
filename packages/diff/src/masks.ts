@@ -2,7 +2,7 @@
 // Pure and without image code, so the runner can import it on its own (`@trazo/diff/masks`).
 //
 // Tree bounds are in points on iOS, pixels on Android and CSS pixels on web, while screenshots are
-// in device pixels: every rectangle is scaled by `image width / root width`.
+// in device pixels: every rectangle is scaled by `image width / screen width`.
 
 import type { MaskItem } from '@trazo/format'
 import { type ElementNode, findBy } from '@trazo/provider-api'
@@ -20,11 +20,21 @@ function rootBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | und
   return undefined
 }
 
-/** Image pixels per tree unit, or undefined when the tree has no usable bounds. */
+/**
+ * Image pixels per tree unit, or undefined when the tree has no usable bounds. The screen's width
+ * is the root's, but a web tree captured before the root kept the viewport can start at a centered
+ * column (a site at 1440 whose content is 1008 wide at x 216): device scales are whole numbers, so
+ * the first of the root's width, its right edge, and its centered page width that gives one wins.
+ */
 export function scaleOf(tree: ElementNode, imageWidth: number): number | undefined {
   const root = rootBounds(tree)
   if (!root || root[2] <= 0 || imageWidth <= 0) return undefined
-  return imageWidth / root[2]
+  const [x, , w] = root
+  for (const width of [w, x + w, 2 * x + w]) {
+    const r = imageWidth / width
+    if (Math.round(r) >= 1 && Math.abs(r - Math.round(r)) < 0.01) return r
+  }
+  return imageWidth / w
 }
 
 /** Tree units to image pixels, rounded outward. */

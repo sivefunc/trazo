@@ -239,8 +239,6 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
   const anchors = pairs.filter((_, i) => inOrder.has(i))
 
   // 3. Between anchors, the rest lined up by role: a node at the same place whose text changed.
-  // They are in order between anchors by construction, so they may count as shifted with neighbors.
-  const lined = new Set<[Flat, Flat]>()
   const bounds = [
     { a: -1, b: -1 },
     ...anchors.map((p) => ({ a: p[0].order, b: p[1].order })),
@@ -256,9 +254,7 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
       const y = gb[j] as Flat
       matchedA.add(x.order)
       matchedB.add(y.order)
-      const pair: [Flat, Flat] = [x, y]
-      lined.add(pair)
-      pairs.push(pair)
+      pairs.push([x, y])
     }
   }
 
@@ -282,8 +278,13 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
       ? [p[1].bounds[0] - p[0].bounds[0], p[1].bounds[1] - p[0].bounds[1]]
       : undefined
   pairs.sort((p, q) => p[0].order - q[0].order)
-  const anchorSet = new Set(anchors)
-  const placed = pairs.filter((p) => shiftOf(p) !== undefined)
+  // The pairs that moved, in reading order. Their neighbors are looked for among them, not among
+  // every node: a dialog over a page reads interleaved with the page by height, so the page's
+  // still nodes would sit between the dialog's moved ones (v6's bo-reject).
+  const movers = pairs.filter((p) => {
+    const s = shiftOf(p)
+    return s !== undefined && Math.max(Math.abs(s[0]), Math.abs(s[1])) > MOVE_MIN
+  })
 
   for (const p of pairs) {
     const [x, y] = p
@@ -294,13 +295,15 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
 
     const s = shiftOf(p)
     if (!s || Math.max(Math.abs(s[0]), Math.abs(s[1])) <= MOVE_MIN) continue
-    const i = placed.indexOf(p)
-    const neighbors = [placed[i - 1], placed[i + 1]].filter((n): n is [Flat, Flat] => !!n)
+    const i = movers.indexOf(p)
+    const neighbors = [movers[i - 1], movers[i + 1]].filter((n): n is [Flat, Flat] => !!n)
     const withNeighbors = neighbors.some((n) => {
       const t = shiftOf(n) as [number, number]
       return Math.abs(t[0] - s[0]) <= SAME_SHIFT && Math.abs(t[1] - s[1]) <= SAME_SHIFT
     })
-    if ((anchorSet.has(p) || lined.has(p)) && withNeighbors) {
+    // Two nodes that moved by the same vector kept their order between them, whatever the nodes
+    // around them did; a node that moved alone, or against its neighbors, is a move.
+    if (withNeighbors) {
       shifted.push({ a: x.bounds as Rect, b: y.bounds as Rect })
       continue
     }
