@@ -219,7 +219,15 @@ export function Review() {
                 <span className="nm">{c.screen}</span>
                 <ProfIcons c={c} />
                 <span className="faint" style={{ fontSize: 12 }}>
-                  run {c.prev} → {c.run}
+                  {c.raw.sinceAccepted ? (
+                    <>
+                      differs from what was accepted in run {c.prev} · run {c.run}
+                    </>
+                  ) : (
+                    <>
+                      run {c.prev} → {c.run}
+                    </>
+                  )}
                 </span>
                 <span className="grow" style={{ flex: 1 }} />
                 <LabelPill c={c} />
@@ -227,7 +235,9 @@ export function Review() {
               <div className="rb">
                 <div className="trip">
                   <div className="col">
-                    <span className="cl">Before · run {c.prev}</span>
+                    <span className="cl">
+                      {c.raw.sinceAccepted ? 'Accepted' : 'Before'} · run {c.prev}
+                    </span>
                     {t.before}
                     <span className="faint mono" style={{ fontSize: 10.5 }}>
                       {t.bl}
