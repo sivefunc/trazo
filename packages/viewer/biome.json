@@ -1,0 +1,36 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "root": false,
+  "extends": "//",
+  "files": { "includes": ["**", "!dist"] },
+  "linter": {
+    "rules": {
+      "correctness": { "noReactNativeRawText": "off" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["app/**"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noSvgWithoutTitle": "off",
+            "noStaticElementInteractions": "off",
+            "useKeyWithClickEvents": "off"
+          },
+          "complexity": { "noImportantStyles": "off" },
+          "correctness": {
+            "noComponentHookFactories": "off",
+            "useExhaustiveDependencies": "off"
+          },
+          "style": { "noDescendingSpecificity": "off", "noNonNullAssertion": "off" },
+          "suspicious": {
+            "noArrayIndexKey": "off",
+            "noDuplicateProperties": "off",
+            "useIterableCallbackReturn": "off"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -277,7 +277,11 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
       kind: t.kind,
       title: t.name,
     })),
-    profiles: [...profiles].map(([key, platform]) => ({ key, platform, label: profileLabel(key) })),
+    profiles: [...profiles].map(([key, platform]) => {
+      const first = captures.find((c) => c.profile === key)
+      const size = first ? pngSize(dir, first.image) : undefined
+      return { key, platform, label: profileLabel(key), ...(size ? { size } : {}) }
+    }),
     runs,
     flows,
     screens: [...screens].map(([key, s]) => ({
@@ -305,4 +309,15 @@ export function readObject(dir: string, hash: string): Uint8Array {
     }
   }
   throw new Error(`The object ${hash} is not in the store.`)
+}
+
+/** A PNG's width and height from its header; undefined when unreadable. */
+function pngSize(dir: string, hash: string): [number, number] | undefined {
+  try {
+    const b = readFileSync(objectPath(dir, hash, 'png')).subarray(0, 24)
+    if (b[0] !== 0x89 || b[1] !== 0x50) return undefined
+    return [b.readUInt32BE(16), b.readUInt32BE(20)]
+  } catch {
+    return undefined
+  }
 }

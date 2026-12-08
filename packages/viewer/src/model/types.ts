@@ -5,7 +5,13 @@ export interface Model {
   readOnly: boolean
   built: string // ISO time
   targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
-  profiles: { key: string; platform: 'ios' | 'android' | 'web'; label: string }[] // from the steps' profiles
+  /** from the steps' profiles; `size`: the screenshots' size in pixels, from the first one */
+  profiles: {
+    key: string
+    platform: 'ios' | 'android' | 'web'
+    label: string
+    size?: [number, number]
+  }[]
   runs: ModelRun[] // time order
   flows: {
     name: string
