@@ -257,7 +257,9 @@ Rules:
 - Actions are a small shared vocabulary: tap/click, type, scroll, swipe, back, open, upload, wait, plus expect (visible, not visible, text equals). On an app target every action must work on iOS, Android and web. An action that a platform does not support is a validate error, unless the step limits itself with `only: [platforms]`. Native-only moments (permission dialogs, the photo library, the camera) go in `only:` steps.
 - `open:` on an app target takes a path. It becomes `<scheme>://<path>` on iOS and Android and `<web build URL>/<path>` on web (Expo Router uses the same paths on all three). On a site it is a URL path.
 - Selectors are visible text, accessibility id or test id. With React Native's `testID`, one id usually works everywhere: `accessibilityIdentifier` on iOS (Maestro `id`), `data-testid` on the web build (Playwright `getByTestId`), and on Android a view tag that most components also expose as Maestro `id`, but not all (5.1). A step can give a text fallback for those.
-- `save:` stores a value. `${name}` uses it in later steps, on any target and platform.
+- `save:` stores a value. `${name}` uses it in later steps, on any target and platform. In a `run:` command each value goes in as one quoted shell word, so write `${name}` bare, not inside quotes; a value with spaces, quotes or `;` stays data.
+- A backend step gives up after a time: a `call:` after 60 s, a `run:` after 120 s, when the command and everything it started are stopped and the step fails.
+- `type` empties the field before it types. On iOS and Android it erases up to 500 characters (Maestro's `eraseText`, which erases 50 when not told a count, and has no command that empties a field of any length).
 - `replaces: [a, b, c]` on a step says this screen replaces those older screens. It is a hint for the diff (6.7).
 - `mask:` lists elements or rectangles that the pixel diff ignores on that screen.
 - `use: <flow>` runs another flow inline. `from: <flow>@<screen>` runs that flow up to that screen first. Cycles are a validation error.

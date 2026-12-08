@@ -23,6 +23,13 @@ export type Piece =
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
 
 export const DEFAULT_TIMEOUT = 15000
+/**
+ * How many characters `type` erases before it types. Maestro's `eraseText` erases 50 when it is
+ * not told a count, which leaves the end of a longer text in the field; Maestro has no command
+ * that empties a field whatever its length, so the count is set well above any field the flows
+ * type into.
+ */
+export const ERASE_CHARACTERS = 500
 
 /**
  * Maestro matches `text:` and `id:` as a regular expression on the whole value, ignoring case.
@@ -56,7 +63,12 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
   }
   if ('tap' in a) return [{ tapOn: s(a.tap) }]
   if ('click' in a) return [{ tapOn: s(a.click) }]
-  if ('type' in a) return [{ tapOn: s(a.type.into) }, 'eraseText', { inputText: a.type.text }]
+  if ('type' in a)
+    return [
+      { tapOn: s(a.type.into) },
+      { eraseText: { charactersToErase: ERASE_CHARACTERS } },
+      { inputText: a.type.text },
+    ]
   if ('scroll' in a) {
     if (typeof a.scroll === 'object')
       return [{ scrollUntilVisible: { element: s(a.scroll.to), direction: 'DOWN' } }]

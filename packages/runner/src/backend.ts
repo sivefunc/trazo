@@ -1,8 +1,12 @@
 // Backend steps run in the runner, not in a provider: `call:` is an HTTP call, `run:` a shell
-// command in the config's folder.
+// command in the config's folder. Both give up after a time: a call after 60 s, a command after
+// RUN_TIMEOUT_MS, when the command and everything it started are stopped.
 
 import { spawn } from 'node:child_process'
 import type { ResolvedStep, TargetConfig } from '@trazo/format'
+
+export const CALL_TIMEOUT_MS = 60_000
+export const RUN_TIMEOUT_MS = 120_000
 
 export interface BackendResult {
   ok: boolean
@@ -15,6 +19,7 @@ export async function runBackend(
   step: ResolvedStep,
   target: TargetConfig,
   configDir: string,
+  runTimeoutMs = RUN_TIMEOUT_MS,
 ): Promise<BackendResult> {
   const started = Date.now()
   const done = (r: Omit<BackendResult, 'ms'>): BackendResult => ({ ...r, ms: Date.now() - started })
@@ -28,7 +33,7 @@ export async function runBackend(
         ...(body === undefined
           ? {}
           : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       })
     } catch (e) {
       const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : String(e)
@@ -48,7 +53,14 @@ export async function runBackend(
     return done(json === undefined ? { ok: true } : { ok: true, json })
   }
   if (step.run !== undefined) {
-    const { code, lines } = await shell(step.run, configDir)
+    const { code, lines, timedOut } = await shell(step.run, configDir, runTimeoutMs)
+    if (timedOut) {
+      const tail = lines.length === 0 ? '' : `: ${lines.slice(-20).join('\n')}`
+      return done({
+        ok: false,
+        error: `\`${step.run}\` did not end within ${runTimeoutMs / 1000} s and was stopped${tail}`,
+      })
+    }
     if (code === 0) return done({ ok: true })
     return done({
       ok: false,
@@ -58,9 +70,43 @@ export async function runBackend(
   return done({ ok: false, error: 'A backend step needs `call:` or `run:`.' })
 }
 
-function shell(command: string, cwd: string): Promise<{ code: number; lines: string[] }> {
+// The commands still running. Their own process group does not get the terminal's Ctrl-C, so
+// they are stopped when the runner exits.
+const live = new Set<number>()
+let hooked = false
+function stopLive(): void {
+  for (const pid of live)
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {}
+}
+
+function shell(
+  command: string,
+  cwd: string,
+  timeoutMs: number,
+): Promise<{ code: number; lines: string[]; timedOut: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn('sh', ['-c', command], { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    // Its own process group, so a timeout stops the command and whatever it started.
+    const child = spawn('sh', ['-c', command], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    })
+    if (child.pid !== undefined) live.add(child.pid)
+    if (!hooked) {
+      hooked = true
+      process.once('exit', stopLive)
+    }
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        child.kill('SIGKILL')
+      }
+    }, timeoutMs)
     let out = ''
     child.stdout.on('data', (d: Buffer) => {
       out += d.toString()
@@ -68,8 +114,11 @@ function shell(command: string, cwd: string): Promise<{ code: number; lines: str
     child.stderr.on('data', (d: Buffer) => {
       out += d.toString()
     })
-    const finish = (code: number) =>
-      resolve({ code, lines: out.split('\n').filter((l) => l.trim() !== '') })
+    const finish = (code: number) => {
+      clearTimeout(timer)
+      if (child.pid !== undefined) live.delete(child.pid)
+      resolve({ code, lines: out.split('\n').filter((l) => l.trim() !== ''), timedOut })
+    }
     child.on('error', () => finish(127))
     child.on('close', (code) => finish(code ?? 1))
   })

@@ -1,6 +1,7 @@
 // Saved values: `${name}` in every string of a step, filled right before the step runs. A value
 // that never arrived fails the step with its name; it is never sent on as
-// `undefined` or "".
+// `undefined` or "". In a `run:` command each value goes in as one shell word, quoted, so a
+// value with spaces, quotes or `;` stays data and never becomes part of the command.
 
 import type { ResolvedStep } from '@trazo/format'
 
@@ -21,16 +22,25 @@ export function savers(steps: ResolvedStep[]): Map<string, number> {
   return out
 }
 
-/** Fills `${name}` in every string, deep. Throws a ValueError for an unknown or empty value. */
+/** One shell word that `sh` reads back as exactly `v`. */
+export function shellQuote(v: string): string {
+  return `'${v.replaceAll("'", `'\\''`)}'`
+}
+
+/**
+ * Fills `${name}` in every string, deep, each value passed through `put`. Throws a ValueError
+ * for an unknown or empty value.
+ */
 export function substitute<T>(
   value: T,
   values: Record<string, string>,
   saved: Map<string, number> = new Map(),
+  put: (v: string) => string = (v) => v,
 ): T {
   if (typeof value === 'string') {
     return value.replace(NAME, (_m, name: string) => {
       const v = values[name]
-      if (v !== undefined && v !== '') return v
+      if (v !== undefined && v !== '') return put(v)
       const by = saved.get(name)
       const where =
         by === undefined
@@ -41,23 +51,28 @@ export function substitute<T>(
       )
     }) as T
   }
-  if (Array.isArray(value)) return value.map((v) => substitute(v, values, saved)) as T
+  if (Array.isArray(value)) return value.map((v) => substitute(v, values, saved, put)) as T
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, substitute(v, values, saved)]),
+      Object.entries(value).map(([k, v]) => [k, substitute(v, values, saved, put)]),
     ) as T
   }
   return value
 }
 
-/** A step with its values filled in. `at`, `flow` and `index` are left as they are. */
+/**
+ * A step with its values filled in, quoted for the shell in `run:`. `at`, `flow` and `index`
+ * are left as they are.
+ */
 export function fillStep(
   step: ResolvedStep,
   values: Record<string, string>,
   saved: Map<string, number>,
 ): ResolvedStep {
-  const { at, flow, index, ...rest } = step
-  return { ...substitute(rest, values, saved), at, flow, index }
+  const { at, flow, index, run, ...rest } = step
+  const filled: ResolvedStep = { ...substitute(rest, values, saved), at, flow, index }
+  if (run !== undefined) filled.run = substitute(run, values, saved, shellQuote)
+  return filled
 }
 
 /** A dot path into a JSON answer: "id", "items.0.id". Undefined when nothing is there. */

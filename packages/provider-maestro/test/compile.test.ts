@@ -41,7 +41,12 @@ test('type taps the field, erases it, then types', () => {
   const cmds = commands(
     compileStep(step({ do: [{ type: { into: { id: 'login-name' }, text: 'Ana' } }] }), android),
   )
-  assert.deepEqual(cmds, [{ tapOn: { id: 'login-name' } }, 'eraseText', { inputText: 'Ana' }])
+  // eraseText is given a count: alone it erases only 50 characters.
+  assert.deepEqual(cmds, [
+    { tapOn: { id: 'login-name' } },
+    { eraseText: { charactersToErase: 500 } },
+    { inputText: 'Ana' },
+  ])
 })
 
 test('back is a key on Android and the header button on iOS', () => {
