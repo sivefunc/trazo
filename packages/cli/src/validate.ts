@@ -65,8 +65,14 @@ export interface Checked {
   providers: Record<string, Provider>
 }
 
-/** Loads and checks everything. A config error is returned as diagnostics, not thrown. */
-export async function check(configPath: string): Promise<Checked | { diagnostics: Diagnostic[] }> {
+/**
+ * Loads and checks everything. A config error is returned as diagnostics, not thrown. `flows` is
+ * another flows folder to use instead of the config's (`--flows <dir>`, absolute or from `cwd`).
+ */
+export async function check(
+  configPath: string,
+  over: { flows?: string; cwd?: string } = {},
+): Promise<Checked | { diagnostics: Diagnostic[] }> {
   let config: Config
   try {
     config = loadConfig(configPath)
@@ -74,6 +80,7 @@ export async function check(configPath: string): Promise<Checked | { diagnostics
     if (e instanceof ConfigError) return { diagnostics: e.diagnostics }
     throw e
   }
+  if (over.flows !== undefined) config.flows = resolve(over.cwd ?? process.cwd(), over.flows)
   const providers = providersFor(config)
   const caps = {} as Record<Platform, ProviderCaps>
   for (const p of ['ios', 'android', 'web'] as const) {
@@ -93,10 +100,13 @@ export async function check(configPath: string): Promise<Checked | { diagnostics
 
 export async function validateCommand(
   files: string[],
-  opts: { config?: string; json: boolean; cwd: string },
+  opts: { config?: string; flows?: string; json: boolean; cwd: string },
 ): Promise<number> {
   const configPath = findConfig(opts.config, opts.cwd)
-  const checked = await check(configPath)
+  const checked = await check(
+    configPath,
+    opts.flows === undefined ? { cwd: opts.cwd } : { flows: opts.flows, cwd: opts.cwd },
+  )
   const only = new Set(files.map((f) => resolve(opts.cwd, f)))
   const diagnostics =
     only.size === 0

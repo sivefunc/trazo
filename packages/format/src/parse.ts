@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkYaml, type Pos, positionOf } from './check.ts'
 import type { Config, Diagnostic, Flow, Step } from './types.ts'
@@ -70,17 +70,14 @@ export interface LoadedFlows {
 
 /** Every `*.flow.yaml` under the config's flows folder, by name. */
 export function loadFlows(config: Config): LoadedFlows {
-  const dir = join(config.dir, config.flows)
+  // `config.flows` may be absolute (`--flows <dir>` on the command line).
+  const dir = resolve(config.dir, config.flows)
   const flows = new Map<string, Flow>()
   const diagnostics: Diagnostic[] = []
   const broken = new Set<string>()
   if (!existsSync(dir)) {
     diagnostics.push(
-      error(
-        config.file,
-        'flows-folder',
-        `The flows folder \`${config.flows}\` does not exist next to the config.`,
-      ),
+      error(config.file, 'flows-folder', `The flows folder \`${config.flows}\` does not exist.`),
     )
     return { flows, diagnostics, files: [], broken }
   }

@@ -1,0 +1,207 @@
+// `trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p]`: per flow and
+// profile, the screens lined up (spec 6.7), and per changed screen its sentences, regions and the
+// paths of both screenshots and the highlight image. Run B is the newer one.
+
+import { diffFlow, type FlowItem, type ScreenCapture } from '@trazo/diff'
+import type { StepRow, Store } from '@trazo/store'
+import { loader, open, screenName, toCapture } from './context.ts'
+import { EXIT, printJson, UsageError } from './output.ts'
+
+export interface DiffArgs {
+  runs: string[]
+  flow?: string
+  screen?: string
+  profile?: string
+  config?: string
+  json: boolean
+  cwd: string
+}
+
+const name = (c: ScreenCapture) => `${c.target}/${c.screen}`
+
+function failedStep(steps: StepRow[]) {
+  const s = steps.find((x) => x.result === 'failed')
+  if (!s) return undefined
+  return {
+    index: s.index,
+    target: s.target,
+    ...(s.screen ? { screen: `${s.target}/${s.screen}` } : {}),
+    error: s.error ?? '',
+  }
+}
+
+function item(it: FlowItem, store: Store) {
+  const paths = (c: ScreenCapture) => ({
+    image: store.path(c.image, 'png'),
+    tree: store.path(c.tree, 'json'),
+  })
+  switch (it.kind) {
+    case 'same':
+      return { kind: it.kind, screen: name(it.b), a: paths(it.a), b: paths(it.b) }
+    case 'changed': {
+      const { pixels, tree, sentences } = it.diff
+      return {
+        kind: it.kind,
+        screen: name(it.b),
+        sentences,
+        changed: pixels.changed,
+        moved: pixels.moved,
+        sizeChanged: pixels.sizeChanged,
+        changedRatio: pixels.changedRatio,
+        tree,
+        a: paths(it.a),
+        b: paths(it.b),
+        highlight: store.path(store.put(pixels.highlight, 'png'), 'png'),
+      }
+    }
+    case 'added':
+      return { kind: it.kind, screen: name(it.b), b: paths(it.b) }
+    case 'removed':
+      return { kind: it.kind, screen: name(it.a), a: paths(it.a) }
+    case 'renamed':
+      return {
+        kind: it.kind,
+        from: name(it.a),
+        to: name(it.b),
+        similarity: it.similarity,
+        a: paths(it.a),
+        b: paths(it.b),
+      }
+    case 'possible-merge':
+      return {
+        kind: it.kind,
+        from: it.a.map(name),
+        to: name(it.b),
+        similarity: it.similarity,
+        a: it.a.map(paths),
+        b: paths(it.b),
+      }
+    case 'possible-split':
+      return {
+        kind: it.kind,
+        from: name(it.a),
+        to: it.b.map(name),
+        similarity: it.similarity,
+        a: paths(it.a),
+        b: it.b.map(paths),
+      }
+  }
+}
+
+type Item = ReturnType<typeof item>
+
+function touches(it: FlowItem, screen: string): boolean {
+  const all = [
+    ...('a' in it ? (Array.isArray(it.a) ? it.a : [it.a]) : []),
+    ...('b' in it ? (Array.isArray(it.b) ? it.b : [it.b]) : []),
+  ]
+  return all.some((c) => name(c) === screen)
+}
+
+function line(i: Item): string {
+  switch (i.kind) {
+    case 'same':
+    case 'added':
+    case 'removed':
+      return `  ${i.kind} ${i.screen}`
+    case 'changed':
+      return `  changed ${i.screen}: ${i.sentences.join('; ') || 'pixels only'} (highlight: ${i.highlight})`
+    case 'renamed':
+      return `  renamed ${i.from} → ${i.to} (similarity ${i.similarity})`
+    case 'possible-merge':
+      return `  possible merge ${i.from.join(', ')} → ${i.to} (similarity ${i.similarity})`
+    case 'possible-split':
+      return `  possible split ${i.from} → ${i.to.join(', ')} (similarity ${i.similarity})`
+  }
+}
+
+export async function diffCommand(args: DiffArgs): Promise<number> {
+  if (args.runs.length !== 2) throw new UsageError('Name two runs: `trazo diff <runA> <runB>`.')
+  const [idA, idB] = args.runs as [string, string]
+  const only = args.screen === undefined ? undefined : screenName(args.screen)
+  const { store } = open(args.config, args.cwd)
+  try {
+    const runA = store.run(idA)
+    const runB = store.run(idB)
+    for (const [id, r] of [
+      [idA, runA],
+      [idB, runB],
+    ] as const)
+      if (!r) throw new UsageError(`There is no run \`${id}\`; \`trazo runs\` lists them.`)
+    const stepsA = store.steps(idA)
+    const stepsB = store.steps(idB)
+    const flowsA = store.flowRuns(idA)
+    const flowsB = store.flowRuns(idB)
+    const names = [...new Set([...flowsA, ...flowsB].map((f) => f.flow))]
+    if (args.flow !== undefined && !names.includes(args.flow))
+      throw new UsageError(`Neither run ran the flow \`${args.flow}\`.`)
+
+    const load = loader(store)
+    const flows = []
+    for (const flow of names) {
+      if (args.flow !== undefined && flow !== args.flow) continue
+      const fa = flowsA.find((f) => f.flow === flow)
+      const fb = flowsB.find((f) => f.flow === flow)
+      const sa = stepsA.filter((s) => s.runFlow === flow)
+      const sb = stepsB.filter((s) => s.runFlow === flow)
+      const side = (f: typeof fa, steps: StepRow[]) =>
+        f
+          ? {
+              result: f.result ?? 'running',
+              ...(failedStep(steps) ? { failedStep: failedStep(steps) } : {}),
+            }
+          : null
+      const profiles = [
+        ...new Set([...sa, ...sb].flatMap((s) => (s.screen && s.profile ? [s.profile] : []))),
+      ]
+      for (const profile of profiles) {
+        if (args.profile !== undefined && profile !== args.profile) continue
+        const caps = (steps: StepRow[]) =>
+          steps.flatMap((s) => {
+            const c = s.profile === profile ? toCapture(s) : undefined
+            return c ? [c] : []
+          })
+        let items = await diffFlow(caps(sa), caps(sb), load)
+        if (only) items = items.filter((it) => touches(it, `${only.target}/${only.screen}`))
+        if (only && items.length === 0) continue
+        flows.push({
+          flow,
+          profile,
+          a: side(fa, sa),
+          b: side(fb, sb),
+          items: items.map((it) => item(it, store)),
+        })
+      }
+    }
+
+    // Exit 1 when the newer run failed a flow shown, or a bug label exists on this pair.
+    const bug = flows.some((f) =>
+      f.items.some((i) => {
+        const screens = 'screen' in i ? [i.screen] : [i.to].flat()
+        return screens.some((s) => {
+          const { target, screen } = screenName(s)
+          return store
+            .labels(target, screen, f.profile)
+            .some((l) => l.verdict === 'bug' && l.runA === idA && l.runB === idB)
+        })
+      }),
+    )
+    const failed = flows.some((f) => f.b?.result === 'failed')
+
+    if (args.json) printJson({ ok: !failed && !bug, runs: { a: runA, b: runB }, flows })
+    else {
+      for (const f of flows) {
+        const res = (s: typeof f.a) =>
+          s === null
+            ? 'not run'
+            : `${s.result}${s.failedStep ? ` at step ${s.failedStep.index}${s.failedStep.screen ? ` ${s.failedStep.screen}` : ''}: ${s.failedStep.error}` : ''}`
+        console.log(`flow ${f.flow} (${f.profile}): A ${res(f.a)}; B ${res(f.b)}`)
+        for (const i of f.items) console.log(line(i))
+      }
+      if (flows.length === 0) console.log('Nothing to compare.')
+    }
+    return failed || bug ? EXIT.failed : EXIT.ok
+  } finally {
+    store.close()
+  }
+}

@@ -16,6 +16,8 @@ export interface RunArgs {
   from?: string
   to?: string
   config?: string
+  flowsDir?: string // another flows folder (`--flows <dir>`)
+  viewport?: string // WxH, for app targets on web
   json: boolean
   cwd: string
 }
@@ -43,7 +45,20 @@ export async function runCommand(args: RunArgs): Promise<number> {
   if (from !== undefined && to !== undefined && from > to)
     throw new UsageError('--from must not be after --to.')
 
-  const checked = await check(findConfig(args.config, args.cwd))
+  let viewport: { width: number; height: number } | undefined
+  if (args.viewport !== undefined) {
+    const m = /^(\d+)x(\d+)$/.exec(args.viewport)
+    if (!m || Number(m[1]) < 1 || Number(m[2]) < 1)
+      throw new UsageError('--viewport takes WIDTHxHEIGHT in CSS pixels, for example 1280x800.')
+    if (platform !== 'web')
+      throw new UsageError('--viewport is for web runs: it sets the app web build size.')
+    viewport = { width: Number(m[1]), height: Number(m[2]) }
+  }
+
+  const checked = await check(
+    findConfig(args.config, args.cwd),
+    args.flowsDir === undefined ? { cwd: args.cwd } : { flows: args.flowsDir, cwd: args.cwd },
+  )
   const errors = checked.diagnostics.filter((d) => d.severity === 'error')
   if (!('config' in checked) || errors.length > 0) {
     if (args.json) printJson({ ok: false, diagnostics: errors })
@@ -74,6 +89,9 @@ export async function runCommand(args: RunArgs): Promise<number> {
   }
 
   const { config } = checked
+  // The app's web build at another size: its profile becomes `web-<width>`.
+  if (viewport)
+    for (const t of Object.values(config.targets)) if (t.kind === 'app') t.viewport = viewport
   const store = openStore(resolve(config.dir, config.store))
   try {
     const result = await run({

@@ -47,6 +47,7 @@
         "trazo": "./src/main.ts",
       },
       "dependencies": {
+        "@trazo/diff": "workspace:*",
         "@trazo/format": "workspace:*",
         "@trazo/provider-api": "workspace:*",
         "@trazo/provider-maestro": "workspace:*",

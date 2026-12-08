@@ -1,14 +1,49 @@
 #!/usr/bin/env node
-// The `trazo` command. Exit codes: 0 ok, 1 a flow failed, 2 invalid input (spec 6.10).
+// The `trazo` command. Exit codes: 0 ok, 1 the thing asked about failed (or has a bug label),
+// 2 invalid input (spec 6.10). There is no accept command: only a person accepts (spec 6.8).
 
 import { parseArgs } from 'node:util'
+import { diffCommand } from './diff.ts'
+import { historyCommand } from './history.ts'
+import { labelCommand } from './label.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
 import { runCommand } from './run.ts'
+import { runsCommand } from './runs.ts'
+import { screensCommand } from './screens.ts'
 import { validateCommand } from './validate.ts'
+import { whyCommand } from './why.ts'
 
 const usage = `Usage:
-  trazo validate [files…] [--config path] [--json]
-  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--config path] [--json]`
+  trazo validate [files…] [--flows dir] [--config path] [--json]
+  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--config path] [--json]
+  trazo runs [--platform p] [--limit n] [--config path] [--json]
+  trazo screens [--target t] [--profile p] [--config path] [--json]
+  trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p] [--config path] [--json]
+  trazo history <target/screen> [--profile p] [--config path] [--json]
+  trazo why <target/screen> [--profile p] [--config path] [--json]
+  trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--config path] [--json]`
+
+const common = {
+  config: { type: 'string' },
+  json: { type: 'boolean', default: false },
+} as const
+
+/** Only the options that were given, so optional fields stay absent. */
+function given<T extends Record<string, unknown>>(
+  values: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>
+  }
+}
+
+/** `--runs <a> <b>` takes two values, which parseArgs cannot; they are taken out first. */
+function takeRuns(args: string[]): { rest: string[]; runs: string[] } {
+  const i = args.indexOf('--runs')
+  if (i === -1) return { rest: args, runs: [] }
+  const runs = args.slice(i + 1, i + 3).filter((a) => !a.startsWith('--'))
+  return { rest: [...args.slice(0, i), ...args.slice(i + 1 + runs.length)], runs }
+}
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv
@@ -21,13 +56,9 @@ async function main(argv: string[]): Promise<number> {
       const { values, positionals } = parseArgs({
         args: rest,
         allowPositionals: true,
-        options: { config: { type: 'string' }, json: { type: 'boolean', default: false } },
+        options: { ...common, flows: { type: 'string' } },
       })
-      return await validateCommand(positionals, {
-        ...(values.config === undefined ? {} : { config: values.config }),
-        json: values.json,
-        cwd,
-      })
+      return await validateCommand(positionals, { ...given(values), json: values.json, cwd })
     }
     if (command === 'run') {
       const { values, positionals } = parseArgs({
@@ -38,22 +69,81 @@ async function main(argv: string[]): Promise<number> {
           device: { type: 'string' },
           from: { type: 'string' },
           to: { type: 'string' },
-          config: { type: 'string' },
-          json: { type: 'boolean', default: false },
+          flows: { type: 'string' },
+          viewport: { type: 'string' },
+          ...common,
         },
       })
-      const { platform, device, from, to, config } = values
+      const { flows: flowsDir, ...others } = given(values)
       return await runCommand({
+        ...others,
+        ...(flowsDir === undefined ? {} : { flowsDir }),
         flows: positionals,
-        ...(platform === undefined ? {} : { platform }),
-        ...(device === undefined ? {} : { device }),
-        ...(from === undefined ? {} : { from }),
-        ...(to === undefined ? {} : { to }),
-        ...(config === undefined ? {} : { config }),
         json: values.json,
         cwd,
       })
     }
+    if (command === 'runs') {
+      const { values } = parseArgs({
+        args: rest,
+        options: { platform: { type: 'string' }, limit: { type: 'string' }, ...common },
+      })
+      return await runsCommand({ ...given(values), json: values.json, cwd })
+    }
+    if (command === 'screens') {
+      const { values } = parseArgs({
+        args: rest,
+        options: { target: { type: 'string' }, profile: { type: 'string' }, ...common },
+      })
+      return await screensCommand({ ...given(values), json: values.json, cwd })
+    }
+    if (command === 'diff') {
+      const { values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: {
+          flow: { type: 'string' },
+          screen: { type: 'string' },
+          profile: { type: 'string' },
+          ...common,
+        },
+      })
+      return await diffCommand({ ...given(values), runs: positionals, json: values.json, cwd })
+    }
+    if (command === 'history' || command === 'why') {
+      const { values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: { profile: { type: 'string' }, ...common },
+      })
+      if (positionals.length !== 1)
+        throw new UsageError(`Name one screen: \`trazo ${command} <target/screen>\`.`)
+      const args = { ...given(values), screen: positionals[0] as string, json: values.json, cwd }
+      return command === 'history' ? await historyCommand(args) : await whyCommand(args)
+    }
+    if (command === 'label') {
+      const { rest: args, runs } = takeRuns(rest)
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          reason: { type: 'string' },
+          by: { type: 'string' },
+          profile: { type: 'string' },
+          ...common,
+        },
+      })
+      if (positionals.length !== 2)
+        throw new UsageError(
+          'Usage: trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB>',
+        )
+      const [screen, verdict] = positionals as [string, string]
+      return await labelCommand({ ...given(values), screen, verdict, runs, json: values.json, cwd })
+    }
+    if (command === 'accept')
+      throw new UsageError(
+        'There is no accept command: only a person accepts a change, from the local viewer. Agents label it: `trazo label`.',
+      )
     throw new UsageError(
       command === undefined || command === '--help' || command === 'help'
         ? usage

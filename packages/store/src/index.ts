@@ -1,6 +1,6 @@
 // The store: one SQLite file and the objects folder, on the machine that runs the flows.
 
-import { mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { objectPath, putObject } from './objects.ts'
@@ -61,6 +61,58 @@ export interface StepRow {
   error: string | null
   masks: Rect[] // [] when the step has none
   replaces: string[]
+}
+
+/** A step with its run's start time, as `captures` returns it. */
+export interface CaptureRow extends StepRow {
+  started: string
+}
+
+export interface CommitRow {
+  repo: string
+  commit: string
+  branch: string
+  dirty: boolean
+}
+
+export interface AcceptedRow {
+  target: string
+  screen: string
+  profile: string
+  image: string
+  tree: string | null
+  acceptedBy: string
+  at: string
+  note: string | null
+}
+
+export interface LabelRow {
+  target: string
+  screen: string
+  profile: string
+  runA: string
+  runB: string
+  verdict: 'intended' | 'bug'
+  reason: string
+  labeledBy: string
+  at: string
+}
+
+const STEP_COLUMNS = `s.flow_run AS flowRun, f.run AS run, f.flow AS runFlow, s.flow AS flow, s.idx AS "index",
+  s.target, s.platform, s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
+  s.masks, s.replaces`
+
+type RawStep = Omit<StepRow, 'masks' | 'replaces'> & {
+  masks: string | null
+  replaces: string | null
+}
+
+function parseStep<T extends RawStep>(r: T): Omit<T, 'masks' | 'replaces'> & StepRow {
+  return {
+    ...r,
+    masks: r.masks ? (JSON.parse(r.masks) as Rect[]) : [],
+    replaces: r.replaces ? (JSON.parse(r.replaces) as string[]) : [],
+  }
 }
 
 export class Store {
@@ -167,25 +219,96 @@ export class Store {
       .all() as unknown as RunRow[]
   }
 
+  /** One run, or undefined. */
+  run(id: string): RunRow | undefined {
+    return this.db
+      .prepare('SELECT id, started, finished, machine, platform, result FROM runs WHERE id = ?')
+      .get(id) as RunRow | undefined
+  }
+
+  /** The commits recorded with a run, by repo name. */
+  commits(runId: string): CommitRow[] {
+    const rows = this.db
+      .prepare(
+        'SELECT repo, commit_id AS "commit", branch, dirty FROM run_commits WHERE run = ? ORDER BY repo',
+      )
+      .all(runId) as unknown as (Omit<CommitRow, 'dirty'> & { dirty: number })[]
+    return rows.map((r) => ({ ...r, dirty: r.dirty === 1 }))
+  }
+
+  /** The flows of a run, in the order they ran. */
+  flowRuns(runId: string): { id: number; flow: string; result: string | null }[] {
+    return this.db
+      .prepare('SELECT id, flow, result FROM flow_runs WHERE run = ? ORDER BY id')
+      .all(runId) as unknown as { id: number; flow: string; result: string | null }[]
+  }
+
   /** The steps of one run, in the order they ran. */
   steps(runId: string): StepRow[] {
     const rows = this.db
       .prepare(
-        `SELECT s.flow_run AS flowRun, f.run AS run, f.flow AS runFlow, s.flow AS flow, s.idx AS "index",
-                s.target, s.platform, s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
-                s.masks, s.replaces
-         FROM steps s JOIN flow_runs f ON f.id = s.flow_run
+        `SELECT ${STEP_COLUMNS} FROM steps s JOIN flow_runs f ON f.id = s.flow_run
          WHERE f.run = ? ORDER BY f.id, s.idx`,
       )
-      .all(runId) as unknown as (Omit<StepRow, 'masks' | 'replaces'> & {
-      masks: string | null
-      replaces: string | null
+      .all(runId) as unknown as RawStep[]
+    return rows.map(parseStep)
+  }
+
+  /**
+   * Every step that named this screen and took a screenshot, oldest run first, passed or not.
+   * `profile` narrows it to one device profile.
+   */
+  captures(target: string, screen: string, profile?: string): CaptureRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${STEP_COLUMNS}, r.started AS started
+         FROM steps s JOIN flow_runs f ON f.id = s.flow_run JOIN runs r ON r.id = f.run
+         WHERE s.target = ? AND s.screen = ? AND s.image IS NOT NULL AND (? IS NULL OR s.profile = ?)
+         ORDER BY r.started, f.id, s.idx`,
+      )
+      .all(target, screen, profile ?? null, profile ?? null) as unknown as (RawStep & {
+      started: string
     })[]
-    return rows.map((r) => ({
-      ...r,
-      masks: r.masks ? (JSON.parse(r.masks) as Rect[]) : [],
-      replaces: r.replaces ? (JSON.parse(r.replaces) as string[]) : [],
-    }))
+    return rows.map(parseStep)
+  }
+
+  /** The screen's latest accepted capture, or undefined. Written by the viewer. */
+  accepted(target: string, screen: string, profile: string): AcceptedRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT target, screen, profile, image, tree, accepted_by AS acceptedBy, at, note
+         FROM accepted WHERE target = ? AND screen = ? AND profile = ? ORDER BY at DESC LIMIT 1`,
+      )
+      .get(target, screen, profile) as AcceptedRow | undefined
+  }
+
+  addLabel(l: LabelRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO labels (target, screen, profile, run_a, run_b, verdict, reason, labeled_by, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(l.target, l.screen, l.profile, l.runA, l.runB, l.verdict, l.reason, l.labeledBy, l.at)
+  }
+
+  /** Labels of one screen (all profiles unless one is given), oldest first. */
+  labels(target: string, screen: string, profile?: string): LabelRow[] {
+    return this.db
+      .prepare(
+        `SELECT target, screen, profile, run_a AS runA, run_b AS runB, verdict, reason,
+                labeled_by AS labeledBy, at
+         FROM labels WHERE target = ? AND screen = ? AND (? IS NULL OR profile = ?) ORDER BY at`,
+      )
+      .all(target, screen, profile ?? null, profile ?? null) as unknown as LabelRow[]
+  }
+
+  /** An object's bytes by hash: screenshots are `png`, element trees `json`. */
+  read(hash: string): Uint8Array {
+    for (const ext of ['png', 'json']) {
+      const path = objectPath(this.dir, hash, ext)
+      if (existsSync(path)) return readFileSync(path)
+    }
+    throw new Error(`The object ${hash} is not in the store.`)
   }
 
   /** The screens table, for checks and later blocks. */
