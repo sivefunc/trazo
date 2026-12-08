@@ -30,7 +30,14 @@ export async function startServers(
 ): Promise<Servers> {
   const started: { name: string; child: ChildProcess }[] = []
   const stopAll = async () => {
-    for (const s of started.splice(0).reverse()) await stopGroup(s.child)
+    // Signal every group first (stopGroup sends SIGTERM before its first await), then wait: a
+    // Ctrl-C that ends the process early must not leave a later server running.
+    await Promise.all(
+      started
+        .splice(0)
+        .reverse()
+        .map((s) => stopGroup(s.child)),
+    )
   }
   const onSignal = () => {
     void stopAll().finally(() => process.exit(130))

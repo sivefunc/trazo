@@ -247,6 +247,12 @@ export const configSchema = {
           command: { type: 'string', minLength: 1 },
           ready: { type: 'string', minLength: 1 },
           timeout: { type: 'integer', minimum: 1 },
+          platforms: {
+            type: 'array',
+            items: { enum: ['ios', 'android', 'web'] },
+            minItems: 1,
+            uniqueItems: true,
+          },
         },
         required: ['name', 'command', 'ready'],
         additionalProperties: false,

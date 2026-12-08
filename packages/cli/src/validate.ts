@@ -60,6 +60,7 @@ export function providersFor(config: Config): Record<string, Provider> {
 export interface Checked {
   config: Config
   flows: Map<string, Flow>
+  files: string[]
   diagnostics: Diagnostic[]
   providers: Record<string, Provider>
 }
@@ -80,11 +81,14 @@ export async function check(configPath: string): Promise<Checked | { diagnostics
     if (provider) caps[p] = await provider.info()
   }
   const loaded = loadFlows(config)
-  const diagnostics = [...loaded.diagnostics, ...validate(config, loaded.flows, caps)]
+  const diagnostics = [
+    ...loaded.diagnostics,
+    ...validate(config, loaded.flows, caps, loaded.broken),
+  ]
   diagnostics.sort((a, b) =>
     a.file === b.file ? a.line - b.line || a.col - b.col : a.file < b.file ? -1 : 1,
   )
-  return { config, flows: loaded.flows, diagnostics, providers }
+  return { config, flows: loaded.flows, files: loaded.files, diagnostics, providers }
 }
 
 export async function validateCommand(
@@ -98,6 +102,20 @@ export async function validateCommand(
     only.size === 0
       ? checked.diagnostics
       : checked.diagnostics.filter((d) => only.has(d.file) || d.file === configPath)
+  // A named file that was never read as a flow must not pass.
+  const read = new Set('files' in checked ? checked.files : [])
+  for (const file of only)
+    if (!read.has(file))
+      diagnostics.push({
+        file,
+        line: 1,
+        col: 1,
+        severity: 'error',
+        code: 'not-a-flow',
+        message: existsSync(file)
+          ? 'This file is not a flow in the flows folder: flow files end in `.flow.yaml` under the folder the config names.'
+          : 'This file does not exist.',
+      })
   const errors = diagnostics.filter((d) => d.severity === 'error').length
   const flows = 'flows' in checked ? checked.flows.size : 0
   if (opts.json) {

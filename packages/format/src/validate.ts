@@ -54,6 +54,8 @@ export function validate(
   config: Config,
   flows: Map<string, Flow>,
   providers: Record<Platform, ProviderCaps>,
+  /** Names of flow files that did not parse: their own errors are reported; naming them is not a second error. */
+  broken: ReadonlySet<string> = new Set(),
 ): Diagnostic[] {
   const out: Diagnostic[] = []
   const add = (
@@ -74,7 +76,9 @@ export function validate(
 
   for (const flow of flows.values()) {
     const pos = flowPositions(flow)
-    if (flow.from && !flows.has(flow.from.flow)) {
+    if (flow.from && broken.has(flow.from.flow)) {
+      // reported on that flow
+    } else if (flow.from && !flows.has(flow.from.flow)) {
       add(
         { file: flow.file, ...(pos.from ?? pos.name) },
         'error',
@@ -101,7 +105,7 @@ export function validate(
         )
       }
     }
-    for (const step of flow.steps) checkStep(step, config, flows, providers, add)
+    for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     checkValues(flow, flows, add)
   }
   return out
@@ -120,9 +124,10 @@ function checkStep(
   flows: Map<string, Flow>,
   providers: Record<Platform, ProviderCaps>,
   add: Add,
+  broken: ReadonlySet<string>,
 ): void {
   if (step.use !== undefined) {
-    if (!flows.has(step.use))
+    if (!flows.has(step.use) && !broken.has(step.use))
       add(
         step.at,
         'error',

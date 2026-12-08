@@ -75,6 +75,7 @@ export interface ServerConfig {
   command: string
   ready: string
   timeout?: number
+  platforms?: Platform[] // only runs on these platforms need it; default all
 }
 
 export interface Config {

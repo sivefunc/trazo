@@ -122,6 +122,14 @@
           "timeout": {
             "type": "integer",
             "minimum": 1
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": ["ios", "android", "web"]
+            },
+            "minItems": 1,
+            "uniqueItems": true
           }
         },
         "required": ["name", "command", "ready"],

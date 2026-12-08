@@ -90,7 +90,7 @@ const ARRIVAL_MS = 5000
 interface Open {
   session?: Session
   error?: string
-  ran: ResolvedStep[] // steps as they ran, values filled in, for the replay file
+  ran: ResolvedStep[][] // per flow, the steps as they ran, values filled in, for the replay file
 }
 
 export function newRunId(now = new Date()): string {
@@ -119,7 +119,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if ((opts.from !== undefined || opts.to !== undefined) && opts.flows.length !== 1)
     throw new Error('`--from` and `--to` work on one flow at a time.')
 
-  const servers = await startServers(config.servers ?? [], config.dir, runDir, log)
+  const servers = await startServers(
+    (config.servers ?? []).filter((s) => !s.platforms || s.platforms.includes(platform)),
+    config.dir,
+    runDir,
+    log,
+  )
   const sessions = new Map<string, Open>()
   const result: RunResult = { runId, runDir, result: 'ok', flows: [], replay: [] }
   try {
@@ -230,8 +235,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 relaunched.add(target.name)
                 last.delete(target.name)
                 await session.relaunch()
+                open.ran.push([])
               }
-              open.ran.push(filled)
+              open.ran.at(-1)?.push(filled)
               r = await session.step(filled, {})
             } catch (e) {
               r = { ok: false, error: message(e), ms: Date.now() - started }
@@ -271,10 +277,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 )
               }
               tree ??= await session.tree()
-              last.set(target.name, {
-                ...(record.screen === undefined ? {} : { screen: record.screen }),
-                text: toText(tree),
-              })
+              // Only a step that names a screen is the baseline for the next arrival check:
+              // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
+              if (record.screen !== undefined)
+                last.set(target.name, { screen: record.screen, text: toText(tree) })
               if (capture) {
                 record.image = store.put(await session.screenshot(), 'png')
                 record.tree = store.put(
@@ -290,7 +296,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
 
         record.ms = Date.now() - started
         if (record.result !== 'failed') record.result = 'ok'
-        if (capture) {
+        // A step before --from is not captured, but its failure must be seen.
+        if (capture || record.result === 'failed') {
           records.push(record)
           opts.onStep?.(record)
           log(

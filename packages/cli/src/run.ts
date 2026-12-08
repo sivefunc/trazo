@@ -1,7 +1,7 @@
 // `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N]`.
 
 import { resolve } from 'node:path'
-import type { Platform } from '@trazo/format'
+import { type Platform, resolve as resolveFlow } from '@trazo/format'
 import { run } from '@trazo/runner'
 import { openStore } from '@trazo/store'
 import { diagnosticLine, EXIT, printJson, stepLine, UsageError } from './output.ts'
@@ -58,6 +58,20 @@ export async function runCommand(args: RunArgs): Promise<number> {
     throw new UsageError(
       `There is no flow named ${unknown.map((f) => `\`${f}\``).join(', ')}; \`trazo validate\` lists the flows folder's problems.`,
     )
+
+  // A slice past the end of the flow would run everything and capture nothing.
+  if (from !== undefined || to !== undefined) {
+    const name = args.flows[0] ?? ''
+    const count = resolveFlow(name, checked.flows, platform).length
+    for (const [flag, n] of [
+      ['from', from],
+      ['to', to],
+    ] as const)
+      if (n !== undefined && n > count)
+        throw new UsageError(
+          `The flow \`${name}\` has ${count} steps on ${platform}; --${flag} ${n} is past its end.`,
+        )
+  }
 
   const { config } = checked
   const store = openStore(resolve(config.dir, config.store))

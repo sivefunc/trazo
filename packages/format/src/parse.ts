@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
+import { parse as parseYaml } from 'yaml'
 import { checkYaml, type Pos, positionOf } from './check.ts'
 import type { Config, Diagnostic, Flow, Step } from './types.ts'
 
@@ -58,11 +59,21 @@ export function parseFlow(
   return { flow, diagnostics }
 }
 
+export interface LoadedFlows {
+  flows: Map<string, Flow>
+  diagnostics: Diagnostic[]
+  /** Every flow file read, absolute paths. */
+  files: string[]
+  /** Names of flow files that did not parse (read from their raw `name:` when it is text). */
+  broken: Set<string>
+}
+
 /** Every `*.flow.yaml` under the config's flows folder, by name. */
-export function loadFlows(config: Config): { flows: Map<string, Flow>; diagnostics: Diagnostic[] } {
+export function loadFlows(config: Config): LoadedFlows {
   const dir = join(config.dir, config.flows)
   const flows = new Map<string, Flow>()
   const diagnostics: Diagnostic[] = []
+  const broken = new Set<string>()
   if (!existsSync(dir)) {
     diagnostics.push(
       error(
@@ -71,15 +82,32 @@ export function loadFlows(config: Config): { flows: Map<string, Flow>; diagnosti
         `The flows folder \`${config.flows}\` does not exist next to the config.`,
       ),
     )
-    return { flows, diagnostics }
+    return { flows, diagnostics, files: [], broken }
   }
-  const files = readdirSync(dir, { recursive: true, encoding: 'utf8' })
-    .filter((f) => f.endsWith('.flow.yaml'))
-    .sort()
+  const all = readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()
+  // A YAML file that is not named `*.flow.yaml` is never read: say so, or a broken flow saved
+  // under the wrong name passes validate silently.
+  for (const f of all)
+    if (/\.ya?ml$/.test(f) && !f.endsWith('.flow.yaml'))
+      diagnostics.push({
+        ...error(join(dir, f), 'not-a-flow-file', ''),
+        severity: 'warning',
+        message: 'This YAML file is not read as a flow: flow files end in `.flow.yaml`.',
+      })
+  const files = all.filter((f) => f.endsWith('.flow.yaml'))
   for (const f of files) {
     const parsed = parseFlow(join(dir, f), dir)
     diagnostics.push(...parsed.diagnostics)
-    if (!parsed.flow) continue
+    if (!parsed.flow) {
+      try {
+        const raw: unknown = parseYaml(readFileSync(join(dir, f), 'utf8'))
+        const name = (raw as { name?: unknown } | null)?.name
+        if (typeof name === 'string') broken.add(name)
+      } catch {
+        // not YAML at all: its own error is already reported
+      }
+      continue
+    }
     const other = flows.get(parsed.flow.name)
     if (other) {
       const { line, col } = flowPositions(parsed.flow).name
@@ -95,7 +123,7 @@ export function loadFlows(config: Config): { flows: Map<string, Flow>; diagnosti
     }
     flows.set(parsed.flow.name, parsed.flow)
   }
-  return { flows, diagnostics }
+  return { flows, diagnostics, files: files.map((f) => join(dir, f)), broken }
 }
 
 function error(file: string, code: string, message: string): Diagnostic {
