@@ -6,18 +6,23 @@ import { useSession } from '../../src/session'
 import { Button, Field, Screen, Title } from '../../src/ui'
 
 export default function PinConfirm() {
-  const { registration, setPerson } = useSession()
+  const { person, registration, setPerson } = useSession()
   const [pin, setPin] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   async function submit() {
+    // Back from the tutorial lands here again: the account already exists, so do not create a second one.
+    if (person) {
+      router.push('/register/tutorial')
+      return
+    }
     if (pin !== registration.pin) {
       setError('The PINs do not match')
       return
     }
     try {
-      const person = await register(registration)
-      setPerson({ personId: person.id, name: person.name })
+      const created = await register(registration)
+      setPerson({ personId: created.id, name: created.name })
       router.push('/register/tutorial')
     } catch {
       setError('Could not create the account')

@@ -32,7 +32,7 @@ function api(
     const person = addPerson({
       forWhom: body.forWhom === 'other' ? 'other' : 'me',
       name,
-      ...(body.otherName ? { otherName: text(body.otherName) } : {}),
+      ...(body.forWhom === 'other' && body.otherName ? { otherName: text(body.otherName) } : {}),
       idNumber: text(body.idNumber),
       ...(body.idPhoto ? { idPhoto: text(body.idPhoto) } : {}),
       phone: text(body.phone),
@@ -140,7 +140,12 @@ function parseCookies(header: string | undefined): Record<string, string> {
   const cookies: Record<string, string> = {}
   for (const part of (header ?? '').split(';')) {
     const [name, ...value] = part.trim().split('=')
-    if (name) cookies[name] = decodeURIComponent(value.join('='))
+    if (!name) continue
+    try {
+      cookies[name] = decodeURIComponent(value.join('='))
+    } catch {
+      // A malformed cookie (another local service may set one on 127.0.0.1) is skipped.
+    }
   }
   return cookies
 }
@@ -183,7 +188,10 @@ const server = createServer(async (req, res) => {
     if (method === 'OPTIONS') return sendApi(res, { status: 204 })
     let body: Record<string, unknown> = {}
     try {
-      body = raw ? JSON.parse(raw) : {}
+      const parsed: unknown = raw ? JSON.parse(raw) : {}
+      // Only a JSON object is a body; `null`, a number or a list is treated as no body.
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        body = parsed as Record<string, unknown>
     } catch {
       return sendApi(res, { status: 400, json: { error: 'body is not JSON' } })
     }
@@ -192,7 +200,9 @@ const server = createServer(async (req, res) => {
     } catch (error) {
       if (error instanceof MoveError)
         return sendApi(res, { status: 409, json: { error: error.message } })
-      throw error
+      // Never let one bad request stop the server that every flow runs against.
+      console.error(error)
+      return sendApi(res, { status: 500, json: { error: 'server error' } })
     }
   }
 
@@ -214,7 +224,8 @@ const server = createServer(async (req, res) => {
             html: page('Not allowed', `<p>${esc(error.message)}</p>`),
           })
         }
-        throw error
+        console.error(error)
+        return sendSite(res, { status: 500, html: page('Server error', '<p>Server error</p>') })
       }
     }
   }

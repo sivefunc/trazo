@@ -10,7 +10,8 @@ export default function Attended() {
       <Button
         testID="attended-yes"
         label="Yes"
-        onPress={() => router.push(`/requests/${id}/rating`)}
+        // replace, not push: after rating, back from "Request closed" goes to the request, not here.
+        onPress={() => router.replace(`/requests/${id}/rating`)}
       />
       {/* "No" opens Messages, so the person can tell staff what happened. */}
       <Button testID="attended-no" label="No" onPress={() => router.push(`/requests/${id}/chat`)} />
