@@ -3800,3 +3800,16 @@ ol.steps {
 .mtime .mt-sub {
   color: var(--text-3);
 }
+
+/* At phone width the run pair fits the screen: the two run pickers shrink instead of pushing the page sideways. */
+@media (max-width: 640px) {
+  .cmp {
+    max-width: 100%;
+    min-width: 0;
+    gap: 2px;
+  }
+  .cmp > * {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+}
