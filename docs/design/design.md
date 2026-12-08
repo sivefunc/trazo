@@ -72,7 +72,7 @@ It is a standalone library with its own sample project. Real products use it the
 - Agents must be able to write, run and check flows on their own.
 - Only a person accepts a change as the new normal. Agents label changes (intended or bug, with a reason).
 - The flow file itself is the IR, in YAML, checked against a published schema.
-- How the phone side runs: D (one Maestro session through `maestro mcp`), then A, then B, settled by the trial.
+- How the phone side runs: D (one Maestro session through `maestro mcp`). It passed the trial on iOS and Android (5.1).
 - One app flow runs on iOS, Android and the app's web build (Expo web); sites run on the web only.
 - Maestro and Playwright are providers behind one interface; other providers (WebDriver, ADB, simctl, Chrome DevTools) can be added later. v1 ships only Maestro and Playwright.
 - The sample must be rich enough to show everything the library does (states, branches, cross-system, every kind of change).
@@ -113,6 +113,40 @@ The open question is how a scenario that mixes phone and web actually runs. It o
 4. Does React Native `testID` show up as Maestro `id` on the sample app's components on Android? (React Native sets it as a view tag, and some native components, such as native tabs, do not expose it to UiAutomator: github.com/software-mansion/react-native-screens/issues/4496.)
 
 Rules: use D if (1) and (3) pass on both platforms. If D fails on a platform, use A if (2) passes, else B. Each answer goes into this document.
+
+### 5.1 Results of the trial (2026-12-07): D is chosen
+
+Maestro 2.13.0. iOS: iPhone 18 Pro simulator. Android: Pixel 7 emulator, Android 36. Both run release builds of the sample app (a debug build with the Expo dev client opens its launcher after `clearState`). Every number below was measured once, on one Mac.
+
+| | iOS | Android |
+|---|---|---|
+| `maestro mcp` calls that worked | 16 of 16 | 16 of 16 |
+| App process before and after the back-office step (1) | 73400 and 73400 | 7133 and 7133 |
+| App back on the welcome screen (session lost) | no | no |
+| Saved request id read from `inspect_screen` (3) | 1001, same as the API | 1001, same as the API |
+| "Approved" shown after the back-office approval | 2.75 s | 2.26 s |
+| `run`: register up to home (one call, the whole path) | 52.7 s | 66.8 s |
+| `run`: send a request | 13.0 s | 22.4 s |
+| `run`: one tap plus a wait | 2.5 to 2.7 s | 2.2 to 2.8 s |
+| `run`: relaunch, log in, open profile | 17.6 s | 19.9 s |
+| `take_screenshot` | 0.25 to 0.50 s | 0.21 to 0.59 s |
+| `inspect_screen` | 0.14 to 0.16 s | 0.03 to 0.08 s |
+| `testID`s expected on the visited screens and not found (4) | 0 of 30 | 0 of 47 |
+| Plain `maestro test`: register file, then a file with one check (2) | 60.2 s, then 20.2 s | 69.0 s, then 10.6 s |
+| App process across the two plain runs | 74050 the whole time | 7745 the whole time |
+
+1. The app stays alive across `run` calls with a Playwright step in between, on both platforms.
+2. Plain `maestro test` also kept the app alive between two files on 2.13.0, so A stays a working fallback and the replay files work.
+3. `inspect_screen` is enough for saved values and text diffs. The text sits in different fields per platform: iOS puts a React Native `Text` in `a11y` (accessibility text), Android in `txt`. The runner reads `txt`, then `a11y`, then `val`.
+4. `testID` shows up as Maestro `id` on every visited screen on Android. Behind it are many native classes (buttons, frame and linear layouts, text views, a switch, an edit text), so the class does not matter for the sample. Native tabs are not in the sample, so issue 4496 was not tried.
+
+By the rule above, D is chosen.
+
+Found along the way, for the runner and the providers:
+- A step can report "completed" and still miss: on iOS 26 the glass header covered the page, so a tap landed on the header. The sample was fixed; the runner should still check that the screen changed after a tap that should change it.
+- Maestro `back` is Android only. On iOS the back step taps `id: BackButton`.
+- On the web build, Expo Router keeps earlier stack screens mounted and hidden, so one `testID` can exist several times. The Playwright provider matches visible elements only.
+- Not tested: the native photo picker, native tabs, a real device, and runs longer than one flow.
 
 ## 6. Design
 
