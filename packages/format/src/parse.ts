@@ -12,6 +12,16 @@ export function flowPositions(flow: Flow): { name: Pos; from?: Pos } {
   return positions.get(flow) ?? { name: { line: 1, col: 1 } }
 }
 
+// Where each key inside a step sits, by the step's `at` (kept by reference when steps are copied
+// in `resolve`), so a diagnostic points at the key at fault, not the step's first line.
+const stepKeys = new WeakMap<Step['at'], (path: (string | number)[]) => Pos>()
+
+/** The position of `path` inside the step (`['do', 0, 'upload', 'file']`), or the step's own. */
+export function keyAt(at: Step['at'], path: (string | number)[]): Step['at'] {
+  const pos = stepKeys.get(at)?.(path)
+  return pos ? { file: at.file, line: pos.line, col: pos.col } : at
+}
+
 interface RawFlow {
   name: string
   title: string
@@ -37,7 +47,9 @@ export function parseFlow(
 
   const steps = raw.steps.map((s, i) => {
     const { line, col } = positionOf(doc, lines, ['steps', i])
-    return { ...s, at: { file, line, col } } as Step
+    const at = { file, line, col }
+    stepKeys.set(at, (path) => positionOf(doc, lines, ['steps', i, ...path]))
+    return { ...s, at } as Step
   })
   const folder = relative(flowsDir, dirname(file))
   const flow: Flow = {
@@ -107,15 +119,21 @@ export function loadFlows(config: Config): LoadedFlows {
     }
     const other = flows.get(parsed.flow.name)
     if (other) {
-      const { line, col } = flowPositions(parsed.flow).name
-      diagnostics.push({
-        file: parsed.flow.file,
-        line,
-        col,
-        severity: 'error',
-        code: 'duplicate-name',
-        message: `The flow name \`${parsed.flow.name}\` is already used by ${relative(config.dir, other.file)}.`,
-      })
+      // On both files: which of the two is the new one, the folder order cannot tell.
+      for (const [flow, by] of [
+        [parsed.flow, other],
+        [other, parsed.flow],
+      ] as const) {
+        const { line, col } = flowPositions(flow).name
+        diagnostics.push({
+          file: flow.file,
+          line,
+          col,
+          severity: 'error',
+          code: 'duplicate-name',
+          message: `The flow name \`${flow.name}\` is also used by ${relative(config.dir, by.file)}.`,
+        })
+      }
       continue
     }
     flows.set(parsed.flow.name, parsed.flow)

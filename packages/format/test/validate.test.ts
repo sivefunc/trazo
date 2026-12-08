@@ -86,9 +86,10 @@ test('from: names a flow that does not exist, or a screen that flow never reache
 })
 
 test('a value used before any earlier step saves it, and only there', () => {
+  // The diagnostic points at the value that uses it (line 5), not at the step (line 4).
   assert.deepEqual(of('value-before-save'), [
     {
-      line: 4,
+      line: 5,
       severity: 'error',
       code: 'value-before-save',
       message: 'The value `requestId` is used before any earlier step saves it.',
@@ -97,10 +98,11 @@ test('a value used before any earlier step saves it, and only there', () => {
 })
 
 test('an action the provider of a platform does not support, unless only: excludes it', () => {
-  // Line 4 uploads on every platform; line 8 has only: [web] and passes.
+  // The step on line 4 uploads on every platform, and the diagnostic points at the
+  // action (line 7); the step on line 8 has only: [web] and passes.
   assert.deepEqual(of('upload-on-app'), [
     {
-      line: 4,
+      line: 7,
       severity: 'error',
       code: 'action',
       message:
@@ -109,14 +111,14 @@ test('an action the provider of a platform does not support, unless only: exclud
   ])
   assert.deepEqual(
     of('swipe-on-site').map((d) => [d.line, d.code]),
-    [[4, 'action']],
+    [[6, 'action']],
   )
 })
 
 test('upload.file that does not exist', () => {
   assert.deepEqual(
     of('upload-missing-file').map((d) => [d.line, d.code]),
-    [[4, 'upload-file']],
+    [[7, 'upload-file']],
   )
 })
 
@@ -128,13 +130,21 @@ test('use: names a flow that does not exist, and cycles name their chain', () =>
   assert.match(of('cycle-a')[0]?.message ?? '', /cycle-a → cycle-b → cycle-a/)
 })
 
-test('duplicate flow names', () => {
+test('duplicate flow names are reported on both files', () => {
+  assert.deepEqual(of('dup-a'), [
+    {
+      line: 1,
+      severity: 'error',
+      code: 'duplicate-name',
+      message: 'The flow name `dup` is also used by flows/sub/dup-b.flow.yaml.',
+    },
+  ])
   assert.deepEqual(of('dup-b'), [
     {
       line: 1,
       severity: 'error',
       code: 'duplicate-name',
-      message: 'The flow name `dup` is already used by flows/dup-a.flow.yaml.',
+      message: 'The flow name `dup` is also used by flows/dup-a.flow.yaml.',
     },
   ])
 })

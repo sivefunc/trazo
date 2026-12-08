@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { flowPositions } from './parse.ts'
+import { flowPositions, keyAt } from './parse.ts'
 import { allPlatforms, ResolveError, resolve } from './resolve.ts'
 import type {
   Action,
@@ -27,6 +27,31 @@ export function selectorKinds(selector: Selector): ('text' | 'id')[] {
   if ('id' in selector) kinds.push('id')
   if (selector.text !== undefined) kinds.push('text')
   return kinds
+}
+
+/** Where in the step `${name}` is first used, as a key path; [] when it is not. */
+function valuePath(step: Step, name: string): (string | number)[] {
+  const needle = `\${${name}}`
+  const walk = (v: unknown, path: (string | number)[]): (string | number)[] | undefined => {
+    if (typeof v === 'string') return v.includes(needle) ? path : undefined
+    if (Array.isArray(v)) {
+      for (const [i, x] of v.entries()) {
+        const p = walk(x, [...path, i])
+        if (p) return p
+      }
+    } else if (v !== null && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) {
+        const p = walk(x, [...path, k])
+        if (p) return p
+      }
+    return undefined
+  }
+  for (const [key, v] of Object.entries(step)) {
+    if (key === 'at' || key === 'flow' || key === 'index') continue
+    const p = walk(v, [key])
+    if (p) return p
+  }
+  return []
 }
 
 /** Every `${name}` in the step's values, in order, each once. */
@@ -129,7 +154,7 @@ function checkStep(
   if (step.use !== undefined) {
     if (!flows.has(step.use) && !broken.has(step.use))
       add(
-        step.at,
+        keyAt(step.at, ['use']),
         'error',
         'use-flow',
         `The flow \`${step.use}\` named in \`use:\` does not exist.`,
@@ -138,14 +163,19 @@ function checkStep(
   }
   const target = config.targets[step.on]
   if (!target) {
-    add(step.at, 'error', 'target', `The target \`${step.on}\` is not in the config.`)
+    add(
+      keyAt(step.at, ['on']),
+      'error',
+      'target',
+      `The target \`${step.on}\` is not in the config.`,
+    )
     return
   }
   if (target.kind === 'backend') {
     for (const key of notOnBackend) {
       if (step[key] !== undefined)
         add(
-          step.at,
+          keyAt(step.at, [key]),
           'error',
           'backend-key',
           `\`${key}:\` does not work on \`${step.on}\`, a backend target.`,
@@ -160,7 +190,7 @@ function checkStep(
       )
     } else if (step.call !== undefined && step.run !== undefined) {
       add(
-        step.at,
+        keyAt(step.at, ['run']),
         'error',
         'backend-both',
         `A step on \`${step.on}\` takes \`call:\` or \`run:\`, not both.`,
@@ -169,7 +199,7 @@ function checkStep(
     for (const [name, src] of Object.entries(step.save ?? {})) {
       if ('textOf' in src)
         add(
-          step.at,
+          keyAt(step.at, ['save', name]),
           'error',
           'save-kind',
           `The value \`${name}\` reads \`textOf\`, which needs an app or a site; a backend step saves with \`json:\`.`,
@@ -181,7 +211,7 @@ function checkStep(
   for (const key of backendOnly) {
     if (step[key] !== undefined)
       add(
-        step.at,
+        keyAt(step.at, [key]),
         'error',
         'backend-only',
         `\`${key}:\` works only on a backend target, and \`${step.on}\` is ${target.kind === 'app' ? 'an app' : 'a site'}.`,
@@ -190,7 +220,7 @@ function checkStep(
   for (const [name, src] of Object.entries(step.save ?? {})) {
     if ('json' in src)
       add(
-        step.at,
+        keyAt(step.at, ['save', name]),
         'error',
         'save-kind',
         `The value \`${name}\` reads \`json:\`, which needs a backend step; an app or site step saves with \`textOf:\`.`,
@@ -214,8 +244,15 @@ function checkStep(
   const kinds = new Set(selectorsOf(step).flatMap(selectorKinds))
   for (const action of actions) {
     const missing = runOn.filter((p) => !providers[p].actions.includes(action))
+    const index = (step.do ?? []).findIndex((a) => actionKind(a) === action)
+    const path = action === 'open' && index === -1 ? ['open'] : ['do', index]
     if (missing.length > 0)
-      add(step.at, 'error', 'action', unsupported(`\`${action}\``, missing, config, target.kind))
+      add(
+        keyAt(step.at, path),
+        'error',
+        'action',
+        unsupported(`\`${action}\``, missing, config, target.kind),
+      )
   }
   for (const kind of kinds) {
     const missing = runOn.filter((p) => !providers[p].selectors.includes(kind))
@@ -228,12 +265,12 @@ function checkStep(
       )
   }
 
-  for (const action of step.do ?? []) {
+  for (const [i, action] of (step.do ?? []).entries()) {
     if (typeof action === 'object' && 'upload' in action) {
       const file = action.upload.file
       if (!file.includes('${') && !existsSync(join(config.dir, file))) {
         add(
-          step.at,
+          keyAt(step.at, ['do', i, 'upload', 'file']),
           'error',
           'upload-file',
           `The file \`${file}\` to upload does not exist next to the config.`,
@@ -307,7 +344,8 @@ function checkValues(flow: Flow, flows: Map<string, Flow>, add: Add): void {
     for (const step of steps) {
       for (const name of valuesUsed(step)) {
         const key = `${step.at.file}:${step.at.line}:${step.at.col}:${name}`
-        const entry = seen.get(key) ?? { at: step.at, name, ran: new Set(), failed: new Set() }
+        const at = keyAt(step.at, valuePath(step, name))
+        const entry = seen.get(key) ?? { at, name, ran: new Set(), failed: new Set() }
         seen.set(key, entry)
         entry.ran.add(p)
         if (!saved.has(name)) entry.failed.add(p)
