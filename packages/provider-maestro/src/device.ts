@@ -2,6 +2,9 @@
 // (spec 6.4), and screenshots. Only the device named by `--device` is ever touched.
 
 import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PhonePlatform } from './compile.ts'
 
@@ -109,14 +112,23 @@ export async function restore(platform: PhonePlatform, device: string): Promise<
  * 2000 px, which a pixel diff cannot use.
  */
 export async function screenshot(platform: PhonePlatform, device: string): Promise<Uint8Array> {
-  const [cmd, args] =
-    platform === 'ios'
-      ? ['xcrun', ['simctl', 'io', device, 'screenshot', '--type=png', '-']]
-      : ['adb', ['-s', device, 'exec-out', 'screencap', '-p']]
-  const { stdout } = await exec(cmd, args, {
-    encoding: 'buffer',
-    timeout: 60_000,
-    maxBuffer: BUFFER,
-  })
-  return new Uint8Array(stdout)
+  if (platform === 'android') {
+    const { stdout } = await exec('adb', ['-s', device, 'exec-out', 'screencap', '-p'], {
+      encoding: 'buffer',
+      timeout: 60_000,
+      maxBuffer: BUFFER,
+    })
+    return new Uint8Array(stdout)
+  }
+  // `simctl io … screenshot -` writes a file named "-" instead of to stdout, so use a temp file.
+  const dir = await mkdtemp(join(tmpdir(), 'trazo-shot-'))
+  const file = join(dir, 'screen.png')
+  try {
+    await exec('xcrun', ['simctl', 'io', device, 'screenshot', '--type=png', file], {
+      timeout: 60_000,
+    })
+    return new Uint8Array(await readFile(file))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
