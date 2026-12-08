@@ -49,6 +49,7 @@ export function toCapture(s: StepRow): ScreenCapture | undefined {
     tree: s.tree,
     masks: s.masks,
     replaces: s.replaces,
+    platform: s.platform,
   }
 }
 

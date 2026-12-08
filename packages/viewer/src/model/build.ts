@@ -210,6 +210,7 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
       name: s.screen,
       masks: s.masks ? JSON.parse(s.masks) : [],
       replaces: s.replaces ? JSON.parse(s.replaces) : [],
+      platform: s.platform,
     })
   }
 

@@ -23,7 +23,7 @@ test('a text change on a node with an id', () => {
     row(100, { text: 'Review' }),
     row(700, { id: 'review-send', text: 'Send request' }, 'button'),
   )
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'text', id: 'review-send', role: 'button', from: 'Send', to: 'Send request' },
   ])
 })
@@ -39,7 +39,7 @@ test('a text change on a node without an id', () => {
     row(100, { id: 'f', text: 'Category' }),
     row(150, { text: 'Next' }),
   )
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'text', role: 'text', from: 'New request', to: 'Your request' },
   ])
 })
@@ -56,7 +56,7 @@ test('an added switch pushes the rest down: one addition, no moves', () => {
     row(200, { id: 'details-notes', text: 'Notes' }),
     row(250, { text: 'Continue' }, 'button'),
   )
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'added', id: 'details-urgent', role: 'switch', text: 'Urgent' },
   ])
 })
@@ -68,7 +68,7 @@ test('a removed node', () => {
     row(200, { text: 'Help' }),
   )
   const b = screen(row(100, { text: 'Home' }), row(200, { text: 'Help' }))
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'removed', id: 'home-tutorial', role: 'button', text: 'Tutorial' },
   ])
 })
@@ -90,7 +90,7 @@ test('the Android keyboard is left out of the tree diff', () => {
     n('group', { id: 'android:id/input_method_navigation_bar_view', at: [0, 800, 390, 44] }),
   ])
   const b = screen(row(100, { id: 'login-pin', text: '1234' }), keyboard)
-  assert.deepEqual(diffTrees(a, b), [])
+  assert.deepEqual(diffTrees(a, b, true), [])
 })
 
 test('a list that scrolled is not reported as many moves', () => {
@@ -100,7 +100,7 @@ test('a list that scrolled is not reported as many moves', () => {
     )
   const a = screen(row(40, { text: 'My requests' }), ...items(0))
   const b = screen(row(40, { text: 'My requests' }), ...items(240))
-  assert.deepEqual(diffTrees(a, b), [])
+  assert.deepEqual(diffTrees(a, b, true), [])
 })
 
 test('sentences', () => {
@@ -143,7 +143,7 @@ test('a label that changed and shifted with its neighbors is not also moved', ()
     row(250, { text: 'Send request' }, 'button'),
     row(300, { id: 'cancel', text: 'Cancel' }),
   )
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'added', id: 'banner', role: 'text', text: 'Offline' },
     { kind: 'text', role: 'button', from: 'Send', to: 'Send request' },
   ])
@@ -167,12 +167,12 @@ test('the iOS keyboard is left out, and the app around it is kept', () => {
       n('text', { id: 'dictation', text: 'Dictate', at: [325, 805, 68, 69] }),
     ]),
   ]
-  assert.deepEqual(diffTrees(app(), app(...keyboard)), [])
+  assert.deepEqual(diffTrees(app(), app(...keyboard), true), [])
   const changed = app(...keyboard)
   ;(changed.children[0] as ElementNode).children[0] = n('group', { at: [0, 0, 402, 874] }, [
     row(100, { id: 'login-pin', text: 'Code' }),
   ])
-  assert.equal(diffTrees(app(), changed).length, 1)
+  assert.equal(diffTrees(app(), changed, true).length, 1)
 })
 
 test('a field inserted in a dialog over a page: the dialog content shifted together, not moved', () => {
@@ -199,7 +199,7 @@ test('a field inserted in a dialog over a page: the dialog content shifted toget
     page(388, 'Photos'),
     n('link', { text: 'Cancel', at: [534, 428, 50, 18] }),
   )
-  const placed = diffTreesPlaced(a, b)
+  const placed = diffTreesPlaced(a, b, true)
   assert.deepEqual(
     placed.changes.map((c) => c.change),
     [{ kind: 'added', id: 'reject-category', role: 'textbox' }],
@@ -218,7 +218,9 @@ test('a node that moved alone among nodes that did not is still a move', () => {
     row(240, { text: 'Two' }),
     row(300, { text: 'Three' }),
   )
-  assert.deepEqual(diffTrees(a, b), [{ kind: 'moved', role: 'text', text: 'Two', dx: 0, dy: 40 }])
+  assert.deepEqual(diffTrees(a, b, true), [
+    { kind: 'moved', role: 'text', text: 'Two', dx: 0, dy: 40 },
+  ])
 })
 
 test('a window that holds the keyboard and the app keeps the app, and leaves the keyboard out', () => {
@@ -232,7 +234,7 @@ test('a window that holds the keyboard and the app keeps the app, and leaves the
     ])
   const a = screen(window('1234', false))
   const b = screen(window('9999', true))
-  assert.deepEqual(diffTrees(a, b), [
+  assert.deepEqual(diffTrees(a, b, true), [
     { kind: 'text', id: 'login-pin', role: 'text', from: '1234', to: '9999' },
   ])
 })

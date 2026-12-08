@@ -49,6 +49,9 @@ const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/(inputArea
 // On iOS the keyboard sits inside the app's own window, so only its own nodes are left out.
 const IOS_KEYBOARD = /^(inputView|dictation)$|^UIKeyboardLayout/
 
+/** The status bar rules are for phones: a site's header clock or "Battery" link is content. */
+export const isPhone = (platform: string): boolean => platform === 'ios' || platform === 'android'
+
 const isKeyboard = (n: ElementNode) =>
   n.id !== undefined && (KEYBOARD.test(n.id) || IOS_KEYBOARD.test(n.id))
 // Only the Android keyboard has a window of its own to drop.
@@ -79,8 +82,9 @@ function isSystemBar(n: ElementNode, band: number): boolean {
   return n.bounds[1] + n.bounds[3] <= band && STATUS_TEXT.test(n.text.trim())
 }
 
-/** The status bar's rectangles, in tree units: masked in the pixel diff. */
-export function systemBars(tree: ElementNode): Rect[] {
+/** The status bar's rectangles, in tree units: masked in the pixel diff. None off a phone. */
+export function systemBars(tree: ElementNode, phone: boolean): Rect[] {
+  if (!phone) return []
   const band = statusBand(tree)
   const out: Rect[] = []
   const walk = (n: ElementNode) => {
@@ -97,13 +101,14 @@ export function systemBars(tree: ElementNode): Rect[] {
 /**
  * Nodes with text or an id, in reading order (top to bottom, then left to right, by bounds). A
  * node without an id whose text repeats its nearest kept ancestor's text adds nothing and is left
- * out, so one changed label is one change. The status bar and the Android keyboard are left out.
+ * out, so one changed label is one change. The keyboard is left out, and on a phone (`phone`) the
+ * status bar too.
  */
-export function flatten(tree: ElementNode): Flat[] {
+export function flatten(tree: ElementNode, phone: boolean): Flat[] {
   const out: Omit<Flat, 'order'>[] = []
-  const band = statusBand(tree)
+  const band = phone ? statusBand(tree) : 0
   const walk = (n: ElementNode, parentText: string | undefined) => {
-    if (isSystemBar(n, band) || isKeyboard(n)) return
+    if ((phone && isSystemBar(n, band)) || isKeyboard(n)) return
     if (n !== tree && tree.children.includes(n) && holdsKeyboard(n) && !holdsApp(n)) return
     let text = parentText
     if (has(n.text) || has(n.id)) {
@@ -219,9 +224,9 @@ export function lcs<T, U>(a: T[], b: U[], same: (x: T, y: U) => boolean): [numbe
 }
 
 /** Matching, then text changes, moves, additions and removals, with the nodes' bounds. */
-export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDiff {
-  const a = flatten(treeA)
-  const b = flatten(treeB)
+export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode, phone: boolean): TreeDiff {
+  const a = flatten(treeA, phone)
+  const b = flatten(treeB, phone)
   const matchedA = new Set<number>()
   const matchedB = new Set<number>()
   const pairs: [Flat, Flat][] = []
@@ -327,8 +332,8 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode): TreeDif
   return { changes: changes.map((c) => c.placed), shifted }
 }
 
-export function diffTrees(a: ElementNode, b: ElementNode): TreeChange[] {
-  return diffTreesPlaced(a, b).changes.map((c) => c.change)
+export function diffTrees(a: ElementNode, b: ElementNode, phone: boolean): TreeChange[] {
+  return diffTreesPlaced(a, b, phone).changes.map((c) => c.change)
 }
 
 const quote = (s: string) => `"${s.length > 80 ? `${s.slice(0, 79)}…` : s}"`

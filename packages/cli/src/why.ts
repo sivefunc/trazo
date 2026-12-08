@@ -71,6 +71,7 @@ async function whyProfile(
         tree: accepted.tree,
         masks: [],
         replaces: [],
+        platform: visits[0]?.row.platform ?? '',
       },
       image: store.path(accepted.image, 'png'),
       at: accepted.at,

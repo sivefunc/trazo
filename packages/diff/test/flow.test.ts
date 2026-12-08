@@ -23,7 +23,15 @@ const cap = (screen: string, texts: string[], replaces: string[] = []): ScreenCa
     children: texts.map((text) => ({ role: 'text', text, children: [] })),
   }
   objects.set(`tree:${screen}`, new TextEncoder().encode(JSON.stringify(tree)))
-  return { target: 'mobile', screen, image: 'img', tree: `tree:${screen}`, masks: [], replaces }
+  return {
+    target: 'mobile',
+    screen,
+    image: 'img',
+    tree: `tree:${screen}`,
+    masks: [],
+    replaces,
+    platform: 'ios',
+  }
 }
 
 /** "kind a→b" per item, screens by name. */

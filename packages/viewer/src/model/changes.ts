@@ -20,6 +20,7 @@ export interface Shot extends Capture {
   name: string
   masks: Rect[]
   replaces: string[]
+  platform: string // the step's: ios, android, or web (sites too)
 }
 
 export interface ChangesInput {
@@ -50,10 +51,11 @@ const capture = (s: Shot): ScreenCapture => ({
   tree: s.tree ?? '',
   masks: s.masks,
   replaces: s.replaces,
+  platform: s.platform,
 })
 
 /** Part of the cache key: raise it when `@trazo/diff` changes what it says, so old entries are redone. */
-const DIFF_VERSION = 4
+const DIFF_VERSION = 5
 
 /** One screen's diff, from the cache when both captures were compared before. */
 async function summary(a: Shot, b: Shot, input: ChangesInput): Promise<Summary> {

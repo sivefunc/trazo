@@ -1,7 +1,7 @@
 // `trazo screens [--target t] [--profile p]`: every known screen with its elements, from the
 // accepted capture, else the latest one, so an agent writes selectors that exist.
 
-import { flatten } from '@trazo/diff'
+import { flatten, isPhone } from '@trazo/diff'
 import type { ElementNode } from '@trazo/provider-api'
 import { open } from './context.ts'
 import { EXIT, printJson } from './output.ts'
@@ -28,15 +28,15 @@ export async function screensCommand(args: ScreensArgs): Promise<number> {
       if (args.target !== undefined && s.target !== args.target) continue
       if (args.profile !== undefined && s.profile !== args.profile) continue
       const accepted = store.accepted(s.target, s.name, s.profile)
-      const latest = store
-        .captures(s.target, s.name, s.profile)
-        .filter((c) => c.result === 'ok' && c.tree)
-        .at(-1)
+      const all = store.captures(s.target, s.name, s.profile)
+      const latest = all.filter((c) => c.result === 'ok' && c.tree).at(-1)
+      // One profile is one platform: the status bar is left out on phones only.
+      const phone = isPhone(all[0]?.platform ?? '')
       const tree = accepted?.tree ?? latest?.tree
       const elements: Element[] = []
       if (tree) {
         const root = JSON.parse(new TextDecoder().decode(store.read(tree))) as ElementNode
-        for (const f of flatten(root)) {
+        for (const f of flatten(root, phone)) {
           const e: Element = { role: f.role }
           if (f.text !== undefined) e.text = f.text
           if (f.id !== undefined) e.id = f.id

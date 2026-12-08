@@ -2,7 +2,7 @@
 // of what became of the screens that went away. Computed when asked; nothing is stored.
 
 import { diffScreen, type Load, loadTree, type ScreenCapture, type ScreenDiff } from './screen.ts'
-import { flatten, lcs } from './tree.ts'
+import { flatten, isPhone, lcs } from './tree.ts'
 
 export type FlowItem =
   | { kind: 'same' | 'changed'; a: ScreenCapture; b: ScreenCapture; diff: ScreenDiff }
@@ -51,7 +51,11 @@ export async function diffFlow(
     let t = cache.get(c.tree)
     if (!t) {
       t = loadTree(load, c.tree).then((tree) => [
-        ...new Set(flatten(tree).flatMap((f) => (f.text === undefined ? [] : [norm(f.text)]))),
+        ...new Set(
+          flatten(tree, isPhone(c.platform)).flatMap((f) =>
+            f.text === undefined ? [] : [norm(f.text)],
+          ),
+        ),
       ])
       cache.set(c.tree, t)
     }

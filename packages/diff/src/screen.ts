@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { pngWidth, scaleOf, toPixels } from './masks.ts'
 import { diffImages, type PixelDiff } from './pixels.ts'
 import { intersection, type Rect } from './regions.ts'
-import { diffTreesPlaced, flatten, sentence, systemBars, type TreeChange } from './tree.ts'
+import { diffTreesPlaced, flatten, isPhone, sentence, systemBars, type TreeChange } from './tree.ts'
 
 /** One named capture of a screen; `image` and `tree` are object hashes in the store. */
 export interface ScreenCapture {
@@ -16,6 +16,8 @@ export interface ScreenCapture {
   tree: string
   masks: Rect[] // image pixels
   replaces: string[]
+  /** ios, android or web (a site's steps are web): the status bar rules are for phones only. */
+  platform: string
 }
 
 export interface ScreenDiff {
@@ -39,10 +41,15 @@ const way = (dx: number, dy: number, unit = '') =>
     .join(' and ')
 
 /** The named node whose pixel rectangle best covers the region, as "button review-send". */
-function nodeAt(tree: ElementNode, scale: number | undefined, region: Rect): string | undefined {
+function nodeAt(
+  tree: ElementNode,
+  scale: number | undefined,
+  region: Rect,
+  phone: boolean,
+): string | undefined {
   if (scale === undefined) return undefined
   let best: { label: string; iou: number } | undefined
-  const flat = flatten(tree)
+  const flat = flatten(tree, phone)
   // A node as big as the screen (the app's own window, on iOS) names nothing.
   const area = (f: (typeof flat)[number]) => (f.bounds ? f.bounds[2] * f.bounds[3] : 0)
   const screenArea = Math.max(0, ...flat.map(area))
@@ -103,18 +110,19 @@ export async function diffScreen(
     loadTree(load, a.tree),
     loadTree(load, b.tree),
   ])
+  const phone = isPhone(b.platform)
   const scaleA = scaleOf(treeA, pngWidth(imageA))
   const scaleB = scaleOf(treeB, pngWidth(imageB))
   const px = (r: Rect | undefined, scale: number | undefined) =>
     r && scale !== undefined ? [toPixels(r, scale)] : []
   // The status bar is masked too: its pixels are the system's.
   const bars = [
-    ...systemBars(treeA).flatMap((r) => px(r, scaleA)),
-    ...systemBars(treeB).flatMap((r) => px(r, scaleB)),
+    ...systemBars(treeA, phone).flatMap((r) => px(r, scaleA)),
+    ...systemBars(treeB, phone).flatMap((r) => px(r, scaleB)),
   ]
   const masks = [...a.masks, ...b.masks, ...bars]
   const pixels = await diffImages(imageA, imageB, { masks })
-  const placed = diffTreesPlaced(treeA, treeB)
+  const placed = diffTreesPlaced(treeA, treeB, phone)
   // A node under a mask (v4's chat time) says nothing either: its text changes on every run.
   const inside = (r: Rect) => masks.some((m) => intersection(m, r) >= r[2] * r[3] * 0.9)
   placed.changes = placed.changes.filter((c) => {
@@ -177,12 +185,12 @@ export async function diffScreen(
   const inStrip = (r: Rect) => r[0] >= common[0] || r[1] >= common[1]
   for (const r of pixels.changed) {
     if (covered(r, explained) || (pixels.sizeChanged && inStrip(r))) continue
-    const label = nodeAt(treeB, scaleB, r) ?? nodeAt(treeA, scaleA, r)
+    const label = nodeAt(treeB, scaleB, r, phone) ?? nodeAt(treeA, scaleA, r, phone)
     sentences.push(label ? `looks different: ${label}` : `something changed at ${r[0]},${r[1]}`)
   }
   for (const m of pixels.moved) {
     if (covered(m.from, explained) || covered(m.to, explained)) continue
-    const label = nodeAt(treeB, scaleB, m.to)
+    const label = nodeAt(treeB, scaleB, m.to, phone)
     const shift = way(m.dx, m.dy, ' px')
     sentences.push(
       label
