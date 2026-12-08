@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:trazo:schema:config",
+  "title": "Trazo config (flows.config.yaml)",
+  "type": "object",
+  "properties": {
+    "flows": {
+      "type": "string",
+      "minLength": 1
+    },
+    "store": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targets": {
+      "type": "object",
+      "propertyNames": {
+        "description": "a target name is kebab-case, such as `backoffice`",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["app", "site", "backend"]
+          },
+          "ios": {
+            "type": "string",
+            "minLength": 1
+          },
+          "android": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scheme": {
+            "type": "string",
+            "minLength": 1
+          },
+          "web": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "viewport": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": ["width", "height"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["kind"],
+        "additionalProperties": false,
+        "if": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": ["site", "backend"]
+            }
+          }
+        },
+        "then": {
+          "type": "object",
+          "required": ["url"]
+        }
+      },
+      "minProperties": 1
+    },
+    "providers": {
+      "type": "object",
+      "properties": {
+        "ios": {
+          "type": "string",
+          "minLength": 1
+        },
+        "android": {
+          "type": "string",
+          "minLength": 1
+        },
+        "web": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "repos": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ready": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["name", "command", "ready"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["targets"],
+  "additionalProperties": false
+}

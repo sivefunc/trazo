@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { basename, join } from 'node:path'
+import { test } from 'node:test'
+import {
+  type Diagnostic,
+  loadConfig,
+  loadFlows,
+  type ProviderCaps,
+  validate,
+} from '../src/index.ts'
+
+// Each flow under fixtures/validate/flows breaks one rule; base and value-from-base break none.
+const config = loadConfig(join(import.meta.dirname, 'fixtures/validate/flows.config.yaml'))
+const loaded = loadFlows(config)
+const maestro: ProviderCaps = {
+  actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'wait', 'open'],
+  selectors: ['text', 'id'],
+}
+const playwright: ProviderCaps = {
+  actions: ['tap', 'click', 'type', 'scroll', 'back', 'upload', 'wait', 'open'],
+  selectors: ['text', 'id'],
+}
+const all = [
+  ...loaded.diagnostics,
+  ...validate(config, loaded.flows, { ios: maestro, android: maestro, web: playwright }),
+]
+
+function of(flowFile: string): Pick<Diagnostic, 'line' | 'severity' | 'code' | 'message'>[] {
+  return all
+    .filter((d) => basename(d.file) === `${flowFile}.flow.yaml`)
+    .map(({ line, severity, code, message }) => ({ line, severity, code, message }))
+}
+
+test('flows that break no rule have no diagnostics', () => {
+  assert.deepEqual(of('base'), [])
+  assert.deepEqual(of('value-from-base'), [])
+})
+
+test('unknown target in on:', () => {
+  assert.deepEqual(of('unknown-target'), [
+    {
+      line: 4,
+      severity: 'error',
+      code: 'target',
+      message: 'The target `nowhere` is not in the config.',
+    },
+  ])
+})
+
+test('call: on an app target, do: on a backend target', () => {
+  assert.deepEqual(
+    of('call-on-app').map((d) => d.code),
+    ['backend-only'],
+  )
+  assert.deepEqual(
+    of('do-on-backend').map((d) => d.code),
+    ['backend-key', 'backend-empty'],
+  )
+})
+
+test('an app step without screen: and without only: is a warning', () => {
+  assert.deepEqual(of('no-screen'), [
+    {
+      line: 4,
+      severity: 'warning',
+      code: 'no-screen',
+      message:
+        'This app step names no `screen:`; add one, or `only:` if the step is for some platforms.',
+    },
+  ])
+})
+
+test('from: names a flow that does not exist, or a screen that flow never reaches', () => {
+  assert.deepEqual(
+    of('from-missing-flow').map((d) => [d.line, d.code]),
+    [[3, 'from-flow']],
+  )
+  assert.deepEqual(of('from-missing-screen'), [
+    {
+      line: 3,
+      severity: 'error',
+      code: 'from-screen',
+      message: 'The flow `base` never reaches the screen `nowhere`.',
+    },
+  ])
+})
+
+test('a value used before any earlier step saves it, and only there', () => {
+  assert.deepEqual(of('value-before-save'), [
+    {
+      line: 4,
+      severity: 'error',
+      code: 'value-before-save',
+      message: 'The value `requestId` is used before any earlier step saves it.',
+    },
+  ])
+})
+
+test('an action the provider of a platform does not support, unless only: excludes it', () => {
+  // Line 4 uploads on every platform; line 8 has only: [web] and passes.
+  assert.deepEqual(of('upload-on-app'), [
+    {
+      line: 4,
+      severity: 'error',
+      code: 'action',
+      message:
+        '`upload` is not supported by the `maestro` provider (ios, android); limit the step with `only:`.',
+    },
+  ])
+  assert.deepEqual(
+    of('swipe-on-site').map((d) => [d.line, d.code]),
+    [[4, 'action']],
+  )
+})
+
+test('upload.file that does not exist', () => {
+  assert.deepEqual(
+    of('upload-missing-file').map((d) => [d.line, d.code]),
+    [[4, 'upload-file']],
+  )
+})
+
+test('use: names a flow that does not exist, and cycles name their chain', () => {
+  assert.deepEqual(
+    of('use-missing').map((d) => d.code),
+    ['use-flow'],
+  )
+  assert.match(of('cycle-a')[0]?.message ?? '', /cycle-a → cycle-b → cycle-a/)
+})
+
+test('duplicate flow names', () => {
+  assert.deepEqual(of('dup-b'), [
+    {
+      line: 1,
+      severity: 'error',
+      code: 'duplicate-name',
+      message: 'The flow name `dup` is already used by flows/dup-a.flow.yaml.',
+    },
+  ])
+})

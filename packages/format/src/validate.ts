@@ -1,0 +1,323 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { flowPositions } from './parse.ts'
+import { allPlatforms, ResolveError, resolve } from './resolve.ts'
+import type {
+  Action,
+  ActionKind,
+  Config,
+  Diagnostic,
+  Flow,
+  Platform,
+  ProviderCaps,
+  Selector,
+  Step,
+} from './types.ts'
+
+/** The kind of an action, as providers list it in `info().actions`. */
+export function actionKind(action: Action): ActionKind {
+  if (action === 'back') return 'back'
+  return Object.keys(action)[0] as ActionKind
+}
+
+/** The selector kinds a selector needs: `{ id, text }` needs both, for its fallback. */
+export function selectorKinds(selector: Selector): ('text' | 'id')[] {
+  if (typeof selector === 'string') return ['text']
+  const kinds: ('text' | 'id')[] = []
+  if ('id' in selector) kinds.push('id')
+  if (selector.text !== undefined) kinds.push('text')
+  return kinds
+}
+
+/** Every `${name}` in the step's values, in order, each once. */
+export function valuesUsed(step: Step): string[] {
+  const names = new Set<string>()
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string')
+      for (const m of v.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) names.add(m[1] as string)
+    else if (Array.isArray(v)) for (const x of v) walk(x)
+    else if (v !== null && typeof v === 'object') for (const x of Object.values(v)) walk(x)
+  }
+  for (const [key, v] of Object.entries(step))
+    if (key !== 'at' && key !== 'flow' && key !== 'index') walk(v)
+  return [...names]
+}
+
+const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask'] as const
+const backendOnly = ['call', 'run'] as const
+
+/**
+ * Checks the flows against the config and the providers' capabilities. Schema errors are the
+ * parser's; duplicate names are `loadFlows`'s.
+ */
+export function validate(
+  config: Config,
+  flows: Map<string, Flow>,
+  providers: Record<Platform, ProviderCaps>,
+): Diagnostic[] {
+  const out: Diagnostic[] = []
+  const add = (
+    at: { file: string; line: number; col: number },
+    severity: Diagnostic['severity'],
+    code: string,
+    message: string,
+  ) => {
+    if (
+      out.some(
+        (d) =>
+          d.file === at.file && d.line === at.line && d.col === at.col && d.message === message,
+      )
+    )
+      return
+    out.push({ file: at.file, line: at.line, col: at.col, severity, code, message })
+  }
+
+  for (const flow of flows.values()) {
+    const pos = flowPositions(flow)
+    if (flow.from && !flows.has(flow.from.flow)) {
+      add(
+        { file: flow.file, ...(pos.from ?? pos.name) },
+        'error',
+        'from-flow',
+        `The flow \`${flow.from.flow}\` named in \`from:\` does not exist.`,
+      )
+    } else if (flow.from) {
+      const { flow: fromFlow, screen } = flow.from
+      let reached: boolean | undefined = false
+      for (const p of allPlatforms) {
+        try {
+          if (resolve(fromFlow, flows, p).some((s) => s.screen === screen)) reached = true
+        } catch {
+          reached = undefined // the other flow's own problem, reported on that flow
+          break
+        }
+      }
+      if (reached === false) {
+        add(
+          { file: flow.file, ...(pos.from ?? pos.name) },
+          'error',
+          'from-screen',
+          `The flow \`${fromFlow}\` never reaches the screen \`${screen}\`.`,
+        )
+      }
+    }
+    for (const step of flow.steps) checkStep(step, config, flows, providers, add)
+    checkValues(flow, flows, add)
+  }
+  return out
+}
+
+type Add = (
+  at: { file: string; line: number; col: number },
+  severity: Diagnostic['severity'],
+  code: string,
+  message: string,
+) => void
+
+function checkStep(
+  step: Step,
+  config: Config,
+  flows: Map<string, Flow>,
+  providers: Record<Platform, ProviderCaps>,
+  add: Add,
+): void {
+  if (step.use !== undefined) {
+    if (!flows.has(step.use))
+      add(
+        step.at,
+        'error',
+        'use-flow',
+        `The flow \`${step.use}\` named in \`use:\` does not exist.`,
+      )
+    return
+  }
+  const target = config.targets[step.on]
+  if (!target) {
+    add(step.at, 'error', 'target', `The target \`${step.on}\` is not in the config.`)
+    return
+  }
+  if (target.kind === 'backend') {
+    for (const key of notOnBackend) {
+      if (step[key] !== undefined)
+        add(
+          step.at,
+          'error',
+          'backend-key',
+          `\`${key}:\` does not work on \`${step.on}\`, a backend target.`,
+        )
+    }
+    if (step.call === undefined && step.run === undefined) {
+      add(
+        step.at,
+        'error',
+        'backend-empty',
+        `A step on \`${step.on}\`, a backend target, needs \`call:\` or \`run:\`.`,
+      )
+    } else if (step.call !== undefined && step.run !== undefined) {
+      add(
+        step.at,
+        'error',
+        'backend-both',
+        `A step on \`${step.on}\` takes \`call:\` or \`run:\`, not both.`,
+      )
+    }
+    for (const [name, src] of Object.entries(step.save ?? {})) {
+      if ('textOf' in src)
+        add(
+          step.at,
+          'error',
+          'save-kind',
+          `The value \`${name}\` reads \`textOf\`, which needs an app or a site; a backend step saves with \`json:\`.`,
+        )
+    }
+    return
+  }
+
+  for (const key of backendOnly) {
+    if (step[key] !== undefined)
+      add(
+        step.at,
+        'error',
+        'backend-only',
+        `\`${key}:\` works only on a backend target, and \`${step.on}\` is ${target.kind === 'app' ? 'an app' : 'a site'}.`,
+      )
+  }
+  for (const [name, src] of Object.entries(step.save ?? {})) {
+    if ('json' in src)
+      add(
+        step.at,
+        'error',
+        'save-kind',
+        `The value \`${name}\` reads \`json:\`, which needs a backend step; an app or site step saves with \`textOf:\`.`,
+      )
+  }
+  if (target.kind === 'app' && step.screen === undefined && step.only === undefined) {
+    add(
+      step.at,
+      'warning',
+      'no-screen',
+      'This app step names no `screen:`; add one, or `only:` if the step is for some platforms.',
+    )
+  }
+
+  // Capabilities of the providers that would run this step.
+  const platforms = step.only ?? allPlatforms
+  const runOn: Platform[] =
+    target.kind === 'site' ? (platforms.length > 0 ? ['web'] : []) : platforms
+  const actions = new Set<string>((step.do ?? []).map(actionKind))
+  if (step.open !== undefined) actions.add('open')
+  const kinds = new Set(selectorsOf(step).flatMap(selectorKinds))
+  for (const action of actions) {
+    const missing = runOn.filter((p) => !providers[p].actions.includes(action))
+    if (missing.length > 0)
+      add(step.at, 'error', 'action', unsupported(`\`${action}\``, missing, config, target.kind))
+  }
+  for (const kind of kinds) {
+    const missing = runOn.filter((p) => !providers[p].selectors.includes(kind))
+    if (missing.length > 0)
+      add(
+        step.at,
+        'error',
+        'selector',
+        unsupported(`${kind} selectors`, missing, config, target.kind),
+      )
+  }
+
+  for (const action of step.do ?? []) {
+    if (typeof action === 'object' && 'upload' in action) {
+      const file = action.upload.file
+      if (!file.includes('${') && !existsSync(join(config.dir, file))) {
+        add(
+          step.at,
+          'error',
+          'upload-file',
+          `The file \`${file}\` to upload does not exist next to the config.`,
+        )
+      }
+    }
+  }
+}
+
+function unsupported(
+  what: string,
+  platforms: Platform[],
+  config: Config,
+  kind: 'app' | 'site',
+): string {
+  const byProvider = new Map<string, Platform[]>()
+  for (const p of platforms)
+    byProvider.set(config.providers[p], [...(byProvider.get(config.providers[p]) ?? []), p])
+  const who = [...byProvider]
+    .map(([name, ps]) => `the \`${name}\` provider (${ps.join(', ')})`)
+    .join(' and ')
+  return kind === 'site'
+    ? `${what} is not supported by ${who}, which runs the sites.`
+    : `${what} is not supported by ${who}; limit the step with \`only:\`.`
+}
+
+function selectorsOf(step: Step): Selector[] {
+  const out: Selector[] = []
+  for (const a of step.do ?? []) {
+    if (a === 'back') continue
+    if ('tap' in a) out.push(a.tap)
+    else if ('click' in a) out.push(a.click)
+    else if ('type' in a) out.push(a.type.into)
+    else if ('upload' in a) out.push(a.upload.into)
+    else if ('wait' in a) out.push(a.wait.for)
+    else if ('scroll' in a && typeof a.scroll === 'object') out.push(a.scroll.to)
+  }
+  for (const e of step.expect ?? []) {
+    if ('visible' in e) out.push(e.visible)
+    else if ('notVisible' in e) out.push(e.notVisible)
+    else out.push(e.text.of)
+  }
+  for (const src of Object.values(step.save ?? {})) if ('textOf' in src) out.push(src.textOf)
+  out.push(...(step.landmarks ?? []))
+  for (const m of step.mask ?? []) if (typeof m === 'string' || !('rect' in m)) out.push(m)
+  return out
+}
+
+/** `${name}` used before any earlier step saves it, in resolved order, per platform. */
+function checkValues(flow: Flow, flows: Map<string, Flow>, add: Add): void {
+  const seen = new Map<
+    string,
+    { at: Step['at']; name: string; ran: Set<Platform>; failed: Set<Platform> }
+  >()
+  for (const p of allPlatforms) {
+    let steps: ReturnType<typeof resolve>
+    try {
+      steps = resolve(flow.name, flows, p)
+    } catch (e) {
+      if (e instanceof ResolveError && e.kind === 'cycle' && e.chain[0] === flow.name) {
+        const pos = flowPositions(flow)
+        const via =
+          flow.from?.flow === e.chain[1]
+            ? pos.from
+            : flow.steps.find((s) => s.use === e.chain[1])?.at
+        add({ file: flow.file, ...(via ?? pos.name) }, 'error', 'cycle', e.message)
+      }
+      return
+    }
+    const saved = new Set<string>()
+    for (const step of steps) {
+      for (const name of valuesUsed(step)) {
+        const key = `${step.at.file}:${step.at.line}:${step.at.col}:${name}`
+        const entry = seen.get(key) ?? { at: step.at, name, ran: new Set(), failed: new Set() }
+        seen.set(key, entry)
+        entry.ran.add(p)
+        if (!saved.has(name)) entry.failed.add(p)
+      }
+      for (const name of Object.keys(step.save ?? {})) saved.add(name)
+    }
+  }
+  for (const { at, name, ran, failed } of seen.values()) {
+    if (failed.size === 0) continue
+    const where = failed.size < ran.size ? ` on ${[...failed].join(', ')}` : ''
+    add(
+      at,
+      'error',
+      'value-before-save',
+      `The value \`${name}\` is used before any earlier step saves it${where}.`,
+    )
+  }
+}

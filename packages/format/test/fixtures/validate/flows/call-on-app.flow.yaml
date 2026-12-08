@@ -1,0 +1,6 @@
+name: call-on-app
+title: A call on an app target
+steps:
+  - on: mobile
+    screen: home
+    call: { method: POST, path: /test/reset }

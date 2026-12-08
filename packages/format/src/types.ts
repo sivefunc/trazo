@@ -1,0 +1,110 @@
+export type Platform = 'ios' | 'android' | 'web'
+
+/**
+ * A bare string is visible text: the whole text, ignoring case, taken literally.
+ * `{ id, text }` tries the id first and falls back to the text (spec 6.2, Android tag gaps).
+ */
+export type Selector = string | { id: string; text?: string } | { text: string }
+
+export type Action =
+  | { tap: Selector }
+  | { click: Selector } // same action; `click` reads better on sites
+  | { type: { into: Selector; text: string } } // replaces the field's content
+  | { scroll: { to: Selector } | 'down' | 'up' }
+  | { swipe: 'left' | 'right' | 'up' | 'down' }
+  | { back: true }
+  | 'back'
+  | { upload: { into: Selector; file: string } } // path relative to the config file
+  | { wait: { for: Selector; timeout?: number } } // ms, default 15000
+
+export type ActionKind =
+  'tap' | 'click' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'
+
+export type Expect =
+  | { visible: Selector; timeout?: number }
+  | { notVisible: Selector; timeout?: number }
+  | { text: { of: Selector; equals: string }; timeout?: number }
+
+/** `json`: a dot path in a backend answer, for example "id" or "items.0.id". */
+export type SaveSource = { textOf: Selector } | { json: string }
+
+export type MaskItem = Selector | { rect: [number, number, number, number] }
+
+export interface Step {
+  on: string // a target name from the config
+  screen?: string // the screen this step ends on
+  only?: Platform[]
+  open?: string // app: a route path; site: a URL path
+  do?: Action[]
+  call?: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+  run?: string // backend only: a shell command, run from the config's folder
+  expect?: Expect[]
+  save?: Record<string, SaveSource>
+  landmarks?: Selector[] // must be on the screen after the step (spec 6.4, arrival check)
+  mask?: MaskItem[] // stored
+  replaces?: string[] // stored
+  use?: string // run another flow inline; a `use:` step has no other key but `only:`
+  at: { file: string; line: number; col: number } // filled by the parser
+}
+
+export interface Flow {
+  name: string
+  title: string
+  description?: string
+  category: string // the folder under the flows folder; "" at the top
+  from?: { flow: string; screen: string }
+  steps: Step[]
+  file: string
+  hash: string // sha256 of the file's bytes
+}
+
+export interface TargetConfig {
+  name: string
+  kind: 'app' | 'site' | 'backend'
+  // app: ios bundle id, android package, deep-link scheme, web build URL
+  ios?: string
+  android?: string
+  scheme?: string
+  web?: string
+  url?: string // site and backend: base URL
+  viewport?: { width: number; height: number } // web only; app default 390x844, site default 1440x900
+}
+
+export interface ServerConfig {
+  name: string
+  command: string
+  ready: string
+  timeout?: number
+}
+
+export interface Config {
+  file: string
+  dir: string
+  flows: string // folder, default "flows"
+  store: string // folder, default ".trazo"
+  targets: Record<string, TargetConfig>
+  providers: Record<Platform, string> // default ios/android "maestro", web "playwright"
+  repos: Record<string, string> // name -> folder (relative to the config); commits recorded per run
+  servers?: ServerConfig[] // started if `ready` does not answer
+}
+
+export interface Diagnostic {
+  file: string
+  line: number
+  col: number
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+}
+
+/** index: 1-based within the resolved list. flow: the flow whose file holds the step. */
+export interface ResolvedStep extends Step {
+  flow: string
+  index: number
+}
+
+/** The structural subset of provider-api's ProviderInfo that `validate` needs. */
+export interface ProviderCaps {
+  actions: string[]
+  selectors: ('text' | 'id')[]
+}

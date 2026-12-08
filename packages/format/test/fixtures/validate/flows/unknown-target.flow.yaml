@@ -1,0 +1,5 @@
+name: unknown-target
+title: Unknown target
+steps:
+  - on: nowhere
+    screen: home

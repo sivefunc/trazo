@@ -1,0 +1,5 @@
+name: dup
+title: First of two with the same name
+steps:
+  - on: api
+    call: { method: POST, path: /test/reset }

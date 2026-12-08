@@ -1,0 +1,6 @@
+name: swipe-on-site
+title: Swipe on a site
+steps:
+  - on: backoffice
+    do:
+      - swipe: left

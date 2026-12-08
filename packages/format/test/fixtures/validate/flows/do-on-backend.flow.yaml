@@ -1,0 +1,6 @@
+name: do-on-backend
+title: Actions on a backend target
+steps:
+  - on: api
+    do:
+      - tap: Send

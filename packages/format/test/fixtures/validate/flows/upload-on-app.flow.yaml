@@ -1,0 +1,11 @@
+name: upload-on-app
+title: Upload on every platform
+steps:
+  - on: mobile
+    screen: photos
+    do:
+      - upload: { into: { id: photos-add }, file: fixtures/photo.png }
+  - on: mobile
+    only: [web]
+    do:
+      - upload: { into: { id: photos-add }, file: fixtures/photo.png }

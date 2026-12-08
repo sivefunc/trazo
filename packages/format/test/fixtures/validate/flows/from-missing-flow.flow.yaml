@@ -1,0 +1,6 @@
+name: from-missing-flow
+title: From a flow that does not exist
+from: ghost@home
+steps:
+  - on: mobile
+    screen: home

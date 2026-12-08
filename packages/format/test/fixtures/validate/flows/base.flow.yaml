@@ -1,0 +1,9 @@
+name: base
+title: Reaches home and saves an id
+steps:
+  - on: mobile
+    screen: welcome
+  - on: mobile
+    screen: home
+    save:
+      requestId: { textOf: { id: sent-id } }

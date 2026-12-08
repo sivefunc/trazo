@@ -1,0 +1,11 @@
+name: value-before-save
+title: A value used before it is saved
+steps:
+  - on: backoffice
+    open: /requests/${requestId}
+  - on: mobile
+    screen: sent
+    save:
+      requestId: { textOf: { id: sent-id } }
+  - on: backoffice
+    open: /requests/${requestId}?modal=approve

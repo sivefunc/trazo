@@ -1,0 +1,4 @@
+name: cycle-a
+title: Half of a cycle
+steps:
+  - use: cycle-b

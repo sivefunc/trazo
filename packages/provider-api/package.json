@@ -1,0 +1,17 @@
+{
+  "name": "@trazo/provider-api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The interface every provider implements, element tree helpers and the conformance check.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@trazo/format": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,0 +1,7 @@
+name: typo
+title: A misspelled key
+steps:
+  - on: mobile
+    screen: welcome
+  - on: mobile
+    scren: login

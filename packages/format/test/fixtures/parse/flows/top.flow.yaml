@@ -1,0 +1,5 @@
+name: top
+title: A flow at the top of the flows folder
+steps:
+  - on: mobile
+    screen: home

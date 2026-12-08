@@ -1,0 +1,7 @@
+name: upload-missing-file
+title: Upload a file that does not exist
+steps:
+  - on: mobile
+    only: [web]
+    do:
+      - upload: { into: { id: photos-add }, file: fixtures/nope.png }

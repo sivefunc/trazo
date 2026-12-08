@@ -1,0 +1,6 @@
+name: value-from-base
+title: A value saved by the from flow
+from: base@home
+steps:
+  - on: backoffice
+    open: /requests/${requestId}

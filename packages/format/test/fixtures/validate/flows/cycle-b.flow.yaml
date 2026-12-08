@@ -1,0 +1,6 @@
+name: cycle-b
+title: The other half of a cycle
+from: cycle-a@home
+steps:
+  - on: mobile
+    screen: home

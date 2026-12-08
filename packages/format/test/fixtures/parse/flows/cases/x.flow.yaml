@@ -1,0 +1,5 @@
+name: x
+title: A flow in a folder
+steps:
+  - on: mobile
+    screen: home

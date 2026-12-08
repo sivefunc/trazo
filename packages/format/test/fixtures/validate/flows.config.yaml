@@ -1,0 +1,11 @@
+targets:
+  mobile:
+    {
+      kind: app,
+      ios: dev.example,
+      android: dev.example,
+      scheme: example,
+      web: http://127.0.0.1:8081,
+    }
+  backoffice: { kind: site, url: http://127.0.0.1:4010/backoffice }
+  api: { kind: backend, url: http://127.0.0.1:4010/api }

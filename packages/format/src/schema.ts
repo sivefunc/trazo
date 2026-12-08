@@ -1,0 +1,258 @@
+// The JSON Schemas (2020-12) for flow files and the config. `bun run schema` in this package
+// writes them to `schema/` for editors. Every object is closed (`additionalProperties: false`)
+// so a misspelled key is an error on its own line. Unions are written as one closed object
+// with optional keys where possible, so that an error points at the exact key, not at a
+// whole `anyOf`. A `description` on a schema is used as the error message when no plainer
+// message fits.
+
+const kebab = '^[a-z0-9]+(-[a-z0-9]+)*$'
+const valueName = '^[A-Za-z_][A-Za-z0-9_]*$'
+
+const selector = {
+  description: 'a selector is visible text, or an object with `id`, `text`, or both',
+  type: ['string', 'object'],
+  minLength: 1,
+  properties: {
+    id: { type: 'string', minLength: 1 },
+    text: { type: 'string', minLength: 1 },
+  },
+  additionalProperties: false,
+  minProperties: 1,
+} as const
+
+const timeout = { type: 'integer', minimum: 0 } as const
+
+const action = {
+  description: 'an action is `back` or an object with exactly one action key',
+  type: ['string', 'object'],
+  pattern: '^back$',
+  properties: {
+    tap: selector,
+    click: selector,
+    type: {
+      type: 'object',
+      properties: { into: selector, text: { type: 'string' } },
+      required: ['into', 'text'],
+      additionalProperties: false,
+    },
+    scroll: {
+      description: 'a scroll is `down`, `up` or `{ to: selector }`',
+      type: ['string', 'object'],
+      pattern: '^(down|up)$',
+      properties: { to: selector },
+      required: ['to'],
+      additionalProperties: false,
+    },
+    swipe: { enum: ['left', 'right', 'up', 'down'] },
+    back: { const: true },
+    upload: {
+      type: 'object',
+      properties: { into: selector, file: { type: 'string', minLength: 1 } },
+      required: ['into', 'file'],
+      additionalProperties: false,
+    },
+    wait: {
+      type: 'object',
+      properties: { for: selector, timeout },
+      required: ['for'],
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+  minProperties: 1,
+  maxProperties: 1,
+} as const
+
+const expectation = {
+  description:
+    'an expect has exactly one of `visible`, `notVisible` or `text`, and may have `timeout`',
+  type: 'object',
+  properties: {
+    visible: selector,
+    notVisible: selector,
+    text: {
+      type: 'object',
+      properties: { of: selector, equals: { type: 'string' } },
+      required: ['of', 'equals'],
+      additionalProperties: false,
+    },
+    timeout,
+  },
+  additionalProperties: false,
+  oneOf: [{ required: ['visible'] }, { required: ['notVisible'] }, { required: ['text'] }],
+} as const
+
+const saveSource = {
+  description: 'a saved value comes from `textOf: selector` or `json: dot.path`',
+  type: 'object',
+  properties: { textOf: selector, json: { type: 'string', minLength: 1 } },
+  additionalProperties: false,
+  minProperties: 1,
+  maxProperties: 1,
+} as const
+
+const maskItem = {
+  description: 'a mask item is a selector or `{ rect: [x, y, width, height] }`',
+  anyOf: [
+    selector,
+    {
+      type: 'object',
+      properties: {
+        rect: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+      },
+      required: ['rect'],
+      additionalProperties: false,
+    },
+  ],
+} as const
+
+const platform = { enum: ['ios', 'android', 'web'] } as const
+
+const stepKeys = {
+  on: { type: 'string', minLength: 1 },
+  screen: {
+    description: 'a screen name uses letters, digits and the characters - _ : . / ? = &',
+    type: 'string',
+    pattern: '^[A-Za-z0-9:_./?=&-]+$',
+  },
+  only: { type: 'array', items: platform, minItems: 1, uniqueItems: true },
+  open: { type: 'string', minLength: 1 },
+  do: { type: 'array', items: action, minItems: 1 },
+  call: {
+    type: 'object',
+    properties: {
+      method: { enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+      path: { type: 'string', minLength: 1 },
+      body: {},
+    },
+    required: ['method', 'path'],
+    additionalProperties: false,
+  },
+  run: { type: 'string', minLength: 1 },
+  expect: { type: 'array', items: expectation, minItems: 1 },
+  save: {
+    type: 'object',
+    propertyNames: {
+      description: 'a value name is letters, digits and `_`, and does not start with a digit',
+      pattern: valueName,
+    },
+    additionalProperties: saveSource,
+    minProperties: 1,
+  },
+  landmarks: { type: 'array', items: selector, minItems: 1 },
+  mask: { type: 'array', items: maskItem, minItems: 1 },
+  replaces: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
+  use: { type: 'string', pattern: kebab },
+} as const
+
+const step = {
+  type: 'object',
+  properties: stepKeys,
+  additionalProperties: false,
+  if: { type: 'object', required: ['use'] },
+  // biome-ignore lint/suspicious/noThenProperty: `then` is a JSON Schema keyword here.
+  then: {
+    type: 'object',
+    propertyNames: {
+      description: 'a `use:` step takes no other key but `only:`',
+      enum: ['use', 'only'],
+    },
+  },
+  else: { type: 'object', required: ['on'] },
+} as const
+
+export const flowSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'urn:trazo:schema:flow',
+  title: 'Trazo flow',
+  type: 'object',
+  properties: {
+    name: {
+      description: 'a flow name is kebab-case, such as `register-for-me`',
+      type: 'string',
+      pattern: kebab,
+    },
+    title: { type: 'string', minLength: 1 },
+    description: { type: 'string' },
+    from: {
+      description: '`from` is `<flow>@<screen>`, such as `register-for-me@home`',
+      type: 'string',
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*@[^@\\s]+$',
+    },
+    steps: { type: 'array', items: step, minItems: 1 },
+  },
+  required: ['name', 'title', 'steps'],
+  additionalProperties: false,
+} as const
+
+const target = {
+  type: 'object',
+  properties: {
+    kind: { enum: ['app', 'site', 'backend'] },
+    ios: { type: 'string', minLength: 1 },
+    android: { type: 'string', minLength: 1 },
+    scheme: { type: 'string', minLength: 1 },
+    web: { type: 'string', minLength: 1 },
+    url: { type: 'string', minLength: 1 },
+    viewport: {
+      type: 'object',
+      properties: {
+        width: { type: 'integer', minimum: 1 },
+        height: { type: 'integer', minimum: 1 },
+      },
+      required: ['width', 'height'],
+      additionalProperties: false,
+    },
+  },
+  required: ['kind'],
+  additionalProperties: false,
+  if: { type: 'object', properties: { kind: { enum: ['site', 'backend'] } } },
+  // biome-ignore lint/suspicious/noThenProperty: `then` is a JSON Schema keyword here.
+  then: { type: 'object', required: ['url'] },
+} as const
+
+export const configSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'urn:trazo:schema:config',
+  title: 'Trazo config (flows.config.yaml)',
+  type: 'object',
+  properties: {
+    flows: { type: 'string', minLength: 1 },
+    store: { type: 'string', minLength: 1 },
+    targets: {
+      type: 'object',
+      propertyNames: {
+        description: 'a target name is kebab-case, such as `backoffice`',
+        pattern: kebab,
+      },
+      additionalProperties: target,
+      minProperties: 1,
+    },
+    providers: {
+      type: 'object',
+      properties: {
+        ios: { type: 'string', minLength: 1 },
+        android: { type: 'string', minLength: 1 },
+        web: { type: 'string', minLength: 1 },
+      },
+      additionalProperties: false,
+    },
+    repos: { type: 'object', additionalProperties: { type: 'string', minLength: 1 } },
+    servers: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          command: { type: 'string', minLength: 1 },
+          ready: { type: 'string', minLength: 1 },
+          timeout: { type: 'integer', minimum: 1 },
+        },
+        required: ['name', 'command', 'ready'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['targets'],
+  additionalProperties: false,
+} as const

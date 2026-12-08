@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { parseFlow } from '../src/index.ts'
+
+const flowsDir = join(import.meta.dirname, 'fixtures/parse/flows')
+
+test('an error three levels deep reports the line and column of the bad value', () => {
+  const { flow, diagnostics } = parseFlow(join(flowsDir, 'deep.flow.yaml'), flowsDir)
+  assert.equal(flow, undefined)
+  assert.equal(diagnostics.length, 1)
+  // steps[1].do[0].type.text: [Ana]
+  assert.deepEqual([diagnostics[0]?.line, diagnostics[0]?.col], [9, 49])
+  assert.match(diagnostics[0]?.message ?? '', /^Step 2, action 1, `type`, `text` must be text\.$/)
+})
+
+test('a misspelled key is an error on its own line', () => {
+  const { diagnostics } = parseFlow(join(flowsDir, 'typo.flow.yaml'), flowsDir)
+  assert.equal(diagnostics.length, 1)
+  assert.deepEqual([diagnostics[0]?.line, diagnostics[0]?.col], [7, 5])
+  assert.equal(diagnostics[0]?.message, 'Unknown key `scren` in step 2.')
+})
+
+test('the category is the folder under the flows folder, empty at the top', () => {
+  const { flow, diagnostics } = parseFlow(join(flowsDir, 'cases/x.flow.yaml'), flowsDir)
+  assert.deepEqual(diagnostics, [])
+  assert.equal(flow?.category, 'cases')
+  assert.equal(flow?.steps[0]?.at.line, 4)
+  assert.match(flow?.hash ?? '', /^[0-9a-f]{64}$/)
+  assert.equal(parseFlow(join(flowsDir, 'top.flow.yaml'), flowsDir).flow?.category, '')
+})

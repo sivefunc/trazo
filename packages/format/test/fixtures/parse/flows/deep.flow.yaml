@@ -1,0 +1,9 @@
+name: deep
+title: An error three levels deep
+steps:
+  - on: mobile
+    screen: welcome
+  - on: mobile
+    screen: login
+    do:
+      - type: { into: { id: login-name }, text: [Ana] }

@@ -1,0 +1,6 @@
+name: from-missing-screen
+title: From a screen the flow never reaches
+from: base@nowhere
+steps:
+  - on: mobile
+    screen: home

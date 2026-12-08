@@ -1,0 +1,10 @@
+name: no-screen
+title: An app step without a screen
+steps:
+  - on: mobile
+    do:
+      - tap: Next
+  - on: mobile
+    only: [web]
+    do:
+      - tap: Next
