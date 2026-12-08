@@ -1,0 +1,104 @@
+// `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N]`.
+
+import { resolve } from 'node:path'
+import type { Platform } from '@trazo/format'
+import { run } from '@trazo/runner'
+import { openStore } from '@trazo/store'
+import { diagnosticLine, EXIT, printJson, stepLine, UsageError } from './output.ts'
+import { check, findConfig } from './validate.ts'
+
+const platforms: Platform[] = ['ios', 'android', 'web']
+
+export interface RunArgs {
+  flows: string[]
+  platform?: string
+  device?: string
+  from?: string
+  to?: string
+  config?: string
+  json: boolean
+  cwd: string
+}
+
+function step(value: string | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new UsageError(`--${name} takes a step number from 1.`)
+  return n
+}
+
+export async function runCommand(args: RunArgs): Promise<number> {
+  if (args.flows.length === 0) throw new UsageError('Name at least one flow to run.')
+  const platform = args.platform as Platform | undefined
+  if (platform === undefined || !platforms.includes(platform))
+    throw new UsageError('Pass --platform ios, android or web.')
+  if (platform !== 'web' && args.device === undefined)
+    throw new UsageError(
+      `Pass --device with a ${platform === 'ios' ? 'simulator udid' : 'emulator serial'}; trazo never picks a device.`,
+    )
+  const from = step(args.from, 'from')
+  const to = step(args.to, 'to')
+  if ((from !== undefined || to !== undefined) && args.flows.length !== 1)
+    throw new UsageError('--from and --to work on one flow at a time.')
+  if (from !== undefined && to !== undefined && from > to)
+    throw new UsageError('--from must not be after --to.')
+
+  const checked = await check(findConfig(args.config, args.cwd))
+  const errors = checked.diagnostics.filter((d) => d.severity === 'error')
+  if (!('config' in checked) || errors.length > 0) {
+    if (args.json) printJson({ ok: false, diagnostics: errors })
+    else {
+      for (const d of errors) console.error(diagnosticLine(d, args.cwd))
+      console.error('The flows are not valid; fix the errors above, then run again.')
+    }
+    return EXIT.invalid
+  }
+  const unknown = args.flows.filter((f) => !checked.flows.has(f))
+  if (unknown.length > 0)
+    throw new UsageError(
+      `There is no flow named ${unknown.map((f) => `\`${f}\``).join(', ')}; \`trazo validate\` lists the flows folder's problems.`,
+    )
+
+  const { config } = checked
+  const store = openStore(resolve(config.dir, config.store))
+  try {
+    const result = await run({
+      config,
+      flows: args.flows,
+      platform,
+      ...(args.device === undefined ? {} : { device: args.device }),
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
+      providers: checked.providers,
+      store,
+      // Progress on stderr: servers and sessions. The run log in the run folder has everything.
+      log: (line) => {
+        if (!args.json && /^(server|session) /.test(line)) console.error(line)
+      },
+      onStep: (s) => {
+        if (!args.json) console.log(stepLine(s))
+      },
+    })
+    if (args.json) {
+      printJson({
+        ...result,
+        flows: result.flows.map((f) => ({
+          ...f,
+          steps: f.steps.map((s) => ({
+            ...s,
+            ...(s.image ? { image: store.path(s.image, 'png') } : {}),
+            ...(s.tree ? { tree: store.path(s.tree, 'json') } : {}),
+          })),
+        })),
+      })
+    } else {
+      for (const f of result.flows)
+        console.log(`${f.result === 'ok' ? '✓' : '✗'} flow ${f.name}: ${f.result}`)
+      console.log(`Run ${result.runId}: ${result.result}.`)
+      console.log(`Run folder: ${result.runDir}`)
+    }
+    return result.result === 'ok' ? EXIT.ok : EXIT.failed
+  } finally {
+    store.close()
+  }
+}

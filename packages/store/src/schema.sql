@@ -1,0 +1,79 @@
+-- The store's tables (spec 6.5). Times are ISO 8601 in UTC. Objects (screenshots, element trees)
+-- are files under objects/, named by their SHA-256; the tables hold the hashes.
+
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  started TEXT NOT NULL,
+  finished TEXT,
+  machine TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  result TEXT -- 'ok' | 'failed'; NULL while running
+);
+
+CREATE TABLE IF NOT EXISTS run_commits (
+  run TEXT NOT NULL REFERENCES runs (id),
+  repo TEXT NOT NULL,
+  commit_id TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  dirty INTEGER NOT NULL,
+  PRIMARY KEY (run, repo)
+);
+
+CREATE TABLE IF NOT EXISTS flow_runs (
+  id INTEGER PRIMARY KEY,
+  run TEXT NOT NULL REFERENCES runs (id),
+  flow TEXT NOT NULL,
+  flow_hash TEXT NOT NULL,
+  result TEXT
+);
+
+CREATE TABLE IF NOT EXISTS steps (
+  flow_run INTEGER NOT NULL REFERENCES flow_runs (id),
+  idx INTEGER NOT NULL,
+  flow TEXT NOT NULL, -- the flow whose file holds the step (differs with from: and use:)
+  target TEXT NOT NULL,
+  platform TEXT NOT NULL, -- ios | android | web | backend
+  profile TEXT,
+  screen TEXT, -- NULL for a step that names no screen
+  image TEXT,
+  tree TEXT,
+  url TEXT,
+  result TEXT NOT NULL, -- ok | failed | not-run
+  ms INTEGER NOT NULL,
+  error TEXT,
+  PRIMARY KEY (flow_run, idx)
+);
+
+-- Only steps that ran and name a screen are screens.
+CREATE TABLE IF NOT EXISTS screens (
+  target TEXT NOT NULL,
+  name TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  first_run TEXT NOT NULL,
+  last_run TEXT NOT NULL,
+  PRIMARY KEY (target, name, profile)
+);
+
+-- Written in later blocks.
+CREATE TABLE IF NOT EXISTS accepted (
+  target TEXT NOT NULL,
+  screen TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  image TEXT NOT NULL,
+  tree TEXT,
+  accepted_by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS labels (
+  target TEXT NOT NULL,
+  screen TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  run_a TEXT NOT NULL,
+  run_b TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK (verdict IN ('intended', 'bug')),
+  reason TEXT NOT NULL,
+  labeled_by TEXT NOT NULL,
+  at TEXT NOT NULL
+);

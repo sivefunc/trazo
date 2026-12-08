@@ -1,0 +1,37 @@
+# Other flows that need a registered person start here: `from: login@home`.
+name: login
+title: Returning person logs in, first with a wrong PIN
+description: Ana is already registered (seed). A wrong PIN shows an error; the right one opens home.
+steps:
+  - on: api
+    call: { method: POST, path: /test/reset }
+  - on: api
+    call: { method: POST, path: /test/seed, body: { preset: ana } }
+
+  - on: mobile
+    screen: welcome
+    landmarks: ['Are you already registered?', { id: welcome-login }]
+
+  - on: mobile
+    screen: login
+    do:
+      - tap: { id: welcome-login }
+    landmarks: ['Welcome back', { id: login-name }, { id: login-pin }, { id: login-submit }]
+
+  - on: mobile
+    screen: login
+    do:
+      - type: { into: { id: login-name }, text: Ana }
+      - type: { into: { id: login-pin }, text: '9999' }
+      - tap: { id: login-submit }
+    expect:
+      - text: { of: { id: login-error }, equals: Wrong name or PIN }
+
+  - on: mobile
+    screen: home
+    do:
+      - type: { into: { id: login-pin }, text: '1234' }
+      - tap: { id: login-submit }
+    expect:
+      - text: { of: { id: home-greeting }, equals: 'Hi, Ana' }
+    landmarks: [{ id: home-greeting }, { id: home-new-request }, { id: home-profile }]

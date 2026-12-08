@@ -1,0 +1,81 @@
+# The partner site is the subject. A request has to be approved and scheduled first: the API
+# creates it, the back office approves it, the API picks the office, and the clock moves to the
+# appointment day.
+name: partner-day
+title: Partner office checks in the day's appointments
+description: The north office logs in, sees today's appointment, opens it and marks the person as attended.
+steps:
+  - on: api
+    call: { method: POST, path: /test/reset }
+  - on: api
+    call: { method: POST, path: /test/seed, body: { preset: ana } }
+  # After the reset, Ana from the `ana` seed is person 1001.
+  - on: api
+    call:
+      method: POST
+      path: /requests
+      body:
+        { personId: 1001, category: repair, details: The kitchen window does not close, photos: [] }
+    save:
+      requestId: { json: id }
+
+  - on: backoffice
+    screen: inbox?tab=new
+    do:
+      - type: { into: { id: bo-login-name }, text: staff }
+      - type: { into: { id: bo-login-pin }, text: '2468' }
+      - click: { id: bo-login-submit }
+    landmarks: [{ id: 'inbox-row-${requestId}' }]
+
+  - on: backoffice
+    screen: requests/:id
+    open: '/requests/${requestId}'
+    do:
+      - click: { id: bo-assign }
+      - click: { id: bo-approve }
+      - click: { id: approve-office-north }
+      - click: { id: approve-confirm }
+    expect:
+      - text: { of: { id: bo-status }, equals: Approved }
+
+  - on: api
+    call: { method: POST, path: '/requests/${requestId}/office', body: { officeId: north } }
+  - on: api
+    call: { method: POST, path: /test/clock, body: { at: '2026-03-04T08:00:00Z' } }
+
+  - on: partner
+    screen: login
+    landmarks: [{ id: pa-login-name }, { id: pa-login-pin }, { id: pa-login-submit }]
+
+  - on: partner
+    screen: today
+    do:
+      - type: { into: { id: pa-login-name }, text: north }
+      - type: { into: { id: pa-login-pin }, text: '1357' }
+      - click: { id: pa-login-submit }
+    landmarks: ["Today's appointments", { id: 'pa-row-${requestId}' }]
+
+  - on: partner
+    screen: appointments/:id
+    open: '/appointments/${requestId}'
+    expect:
+      - text: { of: { id: pa-time }, equals: '2026-03-04 10:00' }
+    landmarks: [{ id: pa-summary }, { id: pa-mark-attended }]
+
+  - on: partner
+    screen: appointments/:id?modal=attended
+    do:
+      - click: { id: pa-mark-attended }
+    landmarks: [{ id: pa-attended-confirm }]
+
+  - on: partner
+    screen: appointments/:id
+    do:
+      - click: { id: pa-attended-confirm }
+    expect:
+      - notVisible: { id: pa-mark-attended }
+
+  - on: partner
+    screen: today
+    open: /today
+    landmarks: [{ id: 'pa-row-${requestId}' }, Attended]

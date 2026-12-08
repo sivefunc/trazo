@@ -1,0 +1,25 @@
+{
+  "name": "@trazo/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The trazo command: validate and run flows.",
+  "type": "module",
+  "bin": {
+    "trazo": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "dependencies": {
+    "@trazo/format": "workspace:*",
+    "@trazo/provider-api": "workspace:*",
+    "@trazo/provider-maestro": "workspace:*",
+    "@trazo/provider-playwright": "workspace:*",
+    "@trazo/runner": "workspace:*",
+    "@trazo/store": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

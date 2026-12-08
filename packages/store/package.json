@@ -1,0 +1,14 @@
+{
+  "name": "@trazo/store",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs in SQLite, screenshots and element trees as files by hash.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

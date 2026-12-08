@@ -1,0 +1,259 @@
+# The cross-system scenario: the app, the back office, the partner site and the API in one flow.
+# The test clock never moves on its own, so every date and chat line below is the same each run.
+name: case-happy-path
+title: A request goes from sent to approved, attended and rated
+description: Ana registers for someone else and sends a repair request with photos. Staff ask for info and approve it, Ana picks an office, the office marks the visit, Ana rates it and sees it closed.
+from: register-for-someone-else@home
+steps:
+  # 1. The app sends a repair request with two photos (photos on the web build only, for now).
+  - on: mobile
+    screen: new-category
+    do:
+      - tap: { id: home-new-request }
+    landmarks: ['What kind of help?', { id: category-repair }]
+
+  - on: mobile
+    screen: new-details
+    do:
+      - tap: { id: category-repair }
+    landmarks: ['Describe it', { id: details-text }]
+
+  - on: mobile
+    screen: new-photos
+    do:
+      - type: { into: { id: details-text }, text: The kitchen window does not close }
+      - tap: { id: details-continue }
+    landmarks: ['Add photos', { id: photos-add }]
+
+  - on: mobile
+    only: [web]
+    do:
+      - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
+      - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
+    expect:
+      - text: { of: { id: photos-count }, equals: 2 of 3 }
+
+  - on: mobile
+    screen: new-review
+    do:
+      - tap: { id: photos-continue }
+    landmarks: ['Check and send', { id: review-send }]
+
+  - on: mobile
+    screen: sent
+    do:
+      - tap: { id: review-send }
+    save:
+      requestId: { textOf: { id: sent-id } }
+    landmarks: ['Request sent', { id: sent-id }]
+
+  # 2. The back office takes it and asks for two details.
+  - on: backoffice
+    screen: inbox?tab=new
+    do:
+      - type: { into: { id: bo-login-name }, text: staff }
+      - type: { into: { id: bo-login-pin }, text: '2468' }
+      - click: { id: bo-login-submit }
+    landmarks: [{ id: 'inbox-row-${requestId}' }]
+
+  - on: backoffice
+    screen: requests/:id
+    open: '/requests/${requestId}'
+    do:
+      - click: { id: bo-assign }
+    expect:
+      - text: { of: { id: bo-status }, equals: In review }
+    landmarks: [{ id: bo-photos }, { id: bo-ask-info }]
+
+  - on: backoffice
+    screen: requests/:id?modal=ask-info
+    do:
+      - click: { id: bo-ask-info }
+    landmarks: [{ id: ask-question-1 }, { id: ask-send }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - click: { id: ask-question-1 }
+      - click: { id: ask-question-2 }
+      - click: { id: ask-send }
+    expect:
+      - text: { of: { id: bo-status }, equals: Needs info }
+
+  # 3. The app shows "Needs info" and the staff message; Ana answers.
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: sent-my-requests }
+    expect:
+      - text: { of: { id: 'request-status-${requestId}' }, equals: Needs info }
+    landmarks: [{ id: 'request-row-${requestId}' }]
+
+  - on: mobile
+    screen: request
+    do:
+      - tap: { id: 'request-row-${requestId}' }
+    expect:
+      - text: { of: { id: request-next }, equals: Answer the questions }
+    landmarks: ['Request #${requestId}', { id: request-chat }]
+
+  - on: mobile
+    screen: chat
+    do:
+      - tap: { id: request-chat }
+    expect:
+      - text: { of: { id: chat-message-3 }, equals: 'Status: Needs info · 2026-03-02 15:00' }
+    landmarks: ['Messages', { id: chat-message-4 }, { id: chat-input }]
+
+  - on: mobile
+    screen: needs-info
+    do:
+      - back
+      - tap: { id: request-next }
+    landmarks:
+      ['We need two more details', { id: needs-info-answer-1 }, { id: needs-info-answer-2 }]
+
+  - on: mobile
+    screen: request
+    do:
+      - type: { into: { id: needs-info-answer-1 }, text: Since last week }
+      - type: { into: { id: needs-info-answer-2 }, text: Nobody is at risk }
+      - tap: { id: needs-info-send }
+    expect:
+      - text: { of: { id: request-status }, equals: In review }
+    landmarks: ['Request #${requestId}']
+
+  # 4. The back office approves it for three partner offices.
+  - on: backoffice
+    screen: requests/:id?modal=approve
+    open: '/requests/${requestId}?modal=approve'
+    landmarks: [{ id: approve-office-north }, { id: approve-confirm }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - click: { id: approve-office-north }
+      - click: { id: approve-office-center }
+      - click: { id: approve-office-south }
+      - click: { id: approve-confirm }
+    expect:
+      - text: { of: { id: bo-status }, equals: Approved }
+
+  # 5. Ana picks an office; the appointment shows its date.
+  - on: mobile
+    screen: request
+    expect:
+      - text: { of: { id: request-next }, equals: Choose where to meet }
+
+  - on: mobile
+    screen: choose-location
+    do:
+      - tap: { id: request-next }
+    landmarks: ['Where do you want to meet?', { id: location-north }, { id: location-south }]
+
+  - on: mobile
+    screen: appointment
+    do:
+      - tap: { id: location-north }
+      - tap: { id: location-continue }
+    expect:
+      - text: { of: { id: appointment-date }, equals: '2026-03-04 10:00' }
+      - text: { of: { id: appointment-office }, equals: North office }
+    landmarks: ['Your appointment', { id: appointment-map }]
+
+  # 6. The test clock moves to the appointment day.
+  - on: api
+    call: { method: POST, path: /test/clock, body: { at: '2026-03-04T15:00:00Z' } }
+
+  # 7. The partner office sees it today and marks it attended.
+  - on: partner
+    screen: today
+    do:
+      - type: { into: { id: pa-login-name }, text: north }
+      - type: { into: { id: pa-login-pin }, text: '1357' }
+      - click: { id: pa-login-submit }
+    landmarks: ["Today's appointments", { id: 'pa-row-${requestId}' }]
+
+  - on: partner
+    screen: appointments/:id
+    open: '/appointments/${requestId}'
+    landmarks: [{ id: pa-summary }, { id: pa-time }, { id: pa-mark-attended }]
+
+  - on: partner
+    screen: appointments/:id?modal=attended
+    do:
+      - click: { id: pa-mark-attended }
+    landmarks: [{ id: pa-attended-confirm }]
+
+  - on: partner
+    screen: appointments/:id
+    do:
+      - click: { id: pa-attended-confirm }
+    expect:
+      - notVisible: { id: pa-mark-attended }
+
+  # 8. Ana says she attended, rates it, and sees it closed everywhere.
+  - on: mobile
+    screen: request
+    do:
+      - back
+    expect:
+      - text: { of: { id: request-next }, equals: Did you attend? }
+
+  - on: mobile
+    screen: attended
+    do:
+      - tap: { id: request-next }
+    landmarks: ['Did you attend?', { id: attended-yes }, { id: attended-no }]
+
+  - on: mobile
+    screen: rating
+    do:
+      - tap: { id: attended-yes }
+    landmarks: ['How did it go?', { id: rating-5 }, { id: rating-send }]
+
+  - on: mobile
+    screen: closed
+    do:
+      - tap: { id: rating-5 }
+      - tap: { id: rating-send }
+    expect:
+      - text: { of: { id: closed-result }, equals: Approved and closed }
+    landmarks: ['Request closed', { id: closed-home }]
+
+  - on: mobile
+    screen: home
+    do:
+      - tap: { id: closed-home }
+    landmarks: [{ id: home-greeting }, { id: home-my-requests }]
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: home-my-requests }
+    expect:
+      - text: { of: { id: 'request-status-${requestId}' }, equals: Closed }
+
+  - on: mobile
+    screen: request
+    do:
+      - tap: { id: 'request-row-${requestId}' }
+    landmarks: ['Request #${requestId}', { id: request-chat }]
+
+  - on: mobile
+    screen: chat
+    do:
+      - tap: { id: request-chat }
+    expect:
+      - text: { of: { id: chat-message-1 }, equals: 'Status: New · 2026-03-02 15:00' }
+    landmarks: ['Messages', { id: chat-input }]
+
+  # Every status left a message: New, In review, Needs info, the staff message, In review,
+  # Approved, Scheduled, Attended and Closed.
+  - on: mobile
+    screen: chat
+    do:
+      - scroll: { to: { id: chat-message-9 } }
+    expect:
+      - text: { of: { id: chat-message-9 }, equals: 'Status: Closed · 2026-03-04 15:00' }
+      - text: { of: { id: chat-message-8 }, equals: 'Status: Attended · 2026-03-04 15:00' }

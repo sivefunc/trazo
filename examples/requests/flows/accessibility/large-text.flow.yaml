@@ -1,0 +1,45 @@
+name: large-text
+title: Person uses the app with large text
+description: Ana turns on large text in the profile, then visits home, My requests, a request and its messages.
+from: login@home
+steps:
+  # After the reset, Ana from the `ana` seed is person 1001.
+  - on: api
+    call:
+      method: POST
+      path: /requests
+      body:
+        { personId: 1001, category: repair, details: The kitchen window does not close, photos: [] }
+    save:
+      requestId: { json: id }
+
+  - on: mobile
+    screen: profile
+    do:
+      - tap: { id: home-profile }
+      - tap: { id: profile-large-text }
+    landmarks: ['Profile', { id: profile-large-text }]
+
+  - on: mobile
+    screen: home
+    do:
+      - back
+    landmarks: [{ id: home-greeting }, { id: home-new-request }]
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: home-my-requests }
+    landmarks: [{ id: 'request-row-${requestId}' }, { id: requests-filter-all }]
+
+  - on: mobile
+    screen: request
+    do:
+      - tap: { id: 'request-row-${requestId}' }
+    landmarks: ['Request #${requestId}', { id: request-status }, { id: request-chat }]
+
+  - on: mobile
+    screen: chat
+    do:
+      - tap: { id: request-chat }
+    landmarks: ['Messages', { id: chat-message-1 }, { id: chat-input }]

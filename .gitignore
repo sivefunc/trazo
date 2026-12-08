@@ -13,3 +13,6 @@ examples/requests/mobile/screenshots/
 
 # Working notes of local agent tooling; never part of the repository.
 .superpowers/
+
+# Trazo runs of the sample: the SQLite store, objects and run folders.
+examples/requests/.trazo/

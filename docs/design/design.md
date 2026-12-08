@@ -281,7 +281,10 @@ interface ElementNode {
 - Providers are separate packages (`provider-maestro`, `provider-playwright`). The core depends only on `provider-api`.
 
 The two v1 providers:
-- **Maestro** (iOS, Android): holds one `maestro mcp` process per session (approach D). `step` sends the step's actions as raw Maestro YAML through `run`; `screenshot` and `tree` use `take_screenshot` and `inspect_screen`; `read` searches the normalized tree. `replay` writes a plain Maestro flow file.
+- **Maestro** (iOS, Android): holds one `maestro mcp` process per session (approach D). `step` sends the step's actions as raw Maestro YAML through `run`: one call for the step, except that an action whose selector is `{ id, text }` runs in its own call, so that only it is retried with the text when the id is not found. Text and ids are escaped, because Maestro matches them as a regular expression on the whole value, ignoring case. `expect.text` is checked by reading the tree. `tree` uses `inspect_screen` (text from `txt`, else `a11y`, else `val`; role from the Android class); `read` searches that tree. `replay` writes a plain Maestro flow file. As built:
+  - `screenshot` comes from the device, not from Maestro: `xcrun simctl io <udid> screenshot` on iOS and `adb exec-out screencap -p` on Android. Maestro 2.13.0's `take_screenshot` answers a JPEG scaled down to 2000 px, and the store keeps lossless PNGs for the pixel diff.
+  - `start` needs `--device`, checks that the simulator is booted or the device is on adb, refuses a Maestro version outside 2.13 to 2.x, and freezes the status bar (6.4), which `stop` undoes. Profiles are `ios-<simulator device type>` and `android-<ro.product.model>`.
+  - `upload` is not in its actions: the native photo library is not a file chooser, so a photo step on iOS and Android is an `only: [ios, android]` step.
 - **Playwright** (web: the app's web build and sites): one browser context per session (390×844 at scale 2 for an app target, 1440×900 for a site; profiles `web-390` and `site-1440`). Every locator matches visible elements only, because Expo Router keeps earlier stack screens mounted and hidden on the web build. `tree` is a walk over the DOM in the page, not `ariaSnapshot`, because the ARIA snapshot does not carry `data-testid` and the ids must match the phone trees: visible elements only, role from the `role` attribute or the tag, text from a leaf's rendered text or an input's value, id from `data-testid`, bounds in CSS pixels. `replay` writes a plain Playwright script.
 
 Backend steps are not a provider: the runner runs them itself (HTTP with `fetch`, or a command).
@@ -314,6 +317,13 @@ A capture belongs to a screen **and** a device profile (platform plus screen siz
 Each capture has a **status**: `ok`, `empty-state`, `loading`, `error`, `auth-wall`, `not-found`. A `loading` or `error` capture is never used as a baseline and is not diffed as a design change. It is reported as what it is. *(Idea from screenmap.)*
 
 Tables (minimum): `runs` (id, started, finished, machine, result), `run_commits` (run, repo, commit, branch, dirty), `flow_runs` (run, flow, flow file hash, result), `steps` (flow run, index, target, screen, image hash, tree hash, url or route, result, duration, error), `screens` (target, name, first seen run, last seen run), `accepted` (screen, image hash, tree hash, accepted by, at, note), `labels` (screen, run pair, verdict intended or bug, reason, by agent or person).
+
+As built (`packages/store`, `node:sqlite` in WAL mode; the tables are in `src/schema.sql`):
+- `runs` also has the platform. `run_commits` names its commit column `commit_id`.
+- `steps` also has the flow whose file holds the step (it differs from the flow run's flow with `from:` and `use:`), the platform (`ios`, `android`, `web` or `backend`) and the profile. Its result is `ok`, `failed` or `not-run`. `screen` is empty for a step that names none: an `only:` step or a backend step still keeps its capture, but is no screen.
+- `screens` is per target, name and profile, and is written only for steps that ran, passed and name a screen. A site step without `screen:` gets its default name from the URL first.
+- `accepted` and `labels` exist and stay empty until blocks 3 and 4.
+- Objects are `objects/ab/<rest of the SHA-256>.<ext>`, `png` for screenshots and `json` for element trees, written once. Each run also has a folder `runs/<run id>/` with `run.log`, the servers' logs and the replay files.
 
 The store lives on the machine that runs the flows. `publish` uploads the store and objects to the product's viewer site.
 

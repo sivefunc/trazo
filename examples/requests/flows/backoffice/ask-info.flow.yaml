@@ -1,0 +1,52 @@
+name: ask-info
+title: Staff ask the person for more information
+description: A staff member logs in, takes a new request, asks two questions in the modal, and sees them in the chat.
+steps:
+  - on: api
+    call: { method: POST, path: /test/reset }
+  - on: api
+    call: { method: POST, path: /test/seed, body: { preset: ana-with-requests } }
+
+  - on: backoffice
+    screen: inbox?tab=new
+    do:
+      - type: { into: { id: bo-login-name }, text: staff }
+      - type: { into: { id: bo-login-pin }, text: '2468' }
+      - click: { id: bo-login-submit }
+    landmarks: [{ id: inbox-tab-new }, { id: inbox-row-1001 }]
+
+  - on: backoffice
+    screen: requests/:id
+    open: /requests/1001
+    expect:
+      - text: { of: { id: bo-status }, equals: New }
+    landmarks: [{ id: bo-timeline }, { id: bo-chat-panel }, { id: bo-assign }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - click: { id: bo-assign }
+    expect:
+      - text: { of: { id: bo-status }, equals: In review }
+
+  - on: backoffice
+    screen: requests/:id?modal=ask-info
+    do:
+      - click: { id: bo-ask-info }
+    landmarks: [{ id: ask-question-1 }, { id: ask-question-5 }, { id: ask-send }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - click: { id: ask-question-1 }
+      - click: { id: ask-question-3 }
+      - click: { id: ask-send }
+    expect:
+      - text: { of: { id: bo-status }, equals: Needs info }
+
+  - on: backoffice
+    screen: requests/:id/chat
+    open: /requests/1001/chat
+    expect:
+      - visible: { id: bo-chat-message-4 }
+    landmarks: [{ id: bo-chat-input }, { id: bo-chat-send }]

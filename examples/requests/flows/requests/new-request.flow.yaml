@@ -1,0 +1,60 @@
+# Photos: the web build's picker is a file input, so the web branch uploads two files. On iOS
+# and Android the native photo library needs its own `only: [ios, android]` step, written once
+# it has been tried on a device; until then the native branch sends the request without photos.
+name: new-request
+title: Person sends a request with photos
+description: Ana asks for a repair, adds two photos, checks and sends the request, and sees it under My requests.
+from: register-for-me@home
+steps:
+  - on: mobile
+    screen: new-category
+    do:
+      - tap: { id: home-new-request }
+    landmarks: ['What kind of help?', { id: category-repair }, { id: category-other }]
+
+  - on: mobile
+    screen: new-details
+    do:
+      - tap: { id: category-repair }
+    landmarks: ['Describe it', { id: details-text }, { id: details-continue }]
+
+  - on: mobile
+    screen: new-photos
+    do:
+      - type: { into: { id: details-text }, text: The kitchen window does not close }
+      - tap: { id: details-continue }
+    expect:
+      - text: { of: { id: photos-count }, equals: 0 of 3 }
+    landmarks: ['Add photos', { id: photos-add }, { id: photos-continue }]
+
+  - on: mobile
+    only: [web]
+    do:
+      - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
+      - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
+    expect:
+      - text: { of: { id: photos-count }, equals: 2 of 3 }
+
+  - on: mobile
+    screen: new-review
+    do:
+      - tap: { id: photos-continue }
+    expect:
+      - text: { of: { id: review-details }, equals: The kitchen window does not close }
+    landmarks: ['Check and send', { id: review-category }, { id: review-send }]
+
+  - on: mobile
+    screen: sent
+    do:
+      - tap: { id: review-send }
+    save:
+      requestId: { textOf: { id: sent-id } }
+    landmarks: ['Request sent', { id: sent-id }, { id: sent-my-requests }]
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: sent-my-requests }
+    expect:
+      - text: { of: { id: 'request-status-${requestId}' }, equals: New }
+    landmarks: [{ id: 'request-row-${requestId}' }, { id: requests-filter-all }]

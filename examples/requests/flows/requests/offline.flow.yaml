@@ -1,0 +1,50 @@
+# The API's test hook drops the network: every app call answers 503 until it is back.
+name: offline
+title: Person loses connection while checking a request
+description: Ana opens a request, the network drops, home shows the offline banner, and the list works again once the network is back.
+from: login@home
+steps:
+  # After the reset, Ana from the `ana` seed is person 1001.
+  - on: api
+    call:
+      method: POST
+      path: /requests
+      body:
+        { personId: 1001, category: repair, details: The kitchen window does not close, photos: [] }
+    save:
+      requestId: { json: id }
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: home-my-requests }
+    landmarks: [{ id: 'request-row-${requestId}' }]
+
+  - on: mobile
+    screen: request
+    do:
+      - tap: { id: 'request-row-${requestId}' }
+    landmarks: ['Request #${requestId}', { id: request-status }, { id: request-chat }]
+
+  - on: api
+    call: { method: POST, path: /test/network, body: { down: true } }
+
+  - on: mobile
+    screen: home
+    do:
+      - back
+      - back
+    expect:
+      - visible: { id: home-offline }
+    landmarks: [{ id: home-greeting }, 'You are offline']
+
+  - on: api
+    call: { method: POST, path: /test/network, body: { down: false } }
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: home-my-requests }
+    expect:
+      - text: { of: { id: 'request-status-${requestId}' }, equals: New }
+    landmarks: [{ id: 'request-row-${requestId}' }]

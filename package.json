@@ -11,7 +11,8 @@
     "fmt": "bun fmt --no-script",
     "fmt:check": "bun fmt --no-script --check",
     "lint": "biome lint",
-    "api": "node examples/requests/api/src/server.ts"
+    "api": "node examples/requests/api/src/server.ts",
+    "trazo": "node packages/cli/src/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

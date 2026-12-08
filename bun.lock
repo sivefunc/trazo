@@ -40,6 +40,25 @@
         "typescript": "~6.0.3",
       },
     },
+    "packages/cli": {
+      "name": "@trazo/cli",
+      "version": "0.0.0",
+      "bin": {
+        "trazo": "./src/main.ts",
+      },
+      "dependencies": {
+        "@trazo/format": "workspace:*",
+        "@trazo/provider-api": "workspace:*",
+        "@trazo/provider-maestro": "workspace:*",
+        "@trazo/provider-playwright": "workspace:*",
+        "@trazo/runner": "workspace:*",
+        "@trazo/store": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "26.6.11",
+        "typescript": "6.0.3",
+      },
+    },
     "packages/format": {
       "name": "@trazo/format",
       "version": "0.0.0",
@@ -97,6 +116,14 @@
         "@trazo/format": "workspace:*",
         "@trazo/provider-api": "workspace:*",
       },
+      "devDependencies": {
+        "@types/node": "26.6.11",
+        "typescript": "6.0.3",
+      },
+    },
+    "packages/store": {
+      "name": "@trazo/store",
+      "version": "0.0.0",
       "devDependencies": {
         "@types/node": "26.6.11",
         "typescript": "6.0.3",
@@ -446,6 +473,8 @@
 
     "@sinclair/typebox": ["@sinclair/typebox@0.27.12", "", {}, "sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g=="],
 
+    "@trazo/cli": ["@trazo/cli@workspace:packages/cli"],
+
     "@trazo/format": ["@trazo/format@workspace:packages/format"],
 
     "@trazo/provider-api": ["@trazo/provider-api@workspace:packages/provider-api"],
@@ -455,6 +484,8 @@
     "@trazo/provider-playwright": ["@trazo/provider-playwright@workspace:packages/provider-playwright"],
 
     "@trazo/runner": ["@trazo/runner@workspace:packages/runner"],
+
+    "@trazo/store": ["@trazo/store@workspace:packages/store"],
 
     "@types/babel__core": ["@types/babel__core@7.20.5", "", { "dependencies": { "@babel/parser": "^7.20.7", "@babel/types": "^7.20.7", "@types/babel__generator": "*", "@types/babel__template": "*", "@types/babel__traverse": "*" } }, "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA=="],
 

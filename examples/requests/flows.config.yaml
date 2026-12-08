@@ -1,4 +1,18 @@
-# The sample's targets. The flow format and the rest of this file come with the library.
+# The sample's targets, servers and repos. Flows are in flows/<category>/<name>.flow.yaml.
+flows: flows
+store: .trazo
+repos: { sample: ../.. }
+
+servers:
+  - name: api
+    command: node api/src/server.ts
+    ready: http://127.0.0.1:4010/api/health
+  - name: web
+    # The app's web build, served from its export. Exporting takes a while.
+    command: cd mobile && bunx expo export -p web && bunx expo serve --port 8081
+    ready: http://127.0.0.1:8081
+    timeout: 300000
+
 targets:
   mobile:
     kind: app

@@ -20,6 +20,8 @@ function api(
   query: URLSearchParams,
   body: Record<string, unknown>,
 ): ApiReply {
+  // The runner's ready check; it answers while the network is "down" too.
+  if (method === 'GET' && path === '/api/health') return { status: 200, json: { ok: true } }
   if (path.startsWith('/api/test/')) {
     return method === 'POST' ? { status: testHook(path, body) } : { status: 405 }
   }

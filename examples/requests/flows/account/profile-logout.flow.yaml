@@ -1,0 +1,17 @@
+name: profile-logout
+title: Person opens their profile and logs out
+description: From home, Ana opens the profile, logs out and is back on the welcome screen.
+from: login@home
+steps:
+  - on: mobile
+    screen: profile
+    do:
+      - tap: { id: home-profile }
+    landmarks:
+      ['Profile', { id: profile-large-text }, { id: profile-language }, { id: profile-logout }]
+
+  - on: mobile
+    screen: welcome
+    do:
+      - tap: { id: profile-logout }
+    landmarks: ['Are you already registered?', { id: welcome-new }, { id: welcome-login }]

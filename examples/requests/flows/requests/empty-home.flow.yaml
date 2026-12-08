@@ -1,0 +1,32 @@
+name: empty-home
+title: New person sees an empty home and no requests
+description: Right after registering, home says there are no requests yet, and so does every filter of My requests.
+from: register-for-me@home
+steps:
+  - on: mobile
+    screen: home
+    expect:
+      - text: { of: { id: home-empty }, equals: No requests yet }
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: home-my-requests }
+    expect:
+      - text: { of: { id: requests-empty }, equals: No requests here }
+    landmarks:
+      [{ id: requests-filter-open }, { id: requests-filter-closed }, { id: requests-filter-all }]
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: requests-filter-open }
+    expect:
+      - visible: { id: requests-empty }
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: requests-filter-closed }
+    expect:
+      - visible: { id: requests-empty }
