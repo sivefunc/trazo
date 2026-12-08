@@ -7,7 +7,7 @@ import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import type { Config } from '@trazo/format'
-import { objectPath, openStore, runState } from '@trazo/store'
+import { BUSY_MS, objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
 import { buildModel, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
@@ -142,7 +142,7 @@ function captureIn(model: Model, screen: string, profile: string, run: string, i
  * `decisions` when a label or an acceptance is written (also by `trazo label` from outside).
  */
 export function storeSignature(dir: string): { runs: string; decisions: string } {
-  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true })
+  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true, timeout: BUSY_MS })
   try {
     const cols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map(
       (c) => c.name,

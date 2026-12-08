@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type Config, loadFlows } from '@trazo/format'
-import { flowRunState, objectPath, runState } from '@trazo/store'
+import { BUSY_MS, flowRunState, objectPath, runState } from '@trazo/store'
 import { computeChanges, type Shot } from './changes.ts'
 import { repoLogs } from './commits.ts'
 import type { Capture, Model, ModelRun, Visit } from './types.ts'
@@ -62,7 +62,7 @@ export function storeDirOf(config: Config): string {
 export async function buildModel(opts: BuildOptions): Promise<Model> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
-  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true })
+  const db = new DatabaseSync(join(dir, 'store.sqlite'), { readOnly: true, timeout: BUSY_MS })
   try {
     return await fromDb(db, dir, opts)
   } finally {
@@ -335,7 +335,7 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
 
 /** Reads the decisions again from the store, for a model whose runs did not change. */
 export function readDecisionsFrom(storeDir: string): Pick<Model, 'labels' | 'accepted'> {
-  const db = new DatabaseSync(join(storeDir, 'store.sqlite'), { readOnly: true })
+  const db = new DatabaseSync(join(storeDir, 'store.sqlite'), { readOnly: true, timeout: BUSY_MS })
   try {
     return readDecisions(db)
   } finally {

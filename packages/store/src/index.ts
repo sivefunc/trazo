@@ -11,6 +11,12 @@ export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 
 const schema = readFileSync(new URL('schema.sql', import.meta.url), 'utf8')
 
+/**
+ * How long a write or read waits for another process's write lock (a run writing its steps while
+ * the viewer accepts, or `trazo label` runs). node:sqlite waits 0 ms by default.
+ */
+export const BUSY_MS = 5000
+
 /** Columns added after a store may have been created; added when missing. */
 const added: [table: string, column: string, type: string][] = [
   ['steps', 'masks', 'TEXT'],
@@ -138,7 +144,7 @@ export class Store {
   constructor(dir: string) {
     this.dir = dir
     mkdirSync(dir, { recursive: true })
-    this.db = new DatabaseSync(join(dir, 'store.sqlite'))
+    this.db = new DatabaseSync(join(dir, 'store.sqlite'), { timeout: BUSY_MS })
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(schema)
     for (const [table, column, type] of added) {

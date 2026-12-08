@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -229,5 +229,44 @@ test("an acceptance keeps its run; undo with a run takes that run's row, not an 
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['B'], 'run-2'), 1)
   assert.equal(store.accepted('mobile', 'home', 'web-390')?.run, 'run-4')
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['B'], 'run-2'), 0)
+  store.close()
+})
+
+test('a write waits for another process that holds the write lock', async () => {
+  const path = join(dir, 'busy')
+  const store = openStore(path)
+  store.createRun({ id: 'r1', started: '2026-03-02T15:00:00Z', machine: 'm', platform: 'ios' })
+  // Another process takes the write lock and keeps it for 400 ms, as a run writing its steps does.
+  const holder = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const { DatabaseSync } = require('node:sqlite')
+       const db = new DatabaseSync(${JSON.stringify(join(path, 'store.sqlite'))})
+       db.exec('BEGIN IMMEDIATE')
+       db.exec("UPDATE runs SET machine = 'other' WHERE id = 'r1'")
+       console.log('locked')
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+       db.exec('COMMIT')`,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  )
+  const exited = new Promise((r) => holder.on('exit', r))
+  await new Promise<void>((r) => holder.stdout.once('data', () => r()))
+  const t = Date.now()
+  store.addLabel({
+    target: 'mobile',
+    screen: 'home',
+    profile: 'ios-x',
+    runA: 'r0',
+    runB: 'r1',
+    verdict: 'intended',
+    reason: 'written while the run held the lock',
+    labeledBy: 'agent',
+    at: '2026-03-02T15:01:00Z',
+  })
+  assert.ok(Date.now() - t >= 100, 'the label waited for the lock')
+  assert.equal(store.labels('mobile', 'home').length, 1)
+  await exited
   store.close()
 })
