@@ -1,0 +1,85 @@
+# The main path through registration. Other flows start from its screens with `from:`.
+name: register-for-me
+title: Person registers and uploads their ID photo
+description: A new person goes through the intro, registers for themselves with a photo of their ID, and lands on an empty home.
+steps:
+  - on: api
+    call: { method: POST, path: /test/reset }
+
+  - on: mobile
+    screen: welcome
+    landmarks: ['Are you already registered?', { id: welcome-new }, { id: welcome-login }]
+
+  # v5: the three intro screens are one.
+  - on: mobile
+    screen: intro
+    do:
+      - tap: { id: welcome-new }
+    landmarks: ['Tell us what happened', 'We review it', 'We meet you', { id: intro-next }]
+
+  - on: mobile
+    screen: for-whom
+    do:
+      - tap: { id: intro-next }
+    landmarks: ['Who is the request for?', { id: for-whom-me }, { id: for-whom-other }]
+
+  # v5: renamed from `your-details`, same field.
+  - on: mobile
+    screen: about-you
+    do:
+      - tap: { id: for-whom-me }
+    landmarks: ['About you', { id: your-name }, { id: your-continue }]
+
+  - on: mobile
+    screen: id-document
+    do:
+      - type: { into: { id: your-name }, text: Ana }
+      - tap: { id: your-continue }
+    landmarks: ['Identification', { id: id-number }, { id: id-add-photo }]
+
+  # The web build's photo picker is a file input. On iOS and Android the native photo library
+  # is driven in its own `only: [ios, android]` step, once it has been tried on a device.
+  - on: mobile
+    only: [web]
+    do:
+      - upload: { into: { id: id-add-photo }, file: mobile/fixtures/id-card.png }
+    expect:
+      - visible: { id: id-photo-added }
+
+  - on: mobile
+    screen: contact
+    do:
+      - type: { into: { id: id-number }, text: 0-0000-0000 }
+      - tap: { id: id-continue }
+    landmarks: ['Phone and email', { id: contact-phone }, { id: contact-email }]
+
+  - on: mobile
+    screen: pin
+    do:
+      - type: { into: { id: contact-phone }, text: '0000 0000' }
+      - type: { into: { id: contact-email }, text: ana@example.org }
+      - tap: { id: contact-continue }
+    landmarks: ['Choose a PIN', { id: pin-input }]
+
+  - on: mobile
+    screen: pin-confirm
+    do:
+      - type: { into: { id: pin-input }, text: '1234' }
+      - tap: { id: pin-continue }
+    landmarks: ['Repeat your PIN', { id: pin-confirm-input }]
+
+  # v6: the tutorial is gone; the survey follows the PIN.
+  - on: mobile
+    screen: survey
+    do:
+      - type: { into: { id: pin-confirm-input }, text: '1234' }
+      - tap: { id: pin-confirm-submit }
+    landmarks: ['Two quick questions', { id: survey-skip }]
+
+  - on: mobile
+    screen: home
+    do:
+      - tap: { id: survey-skip }
+    expect:
+      - text: { of: { id: home-greeting }, equals: 'Hi, Ana' }
+    landmarks: [{ id: home-greeting }, { id: home-new-request }, { id: home-empty }]

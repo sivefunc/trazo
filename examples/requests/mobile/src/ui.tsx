@@ -80,12 +80,14 @@ export function Button({
   testID,
   disabled = false,
   selected,
+  color,
 }: {
   label: string
   onPress: () => void
   testID?: string
   disabled?: boolean
   selected?: boolean
+  color?: string // fill color; blue when not given
 }) {
   const isChoice = selected !== undefined
   return (
@@ -95,7 +97,12 @@ export function Button({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled, ...(isChoice ? { selected } : {}) }}
-      style={[styles.button, isChoice && !selected && styles.choice, disabled && styles.disabled]}
+      style={[
+        styles.button,
+        color !== undefined && { backgroundColor: color },
+        isChoice && !selected && styles.choice,
+        disabled && styles.disabled,
+      ]}
     >
       <Text style={[styles.buttonText, isChoice && !selected && styles.choiceText]}>{label}</Text>
     </Pressable>

@@ -22,6 +22,9 @@ function api(
 ): ApiReply {
   // The runner's ready check; it answers while the network is "down" too.
   if (method === 'GET' && path === '/api/health') return { status: 200, json: { ok: true } }
+  // The app reads it once at start, so it answers while the network is "down" too.
+  if (method === 'GET' && path === '/api/version')
+    return { status: 200, json: { version: store.version } }
   if (path.startsWith('/api/test/')) {
     return method === 'POST' ? { status: testHook(path, body) } : { status: 405 }
   }
@@ -116,6 +119,7 @@ function details(r: Request) {
     label: label(r.status),
     ...(r.result ? { result: r.result } : {}),
     ...(r.reason ? { reason: r.reason } : {}),
+    ...(r.reasonCategory ? { reasonCategory: r.reasonCategory } : {}),
     photos: r.photos.length,
     ...(r.questions ? { questions: r.questions } : {}),
     ...(r.offers ? { offices: r.offers } : {}),

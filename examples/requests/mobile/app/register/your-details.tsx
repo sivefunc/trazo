@@ -5,6 +5,11 @@ import { useSession } from '../../src/session'
 import { Button, Field, Screen, Title } from '../../src/ui'
 
 export default function YourDetails() {
+  return <NameForm title="Your details" />
+}
+
+/** The person's name; also the `about-you` screen from v5 on, with another title. */
+export function NameForm({ title }: { title: string }) {
   const { registration, updateRegistration } = useSession()
   const [name, setName] = useState(registration.name)
   const [error, setError] = useState<string | null>(null)
@@ -23,7 +28,7 @@ export default function YourDetails() {
 
   return (
     <Screen>
-      <Title>Your details</Title>
+      <Title>{title}</Title>
       <Field
         label="Full name"
         testID="your-name"

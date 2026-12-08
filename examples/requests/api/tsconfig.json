@@ -6,6 +6,6 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  // The two sites are plain folders that the server imports.
-  "include": ["src", "../backoffice", "../partner"]
+  // The two sites are plain folders that the server imports; history/ holds the version scripts.
+  "include": ["src", "../backoffice", "../partner", "../history"]
 }

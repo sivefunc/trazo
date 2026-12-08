@@ -5,10 +5,12 @@ import { Text } from 'react-native'
 import { categoryNames, sendRequest } from '../../../src/api'
 import { useSession } from '../../../src/session'
 import { Button, Screen, Title } from '../../../src/ui'
+import { useVersion } from '../../../src/version'
 
 export default function NewReview() {
   const { person, draft, clearDraft } = useSession()
   const [error, setError] = useState<string | null>(null)
+  const version = useVersion()
 
   if (!person) return <Redirect href="/" />
 
@@ -25,16 +27,28 @@ export default function NewReview() {
     }
   }
 
+  const photos = (
+    <Text testID="review-photos">
+      {draft.photos.length === 1 ? '1 photo' : `${draft.photos.length} photos`}
+    </Text>
+  )
+
   return (
     <Screen>
       <Title>Check and send</Title>
+      {/* v4 (catalog row 4): the photos line moves above the category. */}
+      {version >= 4 ? photos : null}
       <Text testID="review-category">{categoryNames[draft.category]}</Text>
       <Text testID="review-details">{draft.details}</Text>
-      <Text testID="review-photos">
-        {draft.photos.length === 1 ? '1 photo' : `${draft.photos.length} photos`}
-      </Text>
+      {version >= 4 ? null : photos}
       {error ? <Text>{error}</Text> : null}
-      <Button testID="review-send" label="Send" onPress={send} />
+      {/* v3 (catalog row 3): "Send" becomes "Send request", and the button turns green. */}
+      <Button
+        testID="review-send"
+        label={version >= 3 ? 'Send request' : 'Send'}
+        {...(version >= 3 ? { color: '#15803d' } : {})}
+        onPress={send}
+      />
     </Screen>
   )
 }

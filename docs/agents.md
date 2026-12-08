@@ -1,0 +1,165 @@
+# Trazo for agents
+
+How a coding agent writes a flow, runs it, reads what changed and labels it. The worked example is
+the sample in `examples/requests/`. Every command takes `--config <path to flows.config.yaml>`
+(found upward from the current folder when left out) and `--json`, which prints data with stable
+keys and absolute paths. Without `--json` each command prints one plain line per item.
+
+Exit codes: `0` ok; `1` the thing asked about failed, or has a `bug` label; `2` the input is wrong
+(an unknown run, screen or option, or a flow that does not validate).
+
+**Agents never accept a change.** There is no accept command. An agent labels a change `intended`
+or `bug`, with a reason; only a person accepts, from the local viewer.
+
+The commands below run from the repo root against the sample:
+
+```bash
+alias trazo='node packages/cli/src/main.ts'
+C='--config examples/requests/flows.config.yaml'
+```
+
+## 1. Find the selectors that exist
+
+```bash
+trazo screens --target mobile --profile web-390 $C
+```
+
+Every known screen, with its elements (role, text, id) from the screen's accepted capture, or else
+its latest one. Write selectors from this list, not from memory:
+
+```
+mobile/new-review web-390 (latest, run 20261208-041856-d1kn)
+  group "Check and send"
+  group id: review-category "Paperwork"
+  group id: review-details "I need a copy of a lost contract"
+  group id: review-photos "0 photos"
+  button id: review-send
+  group "Send"
+```
+
+Prefer `{ id: … }` (the app's `testID`, the sites' `data-testid`). On the web build a button with
+an id often has no text of its own; its text is in the group under it.
+
+## 2. Write and validate a flow
+
+Flows are YAML files under the config's flows folder (`examples/requests/flows/<category>/`). A
+step acts on one target (`on:`), may name the screen it ends on (`screen:`), and can check where it
+landed (`landmarks:`) and what it shows (`expect:`). `mask:` lists elements or rectangles that the
+pixel diff ignores, such as a clock:
+
+```yaml
+- on: mobile
+  screen: chat
+  do:
+    - tap: { id: request-chat }
+  mask: [{ id: chat-updated }] # the machine's time, different every run
+  landmarks: ['Messages', { id: chat-input }]
+```
+
+When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
+of leaving it to guess.
+
+```bash
+trazo validate $C                      # every flow: schema, references, provider support
+trazo validate examples/requests/flows/requests/new-request.flow.yaml $C
+```
+
+Each problem is one line with file, line and column. Fix every `error` before running.
+
+## 3. Run it
+
+```bash
+trazo run new-request --platform web $C
+trazo run case-happy-path --platform ios --device <simulator udid> $C
+trazo run new-request --platform web --from 3 --to 5 $C   # a slice of one flow
+```
+
+iOS and Android need `--device`; Trazo never picks one. The runner starts the servers the config
+lists, keeps one app session for the whole run, and stores a screenshot and an element tree after
+every step. The last line names the run id. `--viewport 1280x800` runs the app's web build at
+another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
+
+## 4. See what changed
+
+```bash
+trazo runs --platform web --limit 5 $C
+trazo diff <older run> <newer run> $C
+trazo diff <older run> <newer run> --flow new-request --screen mobile/new-review $C
+```
+
+`diff` lines up each flow's screens in both runs, per profile, as a text diff does. Each item is
+one of:
+
+| `kind`                             | Meaning                                                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `same`                             | no pixel region and no element change                                                                                                              |
+| `changed`                          | `sentences` say what changed; `changed` and `moved` list the pixel regions; `highlight` is an image with the changes drawn on the newer screenshot |
+| `added`, `removed`                 | a screen only one run has                                                                                                                          |
+| `renamed`                          | one screen went away and one with mostly the same text came (`similarity`)                                                                         |
+| `possible-merge`, `possible-split` | several screens became one, or one became several: a guess, not a fact                                                                             |
+
+A plain-text example, from the sample's web runs:
+
+```
+flow profile-logout (web-390): A ok; B ok
+  same mobile/welcome
+  same mobile/login
+  same mobile/home
+  changed mobile/profile: Moved group left 129 (profile-large-text); Added group "Off" (profile-large-text-state) (highlight: …/objects/63/569f….png)
+  same mobile/welcome
+```
+
+A flow that failed shows the step, its screen and its error: `B failed at step <n> <target/screen>: <error>`.
+Open the `a`, `b` and `highlight` image paths to look before you judge.
+
+## 5. Ask why
+
+```bash
+trazo history mobile/profile --profile web-390 $C
+trazo why mobile/profile --profile web-390 $C
+```
+
+`history` lists every capture of the screen, each compared with the same visit of the same flow in
+the run before. `why` names the baseline (the accepted capture, or else the screen's first
+capture), the last run whose capture had no pixel region against it, the latest run, and for each
+repo in the config the commits in between:
+
+```
+mobile/profile web-390
+  baseline: first capture, run 20261208-034248-wema (profile-logout#1)
+  last run with no region against it: 20261208-034435-p57j (profile-logout#1)
+  latest: 20261208-041856-d1kn ok, differs: Moved group left 129 (profile-large-text); Added group "Off" (profile-large-text-state)
+  sample a355746..2ce792a
+    2ce792a fix(example): large-text checks the switch is on; web server only for web runs
+    …
+```
+
+Read those commits before deciding whether a change was meant.
+
+## 6. Label it
+
+```bash
+trazo label mobile/new-review intended \
+  --reason 'The send button now says "Send request" and is green, as the design asked.' \
+  --runs <older run> <newer run> $C
+trazo label mobile/my-requests bug \
+  --reason 'On Android the list never refreshes, so "Needs info" does not appear.' \
+  --runs <older run> <newer run> --profile android-sdk-gphone64-arm64 $C
+```
+
+A label is a verdict about the change between two runs, on one screen and profile (`--profile`
+when the screen was captured on more than one). It is written `by agent` unless `--by person` is
+given. Labels are kept; nothing is accepted. A `bug` label on the latest run makes `history`, `why`
+and that run pair's `diff` exit 1 until the screen is fixed.
+
+## The sample's history
+
+`examples/requests/history/` makes a history to practise on: the sample at 8 versions, each with a
+deliberate change (the versions table in `docs/design/sample.md`).
+The app reads its version from the API at start, so one build serves all 8.
+
+```bash
+node examples/requests/history/run.ts --platform web                        # versions 1 to 8
+node examples/requests/history/run.ts --platform web --versions 7-8 --viewport 1280x800
+node examples/requests/history/check.ts                                     # each row, reported or not
+```

@@ -2,13 +2,16 @@
 import { router } from 'expo-router'
 import { useSession } from '../../src/session'
 import { Button, Screen, Title } from '../../src/ui'
+import { useVersion } from '../../src/version'
 
 export default function ForWhom() {
   const { updateRegistration } = useSession()
+  const version = useVersion()
 
   function pick(forWhom: 'me' | 'other') {
     updateRegistration({ forWhom })
-    router.push('/register/your-details')
+    // v5 (catalog row 5): `your-details` is renamed `about-you`, with the same field.
+    router.push(version >= 5 ? '/register/about-you' : '/register/your-details')
   }
 
   return (

@@ -162,6 +162,17 @@ Found along the way, for the runner and the providers:
 - Before each phone run, the provider passed the conformance check (29 of 29 on each platform).
 - One provider fix came from the device runs: `xcrun simctl io <udid> screenshot -` writes a file named "-" instead of writing to stdout, so the iOS screenshot goes through a temporary file.
 
+### 5.3 The sample's 8 versions and the history check
+
+The sample reads its version from the API at start (`GET /api/version`; the API starts at `SAMPLE_VERSION` or 1, and `POST /api/test/version` changes it), so one native build and one web build serve all 8 versions. Each change sits behind `version >= N` in the app or the sites, with a comment naming the catalog row. Flow files that change at a version live in `examples/requests/history/v<N>/`; `history/run.ts` lays v2 … v<N> over `flows/` and runs `trazo run --flows <that folder>`, and records each run's version in the store's `history.json`. `history/check.ts` asks `trazo diff --json` about each row of the catalog's versions table and prints whether Trazo reported what the row says.
+
+Where the build differs from the catalog's wording:
+- v2: the refresh bug is a list cached at the app's first fetch, on Android only; the 3-second polling alone would not fail, because "My requests" loads fresh when it opens.
+- v7: on Android the screen stops scrolling and the office list gets a fixed height of one screen, so "Continue" is below the bottom edge; the long office name shows on every platform.
+- v8: the `large-text` flow does not reach `appointment`, so the iOS clip is on the `request` screen's title, which it visits.
+
+The check's results: not run yet. The table goes here after the web runs at versions 1–8 (and 7–8 at 1280×800), and the phone runs that the rows need (iOS: `case-happy-path` at v2, `large-text` at v7 and v8; Android: `case-happy-path` at v2 and v7).
+
 ## 6. Design
 
 ### 6.1 Concepts
@@ -398,6 +409,8 @@ All commands print JSON with `--json` and use exit codes that mean something (0 
 | `serve` / `publish` | local viewer / upload to the product's site |
 
 The repo ships a guide for agents (how to write a flow, run it, read a diff, label, never accept), with the sample project as its worked example.
+
+As built (`packages/cli`): `runs`, `screens`, `diff`, `history`, `why` and `label`, with the usage in `docs/agents.md`. Exit 1 also means a `bug` label on the latest run (`history`, `why`) or on the run pair (`diff`). `trazo accept` answers that only a person accepts. `run` also takes `--flows <dir>` (another flows folder) and `--viewport WxH` (the app's web build at another size, profile `web-<W>`). In a diff, an element whose rectangle lies inside a mask gives no sentence, like its pixels.
 
 ### 6.11 Later (not v1)
 

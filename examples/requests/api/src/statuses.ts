@@ -127,7 +127,7 @@ export function approve(request: Request, officeIds: string[]): void {
   }))
 }
 
-export function reject(request: Request, reason: string): void {
+export function reject(request: Request, reason: string, category?: string): void {
   if (!canMove(request, 'closed', 'staff')) {
     throw new MoveError(`request ${request.id} cannot be rejected from ${request.status}`)
   }
@@ -135,6 +135,7 @@ export function reject(request: Request, reason: string): void {
   move(request, 'closed', 'staff')
   request.result = 'not-approved'
   request.reason = reason
+  if (category) request.reasonCategory = category
 }
 
 export function chooseOffice(request: Request, officeId: string): void {

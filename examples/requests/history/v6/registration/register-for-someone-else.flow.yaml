@@ -1,0 +1,66 @@
+# The other branch of `for-whom`: one more screen for the other person's details.
+name: register-for-someone-else
+title: Someone registers on behalf of another person
+description: Ana registers to ask for help for someone else, answers the survey, and lands on home.
+from: register-for-me@for-whom
+steps:
+  # v5: renamed from `your-details`, same field.
+  - on: mobile
+    screen: about-you
+    do:
+      - tap: { id: for-whom-other }
+    landmarks: ['About you', { id: your-name }]
+
+  - on: mobile
+    screen: their-details
+    do:
+      - type: { into: { id: your-name }, text: Ana }
+      - tap: { id: your-continue }
+    landmarks: ['Their details', { id: their-name }, { id: their-continue }]
+
+  - on: mobile
+    screen: id-document
+    do:
+      - type: { into: { id: their-name }, text: Sam }
+      - tap: { id: their-continue }
+    landmarks: ['Identification', { id: id-number }]
+
+  - on: mobile
+    screen: contact
+    do:
+      - type: { into: { id: id-number }, text: 0-0000-0001 }
+      - tap: { id: id-continue }
+    landmarks: ['Phone and email', { id: contact-phone }]
+
+  - on: mobile
+    screen: pin
+    do:
+      - type: { into: { id: contact-phone }, text: '0000 0001' }
+      - type: { into: { id: contact-email }, text: ana@example.org }
+      - tap: { id: contact-continue }
+    landmarks: ['Choose a PIN', { id: pin-input }]
+
+  - on: mobile
+    screen: pin-confirm
+    do:
+      - type: { into: { id: pin-input }, text: '1234' }
+      - tap: { id: pin-continue }
+    landmarks: ['Repeat your PIN', { id: pin-confirm-input }]
+
+  # v6: the tutorial is gone; the survey follows the PIN.
+  - on: mobile
+    screen: survey
+    do:
+      - type: { into: { id: pin-confirm-input }, text: '1234' }
+      - tap: { id: pin-confirm-submit }
+    landmarks: ['Two quick questions', { id: survey-send }]
+
+  - on: mobile
+    screen: home
+    do:
+      - tap: { id: survey-q1-friend }
+      - tap: { id: survey-q2-yes }
+      - tap: { id: survey-send }
+    expect:
+      - text: { of: { id: home-greeting }, equals: 'Hi, Ana' }
+    landmarks: [{ id: home-greeting }, { id: home-empty }]

@@ -1,5 +1,6 @@
-// The four test hooks under /api/test/. Flows call them through the `api` target to put the
-// sample in a known state. They keep working while the network is "down".
+// The test hooks under /api/test/. Flows call them through the `api` target to put the sample in
+// a known state; `version` picks which version of the sample is served. They keep working while
+// the network is "down".
 
 import {
   approve,
@@ -27,6 +28,12 @@ export function testHook(path: string, body: Record<string, unknown>): number {
     const at = new Date(String(body.at))
     if (Number.isNaN(at.getTime())) return 400
     store.clock = at.toISOString()
+    return 204
+  }
+  if (path === '/api/test/version') {
+    const v = body.version
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 8) return 400
+    store.version = v
     return 204
   }
   if (path === '/api/test/network') {

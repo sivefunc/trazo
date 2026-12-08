@@ -70,7 +70,7 @@ export function backoffice({ method, path, query, form, cookies }: SiteRequest):
       return redirect(here)
     }
     case 'POST /approve': {
-      const picked = form.getAll('office').filter((id) => offices.some((o) => o.id === id))
+      const picked = form.getAll('office').filter((id) => offices().some((o) => o.id === id))
       if (picked.length === 0) return redirect(`${here}?modal=approve`)
       approve(request, picked)
       return redirect(here)
@@ -78,7 +78,9 @@ export function backoffice({ method, path, query, form, cookies }: SiteRequest):
     case 'POST /reject': {
       const reason = (form.get('reason') ?? '').trim()
       if (!reason) return redirect(`${here}?modal=reject`)
-      reject(request, reason)
+      // v6 (catalog row 6): the reject modal asks for a category.
+      const category = store.version >= 6 ? (form.get('category') ?? '').trim() : ''
+      reject(request, reason, category || undefined)
       return redirect(here)
     }
     case 'GET /chat':
@@ -140,6 +142,8 @@ ${rows || '<tr><td colspan="5" style="padding: 8px">No requests</td></tr>'}
 </table>`,
   )
 }
+
+const rejectCategories = ['Not something we handle', 'Missing information', 'Already solved']
 
 // bo-request, and its three modals: bo-ask-info, bo-approve, bo-reject
 function requestScreen(request: Request, modal: string | null): string {
@@ -205,7 +209,7 @@ ${boxes}
     )
   }
   if (modal === 'approve') {
-    const boxes = offices
+    const boxes = offices()
       .map(
         (o) =>
           `<label><input type="checkbox" name="office" value="${o.id}" data-testid="approve-office-${o.id}"> ${esc(o.name)}</label>`,
@@ -222,10 +226,17 @@ ${boxes}
     )
   }
   if (modal === 'reject') {
+    // v6 (catalog row 6): a category for the rejection, first option picked.
+    const category =
+      store.version >= 6
+        ? `<label>Category <select name="category" data-testid="reject-category">
+${rejectCategories.map((c) => `<option>${esc(c)}</option>`).join('\n')}
+</select></label>\n`
+        : ''
     body += dialog(
       'Reject',
       `<form method="post" action="${here}/reject">
-<label>Reason <textarea name="reason" rows="3" data-testid="reject-reason"></textarea></label>
+${category}<label>Reason <textarea name="reason" rows="3" data-testid="reject-reason"></textarea></label>
 <button type="submit" data-testid="reject-confirm">Reject</button>
 </form>`,
       here,

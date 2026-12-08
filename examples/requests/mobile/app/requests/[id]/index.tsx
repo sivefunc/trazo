@@ -2,9 +2,10 @@
 // 3 seconds.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Platform, StyleSheet, Text, View } from 'react-native'
 import { categoryNames, getRequest, type RequestDetails, type Status, when } from '../../../src/api'
 import { Button, Screen, Title } from '../../../src/ui'
+import { useVersion } from '../../../src/version'
 
 /** What the person does next, by status. */
 const nextStep: Partial<Record<Status, { label: string; screen: string }>> = {
@@ -29,10 +30,14 @@ export default function Request() {
   )
 
   const next = request ? nextStep[request.status] : undefined
+  const version = useVersion()
+  const title = <Title>{`Request #${id}`}</Title>
 
   return (
     <Screen>
-      <Title>{`Request #${id}`}</Title>
+      {/* v8 (catalog row 8), iOS only: the title gets the height of one normal-size line, so large
+          text is cut. */}
+      {Platform.OS === 'ios' && version >= 8 ? <View style={styles.clip}>{title}</View> : title}
       {request ? (
         <>
           <Text>
@@ -64,3 +69,7 @@ export default function Request() {
     </Screen>
   )
 }
+
+const styles = StyleSheet.create({
+  clip: { height: 34, overflow: 'hidden' },
+})

@@ -1,0 +1,103 @@
+name: case-not-approved
+title: A request is not approved and the person is told why
+description: Ana sends a request, staff reject it with a reason, and the app shows it closed as not approved, with the reason.
+from: login@home
+steps:
+  - on: mobile
+    screen: new-category
+    do:
+      - tap: { id: home-new-request }
+    landmarks: ['What kind of help?', { id: category-paperwork }]
+
+  - on: mobile
+    screen: new-details
+    do:
+      - tap: { id: category-paperwork }
+    landmarks: ['Describe it', { id: details-text }]
+
+  - on: mobile
+    screen: new-photos
+    do:
+      - type: { into: { id: details-text }, text: I need a copy of a lost contract }
+      - tap: { id: details-continue }
+    landmarks: ['Add photos', { id: photos-continue }]
+
+  - on: mobile
+    screen: new-review
+    do:
+      - tap: { id: photos-continue }
+    landmarks: ['Check and send', { id: review-send }]
+
+  - on: mobile
+    screen: sent
+    do:
+      - tap: { id: review-send }
+    save:
+      requestId: { textOf: { id: sent-id } }
+    landmarks: ['Request sent', { id: sent-id }]
+
+  - on: backoffice
+    screen: inbox?tab=new
+    do:
+      - type: { into: { id: bo-login-name }, text: staff }
+      - type: { into: { id: bo-login-pin }, text: '2468' }
+      - click: { id: bo-login-submit }
+    landmarks: [{ id: 'inbox-row-${requestId}' }]
+
+  - on: backoffice
+    screen: requests/:id
+    open: '/requests/${requestId}'
+    do:
+      - click: { id: bo-assign }
+    expect:
+      - text: { of: { id: bo-status }, equals: In review }
+
+  - on: backoffice
+    screen: requests/:id?modal=reject
+    do:
+      - click: { id: bo-reject }
+    # v6: the reject modal asks for a category.
+    landmarks: [{ id: reject-category }, { id: reject-reason }, { id: reject-confirm }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - type: { into: { id: reject-reason }, text: We do not handle copies of contracts }
+      - click: { id: reject-confirm }
+    expect:
+      - text: { of: { id: bo-status }, equals: Closed }
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: { id: sent-my-requests }
+    expect:
+      - text: { of: { id: 'request-status-${requestId}' }, equals: Closed }
+    landmarks: [{ id: 'request-row-${requestId}' }]
+
+  - on: mobile
+    screen: request
+    do:
+      - tap: { id: 'request-row-${requestId}' }
+    expect:
+      - text: { of: { id: request-next }, equals: See the result }
+    landmarks: ['Request #${requestId}', { id: request-timeline }]
+
+  - on: mobile
+    screen: closed
+    do:
+      - tap: { id: request-next }
+    expect:
+      - text: { of: { id: closed-result }, equals: Not approved }
+      - text: { of: { id: closed-reason }, equals: We do not handle copies of contracts }
+    landmarks: ['Request closed', { id: closed-home }]
+
+  # v6: the reject branch's new screen.
+  - on: mobile
+    screen: not-approved-why
+    do:
+      - tap: { id: closed-why }
+    expect:
+      - text: { of: { id: why-category }, equals: Not something we handle }
+      - text: { of: { id: why-reason }, equals: We do not handle copies of contracts }
+    landmarks: ['Why it was not approved', { id: why-home }]

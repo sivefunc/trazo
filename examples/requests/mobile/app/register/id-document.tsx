@@ -5,11 +5,13 @@ import { useState } from 'react'
 import { Text } from 'react-native'
 import { useSession } from '../../src/session'
 import { Button, Field, Screen, Title } from '../../src/ui'
+import { useVersion } from '../../src/version'
 
 export default function IdDocument() {
   const { registration, updateRegistration } = useSession()
   const [idNumber, setIdNumber] = useState(registration.idNumber)
   const [photo, setPhoto] = useState(registration.idPhoto)
+  const version = useVersion()
 
   // The native photo library on iOS and Android; a file input on the web build.
   async function addPhoto() {
@@ -20,7 +22,8 @@ export default function IdDocument() {
 
   function next() {
     updateRegistration({ idNumber: idNumber.trim(), ...(photo ? { idPhoto: photo } : {}) })
-    router.push('/register/contact')
+    // v7 (catalog row 7): `contact` is split into `phone` and `email`.
+    router.push(version >= 7 ? '/register/phone' : '/register/contact')
   }
 
   return (

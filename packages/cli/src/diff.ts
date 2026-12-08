@@ -34,6 +34,7 @@ function item(it: FlowItem, store: Store) {
   const paths = (c: ScreenCapture) => ({
     image: store.path(c.image, 'png'),
     tree: store.path(c.tree, 'json'),
+    masks: c.masks, // image pixels; the pixel diff ignores them
   })
   switch (it.kind) {
     case 'same':

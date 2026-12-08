@@ -1,4 +1,4 @@
-// The sample's whole state, in memory. `POST /api/test/reset` empties it.
+// The sample's whole state, in memory. `POST /api/test/reset` empties it, but keeps the version.
 // `now()` is the only source of time for the API and both sites: the test clock never moves on its
 // own, only through `POST /api/test/clock`, so every run of a flow sees the same dates.
 
@@ -35,6 +35,8 @@ export type Request = {
   /** Set when the request is closed: rated after the appointment, or rejected by staff. */
   result?: 'approved' | 'not-approved'
   reason?: string
+  /** v6 (catalog row 6): the back office picks a category when it rejects a request. */
+  reasonCategory?: string
   questions?: string[]
   answers?: string[]
   offers?: Offer[]
@@ -52,13 +54,30 @@ export type Account = { name: string; pin: string }
 export const START_CLOCK = '2026-03-02T15:00:00.000Z'
 const FIRST_ID = 1001
 
-export const offices = [
-  { id: 'north', name: 'North office' },
-  { id: 'center', name: 'Center office' },
-  { id: 'south', name: 'South office' },
-]
+/** The partner offices. From v7 (catalog row 7) the center office has a long name. */
+export function offices(): { id: string; name: string }[] {
+  return [
+    { id: 'north', name: 'North office' },
+    {
+      id: 'center',
+      name:
+        store.version >= 7
+          ? 'Center office for families and elders, second floor, building B, next to the market'
+          : 'Center office',
+    },
+    { id: 'south', name: 'South office' },
+  ]
+}
+
+/** `SAMPLE_VERSION` (1 to 8) at start, else 1. */
+function startVersion(): number {
+  const v = Number(process.env.SAMPLE_VERSION)
+  return Number.isInteger(v) && v >= 1 && v <= 8 ? v : 1
+}
 
 export const store = {
+  /** Which version of the sample to serve (catalog: "Versions of the sample"). Survives reset. */
+  version: startVersion(),
   clock: START_CLOCK,
   networkDown: false,
   nextPersonId: FIRST_ID,
@@ -95,7 +114,7 @@ export function addPerson(fields: Omit<Person, 'id'>): Person {
 }
 
 export function officeName(id: string): string {
-  return offices.find((office) => office.id === id)?.name ?? id
+  return offices().find((office) => office.id === id)?.name ?? id
 }
 
 reset()

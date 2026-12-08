@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
+import { sampleVersion } from './version'
 
 /** The API's address. Inside the Android emulator, 127.0.0.1 is the emulator itself: the host
  * machine is 10.0.2.2. `EXPO_PUBLIC_API_URL` overrides both. */
@@ -32,6 +33,7 @@ export type RequestDetails = {
   label: string
   result?: 'approved' | 'not-approved'
   reason?: string
+  reasonCategory?: string
   photos: number
   questions?: string[]
   offices?: { id: string; name: string; at: string }[]
@@ -115,8 +117,17 @@ export function sendRequest(
   return call('POST', '/api/requests', { personId, category, details, photos })
 }
 
-export function listRequests(personId: number): Promise<RequestSummary[]> {
-  return call('GET', `/api/requests?personId=${personId}`)
+// v2 (catalog row 2), Android only: the list is fetched once per app start and never refreshed,
+// so "My requests" keeps showing what it showed first. Fixed in v3.
+const firstList = new Map<number, RequestSummary[]>()
+
+export async function listRequests(personId: number): Promise<RequestSummary[]> {
+  const stale = Platform.OS === 'android' && sampleVersion() === 2
+  const kept = firstList.get(personId)
+  if (stale && kept) return kept
+  const list = await call<RequestSummary[]>('GET', `/api/requests?personId=${personId}`)
+  if (stale) firstList.set(personId, list)
+  return list
 }
 
 export function getRequest(id: string): Promise<RequestDetails> {
