@@ -1,0 +1,101 @@
+// The sample's whole state, in memory. `POST /api/test/reset` empties it.
+// `now()` is the only source of time for the API and both sites: the test clock never moves on its
+// own, only through `POST /api/test/clock`, so every run of a flow sees the same dates.
+
+import type { Status } from './statuses.ts'
+
+export type Category = 'repair' | 'paperwork' | 'health' | 'other'
+
+export type Person = {
+  id: number
+  forWhom: 'me' | 'other'
+  name: string
+  otherName?: string
+  idNumber: string
+  idPhoto?: string
+  phone: string
+  email: string
+  pin: string
+  survey?: unknown
+}
+
+export type Message = { from: 'staff' | 'person' | 'system'; text: string; at: string }
+
+/** A partner office's slot for one approved request. */
+export type Offer = { id: string; name: string; at: string }
+
+export type Request = {
+  id: number
+  personId: number
+  category: Category
+  details: string
+  /** Base64 images, as the app sends them. */
+  photos: string[]
+  status: Status
+  /** Set when the request is closed: rated after the appointment, or rejected by staff. */
+  result?: 'approved' | 'not-approved'
+  reason?: string
+  questions?: string[]
+  answers?: string[]
+  offers?: Offer[]
+  officeId?: string
+  appointmentAt?: string
+  stars?: number
+  timeline: { label: string; at: string }[]
+  messages: Message[]
+  updatedAt: string
+}
+
+/** A login of the back office (staff) or of the partner site (one per office). */
+export type Account = { name: string; pin: string }
+
+export const START_CLOCK = '2026-03-02T15:00:00.000Z'
+const FIRST_ID = 1001
+
+export const offices = [
+  { id: 'north', name: 'North office' },
+  { id: 'center', name: 'Center office' },
+  { id: 'south', name: 'South office' },
+]
+
+export const store = {
+  clock: START_CLOCK,
+  networkDown: false,
+  nextPersonId: FIRST_ID,
+  nextRequestId: FIRST_ID,
+  people: new Map<number, Person>(),
+  requests: new Map<number, Request>(),
+  staff: [] as Account[],
+  /** Partner logins; the name is the office id. */
+  partners: [] as Account[],
+  /** Site sessions: cookie value to account name. */
+  sessions: new Map<string, { site: 'backoffice' | 'partner'; name: string }>(),
+}
+
+export function now(): string {
+  return store.clock
+}
+
+export function reset(): void {
+  store.clock = START_CLOCK
+  store.networkDown = false
+  store.nextPersonId = FIRST_ID
+  store.nextRequestId = FIRST_ID
+  store.people.clear()
+  store.requests.clear()
+  store.sessions.clear()
+  store.staff = [{ name: 'staff', pin: '2468' }]
+  store.partners = [{ name: 'north', pin: '1357' }]
+}
+
+export function addPerson(fields: Omit<Person, 'id'>): Person {
+  const person = { ...fields, id: store.nextPersonId++ }
+  store.people.set(person.id, person)
+  return person
+}
+
+export function officeName(id: string): string {
+  return offices.find((office) => office.id === id)?.name ?? id
+}
+
+reset()

@@ -1,0 +1,378 @@
+# Trazo: design
+
+What Trazo is, why it works as it does, and what was measured on the way. "As built" notes say when a part was made and how it differs from the first idea.
+
+## 1. Intent
+
+Teams with a mobile app plus web back offices already write end-to-end flows twice: Maestro for the native app and Playwright for the app's web build (Expo web) and the back offices. Each runs alone, so neither can check a journey that crosses systems. Example: the user does something on the phone, an agent reacts in the back office, and the phone has to show the new status in the chat and in its lists.
+
+The library gives one flow format (the IR) that:
+
+1. compiles to Maestro (the native app on iOS and Android) and Playwright (the same app's web build, and web-only sites such as back offices), and runs them in one scenario, in order, without restarting the app between steps;
+2. turns every run into a map of the product: real screenshots laid out left to right or top to bottom, connected by the flows that pass through them, with zoom and pan;
+3. keeps every run, so any screen or flow can be seen as it was at any earlier run, with visual and text diffs between runs;
+4. is built so an AI agent can write a flow, run it, read the diffs and judge whether a change is intended or a regression, without a person in between.
+
+Closest prior art: **Revyl Atlas** (revyl.com/atlas), a hosted, paid product that builds a map of an app's screens and taps from tests, sessions and AI exploration, with per-flow paths and screens over builds. Trazo differs in being local and open source, written flows instead of AI exploration, one scenario across app, web sites and backend, and diffs as data for agents. Atlas is an idea source only.
+
+It is a standalone library with its own sample project. Real products use it the way an app uses React Native: the library repo never references them.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Write a flow once. An app flow runs on iOS (simulator), Android (emulator) and the app's web build (Expo web). Web-only sites run on the web.
+- A single scenario can mix app, site and backend steps, and values pass between them (an id created in the app is used by the back-office step).
+- A zoomable, pannable map of screens (left to right or top to bottom) with screenshots, built from the flows and their runs.
+- A time machine: pick any run and see each screen and flow as it was then.
+- Diffs between runs: per screen (pixels and on-screen text) and per flow (screens added, removed, renamed, merged).
+- Agent-friendly: a published format, validation with line numbers, JSON output on every command, text next to every screenshot, and a guide for agents.
+- A sample project in the repo that shows a cross-system scenario end to end.
+- One hosted viewer per product (for example `e2e.<product domain>`).
+
+**Non-goals (v1)**
+- Running in CI or on cloud machines. Runs happen on one developer Mac.
+- Automatic exploration or crawling of the app. Flows are written.
+- AI-driven steps (steps that find elements by looking at the screen).
+- Picking flows automatically from what changed in git (a later feature; see 6.11).
+- Replacing unit or component tests.
+
+**Anti-goals (it fails even if it works)**
+- Writing a flow takes longer than writing the Maestro file and Playwright script by hand does today.
+- The diffs are so noisy (clocks, dates, avatars) that people stop reading them.
+- The app visibly restarts in the middle of a scenario.
+- An app flow needs a separate copy per platform (the twin files this replaces).
+- The library repo contains names, screens or data of any real product.
+- Accepting a change as the new normal happens without a person.
+
+## 3. Constraints
+
+- Runs happen on one Apple Silicon laptop, often on battery, started by a person when they choose, and only for the flows they pick.
+- Only one simulator or emulator at a time. Docker on that machine is shared with other work and must not be stopped.
+- Scenarios that change data run against a development backend, never production.
+- The core is ours: the flow format, compiling, the runner, how runs and screens are stored, the flow diff and the agent interface. No existing E2E or visual-testing product (flowshot, Argos, WebdriverIO, Midscene and similar) is adopted as the base; they are ideas only. Generic building blocks are libraries. The set:
+  - map canvas with zoom and pan: React Flow (`@xyflow/react`), so the viewer uses React;
+  - UI components: HeroUI v3 (`@heroui/react` + `@heroui/styles`; React 19, Tailwind CSS v4, built on React Aria; Apache-2.0).
+  - layout, left to right or top to bottom: ELK layered (`elkjs`, option `elk.direction` RIGHT or DOWN), in a Web Worker for large maps;
+  - image loading and resizing: `sharp`; pixel diff: `pixelmatch` 8 (its `ignoreMask` does the masking);
+  - talking to `maestro mcp`: the MCP client SDK (`@modelcontextprotocol/sdk`);
+  - YAML with line numbers: `yaml`; schema checking: `ajv`;
+  - storage: `node:sqlite` (built into Node; the machine runs Node 26.14, where it loads without a flag). If it turns out unstable on the chosen Node line, `better-sqlite3`.
+  - `elkjs` is EPL-2.0 licensed (copyleft per file). Using it unmodified from npm is fine for an MIT library; modifying its files is not.
+  Development tooling (TypeScript, a test runner, a bundler) and the sample app's own stack (Expo, React Native) are allowed.
+- Hosting the published viewer is up to each product: `publish` writes plain files.
+- Maestro 2.13.0 or later (below 3), with Java 17.
+
+## 4. Decisions
+
+- One flow format (IR) compiled to Maestro and Playwright.
+- Each screen has a name.
+- The time machine steps through runs. Each run is labeled with the commit of every repo it ran against (this replaced "one step per merge to main" once it was clear runs happen on a laptop).
+- Runs are started by hand, on a developer machine, only for chosen flows.
+- Other E2E tools are ideas only; the IR and the app + web flow engine are built by us. Generic pieces (PNG, diff, map canvas, layout) can be libraries.
+- Agents must be able to write, run and check flows on their own.
+- Only a person accepts a change as the new normal. Agents label changes (intended or bug, with a reason).
+- The flow file itself is the IR, in YAML, checked against a published schema.
+- How the phone side runs: D (one Maestro session through `maestro mcp`), then A, then B, settled by the trial.
+- One app flow runs on iOS, Android and the app's web build (Expo web); sites run on the web only.
+- Maestro and Playwright are providers behind one interface; other providers (WebDriver, ADB, simctl, Chrome DevTools) can be added later. v1 ships only Maestro and Playwright.
+- The sample must be rich enough to show everything the library does (states, branches, cross-system, every kind of change).
+- The map can be laid out left to right or top to bottom, with a switch.
+- Every flow has a plain title, written as a sentence ("Person registers and uploads their first photo"), shown in the viewer. The short name stays for commands and agents.
+- A flow's folder is its category. The viewer groups flows by category; picking a category highlights all its flows.
+- Picking a flow on the map highlights its screens and zooms to them.
+- The viewer's UI components are HeroUI v3.
+- The map opens on flows: the picked flow is one numbered strip of screens across systems; "Whole map" shows every screen in one layout. No band per system.
+- Less on screen: titles instead of short names, systems and devices as icons, one line of context, one main action per panel, keyboard shortcuts only in the help.
+- The sample's app and sites use plain components (React Native core components, plain HTML), no UI kit, so the example is easy to read.
+
+## 5. Approaches
+
+The open question is how a scenario that mixes phone and web actually runs. It only matters on iOS and Android runs. (Order changed on 2026-12-07 after the deep-research report and a check of Maestro 2.13.0.) On a web run, the app and the sites are all Playwright, driven by one process.
+
+**D. One Maestro session held open through its MCP server (the pick after the research).** Maestro 2.13.0 ships `maestro mcp`, a long-running process that keeps one device session and offers, among others: `run` (raw Maestro commands as YAML, or flow files, with `env`), `take_screenshot` and `inspect_screen` (the current screen's element tree as compact JSON). Checked on the development machine on 2026-12-07 by listing its tools; not yet run against a device. The runner starts it once per run and talks to it over stdio:
+- each app step is sent as its own `run` call, followed by `take_screenshot` and `inspect_screen`. This gives a screenshot and element tree after every step, which plain `maestro test` cannot do from inside a flow (there is no YAML command for the hierarchy);
+- `save:` reads the value from the `inspect_screen` JSON in the runner. No `runScript` HTTP is needed;
+- Maestro starts once per run, and the device session never closes between app and site pieces;
+- the same steps are also written out as a normal Maestro YAML file, so a failure can be replayed by hand with `maestro test`.
+- Risk: the MCP tool names and payloads are newer than the CLI and may change between Maestro versions. The library pins a Maestro version range and checks the tool list at startup.
+
+**A. Split into pieces, one `maestro test` per piece (alternative).** Consecutive app steps compile to one Maestro file. The runner runs the pieces in order, and only the first one launches the app.
+- Each piece is a plain Maestro file.
+- Maestro starts once per piece (cost not measured).
+- Whether the app survives between two `maestro test` runs is not a documented guarantee. On iOS, Maestro 1.40.0 sent the app to the home screen at the end of every file; 1.40.1 fixed it ("iOS apps going on background while using maestro commands"), per github.com/mobile-dev-inc/maestro/issues/2456. So it depends on the version.
+- The element tree can only be captured between pieces, not after every step.
+
+**B. One long `maestro test` that waits on the runner (fallback).** At each site step, the generated Maestro file loops on a `runScript` that asks the runner over HTTP "done?", while the runner drives Playwright. The app never stops, but web failures have to be passed back into Maestro, and per-step element trees are still not available.
+
+**C. Our own phone driver, no Maestro (dropped).** On iOS this means rebuilding what Maestro already does on top of XCTest, months of work before any map exists.
+
+**The trial that settled it:** with the sample app, on the iOS simulator and then on the Android emulator, one at a time:
+1. Through `maestro mcp`: three `run` calls in a row, with a Playwright step in between. Does the app stay on the same screen, without restarting or going to the home screen? How long does each `run` take?
+2. Same check with two plain `maestro test` runs back to back, for comparison and for the replay files.
+3. Is the `inspect_screen` JSON enough to read a saved value and to write a text diff between two screens?
+4. Does React Native `testID` show up as Maestro `id` on the sample app's components on Android? (React Native sets it as a view tag, and some native components, such as native tabs, do not expose it to UiAutomator: github.com/software-mansion/react-native-screens/issues/4496.)
+
+Rules: use D if (1) and (3) pass on both platforms. If D fails on a platform, use A if (2) passes, else B. Each answer goes into this document.
+
+## 6. Design
+
+### 6.1 Concepts
+
+- **Project:** one product. It declares its targets in `flows.config.yaml`.
+- **Target:** something a step acts on. Three kinds:
+  - `app`: one app that runs on several platforms. It declares an iOS bundle id, an Android package, a deep-link scheme and the URL of its web build. A run picks the platform (`--platform ios|android|web`). App steps compile to Maestro on iOS and Android, and to Playwright on web.
+  - `site`: a web-only site, such as a back office. Always Playwright.
+  - `backend`: a base URL for HTTP calls and/or shell commands.
+  A project can have several of each kind (for example two back offices). Each target has a name in `flows.config.yaml`, and steps refer to it by that name.
+- **Screen:** a named state that a step ends on, unique per target (`<target>/<name>`). The same app screen on iOS, Android and web is one screen, with one capture per device profile (6.5). A bottom sheet or modal that matters is its own screen.
+- **Flow:** an ordered list of steps. A flow can start where another flow passed (`from:`) and can run another flow inline (`use:`). Forks in the map come from flows that share a start and then diverge.
+- **Run:** one execution of one or more chosen flows, at one point in time, against one set of commits.
+
+### 6.2 Flow format (the IR)
+
+One YAML file per flow, validated against a JSON Schema that the library publishes. Every step names its target. Consecutive steps on the same target form a piece (see 5.A).
+
+```yaml
+# example/flows/requests/request-approved.flow.yaml   (folder "requests" = the category)
+name: request-approved           # short name, for commands and agents
+title: Person sends a request and sees it approved   # shown in the viewer
+description: The user sends a request, an agent approves it, the user sees it as approved.
+from: register@home              # start where the "register" flow reaches "home"
+# targets (from flows.config.yaml): mobile = app, backoffice = site, api = backend
+steps:
+  - on: mobile
+    screen: new-request          # the screen this step ends on
+    do:
+      - tap: "New request"
+      - type: { into: "Title", text: "Broken window" }
+
+  - on: mobile                   # native photo picker
+    only: [ios, android]
+    do:
+      - tap: "Add photo"
+      - tap: "Choose from library"
+  - on: mobile                   # the web build uses a file input
+    only: [web]
+    do:
+      - upload: { into: "Add photo", file: "fixtures/window.jpg" }
+
+  - on: mobile
+    screen: request-sent
+    do:
+      - tap: "Send"
+    save:
+      requestId: { textOf: { id: "request-id" } }
+
+  - on: api
+    call: { method: POST, path: "/test/requests/${requestId}/assign" }
+
+  - on: backoffice
+    screen: request-detail
+    open: "/requests/${requestId}"
+    do:
+      - click: "Approve"
+
+  - on: mobile
+    screen: my-requests
+    do:
+      - tap: "My requests"
+    expect:
+      - visible: "Approved"
+    mask:
+      - id: "last-updated"       # not counted in diffs
+```
+
+Rules:
+- `screen:` is required on every app step that ends on a screen, on every platform, so the same screen is one node whether it ran on iOS, Android or web (each screen has a name; Maestro cannot read the app's route without code inside the app, and v1 asks for none). On site steps it is optional: the default is the URL path with ids replaced by `:id`, and the author can override it. Two steps that name the same screen are the same node on the map.
+- Actions are a small shared vocabulary: tap/click, type, scroll, swipe, back, open, upload, wait, plus expect (visible, not visible, text equals). On an app target every action must work on iOS, Android and web. An action that a platform does not support is a validate error, unless the step limits itself with `only: [platforms]`. Native-only moments (permission dialogs, the photo library, the camera) go in `only:` steps.
+- `open:` on an app target takes a path. It becomes `<scheme>://<path>` on iOS and Android and `<web build URL>/<path>` on web (Expo Router uses the same paths on all three). On a site it is a URL path.
+- Selectors are visible text, accessibility id or test id. With React Native's `testID`, one id usually works everywhere: `accessibilityIdentifier` on iOS (Maestro `id`), `data-testid` on the web build (Playwright `getByTestId`), and on Android a view tag that most components also expose as Maestro `id`, but not all (5.1). A step can give a text fallback for those.
+- `save:` stores a value. `${name}` uses it in later steps, on any target and platform.
+- `replaces: [a, b, c]` on a step says this screen replaces those older screens. It is a hint for the diff (6.7).
+- `mask:` lists elements or rectangles that the pixel diff ignores on that screen.
+- `use: <flow>` runs another flow inline. `from: <flow>@<screen>` runs that flow up to that screen first. Cycles are a validation error.
+
+### 6.3 Providers
+
+The engine never calls Maestro or Playwright directly. It talks to **providers** through one interface. Maestro and Playwright are the only v1 providers and the goal, but a provider for Selenium / WebDriver, raw ADB, `xcrun simctl` or the Chrome DevTools Protocol must be addable later without touching the format, runner, store, diff or viewer.
+
+Interface, in `packages/provider-api` (TypeScript; the shape is the decision, not the names):
+
+```ts
+type Platform = "ios" | "android" | "web";
+
+interface ProviderInfo {
+  name: string;                 // "maestro", "playwright"
+  version: string;              // of the underlying tool
+  platforms: Platform[];
+  actions: ActionKind[];        // which IR actions it can run, per the shared vocabulary
+  selectors: SelectorKind[];    // "text" | "id" | "testId" | ...
+}
+
+interface Provider {
+  info(): Promise<ProviderInfo>;
+  start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session>;
+}
+
+interface Session {
+  step(step: ResolvedStep): Promise<StepResult>;          // runs one step's actions and expects
+  screenshot(): Promise<Uint8Array>;                       // PNG
+  tree(): Promise<ElementNode>;                            // normalized element tree
+  read(selector: Selector): Promise<string>;               // for save:
+  replay(steps: ResolvedStep[]): ReplayFile | undefined;   // a standalone file, if the provider has one
+  stop(): Promise<void>;
+}
+
+interface ElementNode {
+  role: string;
+  text?: string;
+  id?: string;
+  bounds?: [x: number, y: number, w: number, h: number];
+  children: ElementNode[];
+}
+```
+
+- `flows.config.yaml` picks the provider per platform. Default: `ios: maestro`, `android: maestro`, `web: playwright`.
+- `validate` checks every action and selector against `info()` of the providers configured for the platforms the flow can run on.
+- Each provider normalizes its own element tree into `ElementNode` (dropping volatile refs). Nothing downstream ever sees Maestro JSON or Playwright ARIA YAML.
+- A **conformance suite** (a fixed set of flows over the sample app, plus expected trees) defines a working provider. A new provider is done when it passes.
+- Providers are separate packages (`provider-maestro`, `provider-playwright`). The core depends only on `provider-api`.
+
+The two v1 providers:
+- **Maestro** (iOS, Android): holds one `maestro mcp` process per session (approach D). `step` sends the step's actions as raw Maestro YAML through `run`; `screenshot` and `tree` use `take_screenshot` and `inspect_screen`; `read` searches the normalized tree. `replay` writes a plain Maestro flow file.
+- **Playwright** (web: the app's web build and sites): one browser context per session (phone-sized viewport for an app target). `tree` uses `ariaSnapshot`. `replay` writes a plain Playwright script.
+
+Backend steps are not a provider: the runner runs them itself (HTTP with `fetch`, or a command).
+
+The replay files are written to the run folder, so a failure can be rerun by hand with `maestro test` or `node`.
+
+### 6.4 Runner
+
+- Order: resolve `from:` and `use:`, cut the result into pieces, run them in order, stop at the first failure (the rest is marked "not run").
+- Keeps the app alive for the whole run: one simulator or emulator and one `maestro mcp` process on iOS and Android; on web, one browser context at a phone-sized viewport that stays open between app pieces. Each site gets its own browser context.
+- Records for each step: target, platform, screen, screenshot, element tree (iOS and Android: `inspect_screen`; web: Playwright `ariaSnapshot`), route or URL, duration, result, error and the last log lines.
+- Records the commit of every repo the project lists in its config (`git rev-parse HEAD`, branch, dirty yes or no).
+- The flows to run are given by name. `--from`/`--to` run a slice of one flow (useful for agents).
+- **Device prep** before the first step and again after every provider call that may reset it: iOS status bar frozen (`xcrun simctl status_bar override`, time 9:41, full battery and signal), Android demo mode, permissions the flow needs granted up front, Android error dialogs hidden. This removes most noise before any mask is needed. *(Idea from screenmap.)*
+- **Arrival check:** each screen has 2–5 `landmarks` (stable texts or ids). They are taken from its accepted capture by default, and the author can override them. After a step that names a screen, the runner checks the landmarks in the element tree. If they are missing, the step fails as "landed on the wrong screen" instead of saving a wrong capture. *(Idea from screenmap, which uses OCR for this; we have the element tree.)*
+- **Deep-link guard:** when a step opens a path with parameters, the provider can also open the same route with an impossible parameter once per run. If both captures look alike, the capture is marked "not-found" instead of being trusted. *(Idea from screenmap; optional per target.)*
+
+### 6.5 Storage
+
+Like git: content is stored once, by hash; history is snapshots; meaning (renames, merges) is computed when viewing.
+
+```
+<store>/
+  store.sqlite
+  objects/ab/cdef…         # screenshots (PNG) and element trees (JSON), by SHA-256
+```
+
+A capture belongs to a screen **and** a device profile (platform plus screen size, for example `ios-iphone-15`, `android-pixel-7`, `web-390` for the app's web build, `web-1440` for a back office). Accepted captures, diffs and history are per screen and profile, and the map shows one profile at a time with a switch.
+
+Each capture has a **status**: `ok`, `empty-state`, `loading`, `error`, `auth-wall`, `not-found`. A `loading` or `error` capture is never used as a baseline and is not diffed as a design change. It is reported as what it is. *(Idea from screenmap.)*
+
+Tables (minimum): `runs` (id, started, finished, machine, result), `run_commits` (run, repo, commit, branch, dirty), `flow_runs` (run, flow, flow file hash, result), `steps` (flow run, index, target, screen, image hash, tree hash, url or route, result, duration, error), `screens` (target, name, first seen run, last seen run), `accepted` (screen, image hash, tree hash, accepted by, at, note), `labels` (screen, run pair, verdict intended or bug, reason, by agent or person).
+
+The store lives on the machine that runs the flows. `publish` uploads the store and objects to the product's viewer site.
+
+### 6.6 Diff: one screen
+
+Between two captures of the same screen:
+- **Pixels:** images normalized with `sharp`, then `pixelmatch` 8 (per-pixel color distance with a tolerance, ignoring anti-aliasing, masks through `ignoreMask`). The library groups the changed pixels into rectangles. The output is a list of changed rectangles plus a highlight image. Different image sizes are reported as "size changed", and the images are compared top-aligned.
+- **Moved vs changed:** changed pixels are grouped into regions. For each region, the old content is searched for nearby in the new image. A good match away from the old spot makes it **moved**, with its shift (dx, dy), drawn as an arrow from the old position. Otherwise it is **changed**, drawn as a box. Starting values, taken from screenmap and to be tuned on the sample: pixel threshold 0.12, ignore regions under 60 px, search ±90 px, match score ≥ 0.88, beats staying in place by ≥ 0.12, shift ≥ 4 px; skip the search when more than 50% of the screen changed. The JSON for agents lists `moved` and `changed` regions separately. *(Algorithm idea from screenmap, which uses OpenCV for the search; the dependency choice is the builder's.)*
+- **Text and elements:** a diff of the two element trees, written as sentences: text changed («Continue» → «Next»), element added, removed or moved, and color changed where the tree reports it.
+- In the viewer: side by side, swipe, fade and highlight.
+
+### 6.7 Diff: one flow
+
+Between two runs of a flow:
+- Line up the two screen sequences by name (longest common subsequence), as a text diff does.
+- In each gap, the removed screens and the added screens are compared by their text:
+  - one removed + one added, mostly the same text → **renamed**;
+  - several removed whose distinctive text mostly reappears in one added screen → **possible merge** (for example 13 onboarding screens becoming 10), shown as a guess, not a fact. The same in reverse is a **possible split**. No existing tool does this; it is the library's own;
+  - otherwise → removed and added.
+  The threshold is a setting (starting value 50%, as git's rename detection does).
+- A `replaces:` hint always wins over the guess.
+- Nothing about renames or merges is stored. It is computed when viewing, so a better guess later improves all of history.
+
+### 6.8 Accepting changes
+
+- Each screen has an accepted capture. New captures are compared against it, and against the previous run.
+- Agents can label a change ("intended" or "bug", with a reason). Only a person can accept, and only from the viewer running locally (`serve`). The CLI has no accept command, and the agent guide says agents must not accept.
+
+### 6.9 Viewer
+
+One static web app per product, built from the store. It is read-only when hosted and read-write when run locally with `serve` (accept and label).
+
+- **Look:** built with HeroUI v3 components (buttons, selects, tabs, tables, chips, tooltips, modals) and its light and dark themes. React Flow draws the map canvas inside it.
+- **Map, flows first:** the map opens on a flow. The picked flow is one numbered strip of screen thumbnails, in the order it visits them, across systems (the app, each site, and the backend steps as small markers). Picking a category shows one strip per flow in it. Strips run left to right or top to bottom (a switch; the choice is remembered). Each screen shows its system and device as an icon, not as a band or a text label. React Flow gives pan and zoom (wheel, drag, pinch); lower-resolution thumbnails are used when zoomed out. The profile switch shows the app as it ran on iOS, Android or web.
+- **Whole map:** one button shows every screen of every target in one ELK layered layout, in the order the flows visit them. Edges are the transitions the flows took; clicking one lists the flows that use it. Picking a flow there highlights its screens and zooms to them.
+- **Flows:** the side list groups flows by category (their folder) and shows each flow's title only; the short name is in a tooltip and in the commands.
+- **Less on screen:** titles, not short names; systems and devices as icons; one line of context under a title; one main action per panel; keyboard shortcuts only in the help. "Next change" steps through the changed screens.
+- **Time slider:** moves the whole map to any run. Each screen shows the latest capture at or before that run, plus how old it is ("captured 3 runs ago"). Screens that did not exist then are hidden. Diff colors: new green, gone red, changed yellow, merged with a bracket.
+- **Screen page:** history of captures, the four diff modes, the text diff, labels, and the commits between any two captures.
+- **Run page:** each step in order, with screenshot, result, error and timing.
+- **Flip in place:** on the map, a changed screen can flip between before and after. *(Idea from screenmap.)*
+- **Coverage:** when a provider or reader can list the app's routes (for example the files of an Expo Router `app/` folder), routes that no flow reaches are drawn as grey placeholders, so the gaps are visible. *(Idea from screenmap, which draws code edges next to flow edges.)*
+- **Shot mode:** the viewer can render one view headless to a PNG, for reports and pull-request comments. *(Idea from screenmap.)*
+
+### 6.10 Agent interface
+
+All commands print JSON with `--json` and use exit codes that mean something (0 ok, 1 flow failed, 2 invalid input).
+
+| Command | For |
+|---|---|
+| `validate [files]` | schema and reference errors, with file and line |
+| `screens [--target]` | every known screen with its elements (text, ids) from the accepted capture, so an agent writes selectors that exist |
+| `run <flow…> [--from N --to N]` | run, then print the result and paths to captures |
+| `diff <runA> <runB> [--screen S]` | text diffs, changed rectangles, flow alignment, image paths |
+| `history <screen>` | captures over time |
+| `why <screen>` | the last run where it matched the accepted capture, and the commits in each repo between then and now |
+| `label <screen> intended\|bug --reason` | agent or person verdict |
+| `serve` / `publish` | local viewer / upload to the product's site |
+
+The repo ships a guide for agents (how to write a flow, run it, read a diff, label, never accept), with the sample project as its worked example.
+
+### 6.11 Later (not v1)
+
+- `run --changed` (approach from screenmap's "suspects": walk each screen file's imports a few levels deep, intersect with the changed files, skip files reached by more than 8 screens and report them as "broad", and record why each flow was picked): from the commits since the last run, find the screens whose source files changed, and run the flows that pass through them.
+- Running on other machines.
+
+## 7. Repo layout
+
+```
+packages/
+  format/      schema, parser, validate
+  provider-api/         the Provider and Session interfaces, ElementNode, the conformance suite
+  provider-maestro/     iOS and Android through `maestro mcp`
+  provider-playwright/  web: the app's web build and sites
+  runner/      sessions, value passing, capture, commits
+  store/       sqlite + objects
+  diff/        pixels, element trees, flow alignment
+  viewer/      map, layout, time slider, screen and run pages
+  cli/
+examples/
+  requests/              shaped like a real product that uses Trazo (full catalog: sample.md)
+    flows.config.yaml    targets: mobile (app), backoffice (site), partner (site), api (backend)
+    mobile/              Expo app with a web build, 30 screens, React Native core components only; reads SAMPLE_VERSION 1–8
+    backoffice/          staff site, 8 screens, plain server-rendered HTML
+    partner/             partner-office site, 4 screens, plain server-rendered HTML
+    api/                 the API with test hooks (reset, seed, test clock, network drop); serves both sites
+    flows/               the 12 flows in category folders (registration/, requests/, ...), including the cross-system case-happy-path
+docs/
+  agents.md    guide for agents
+```
+
+The sample is Trazo's demo and must show every feature of the library. Its screens, states, flows and the 8 versions that create a realistic history are in `sample.md`. `SAMPLE_VERSION` lets one script produce all 8 runs on every platform. The domain mirrors the real need without naming any product.
+
+Tooling: Bun workspaces as the package manager, Biome for format and lint, Conventional Commits, design documents in `docs/design/`. The library itself runs on Node (26 or newer) because Playwright supports Node; tests use `node --test` where a defect would be silent.
+
+## 7.1 What we took from screenmap, and what we did not (2026-12-07)
+
+screenmap (github.com/aleqsio/screenmap, MIT) maps Expo / React Native apps and reviews pull requests with before/after screenshots. It was studied for ideas only, read from its source, without running anything. Taken: device prep, arrival landmarks, the deep-link guard, capture status, moved-vs-changed regions, flip in place, coverage placeholders, shot mode, and the "suspects" approach for `--changed`. Not copied:
+- calling a screen "modified" from static analysis alone (Trazo has real pixel and tree diffs; static analysis only picks which flows to run);
+- tapping by screen coordinates plus OCR, and flows per platform (this breaks the shared format; coordinates only behind `only:`);
+- an agent that can dismiss changes on its own (only a person accepts, 6.8);
+- a full zip per run with meaning packed into file names (Trazo stores by hash and computes renames; a zip is fine as an export);
+- no masks, and analytics inside the viewer (back-office screens hold private data; the viewer sends nothing anywhere).
+

@@ -1,0 +1,19 @@
+{
+  "name": "trazo-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "examples/requests/api",
+    "examples/requests/mobile",
+    "packages/*"
+  ],
+  "scripts": {
+    "fmt": "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
+    "lint": "biome lint",
+    "api": "node examples/requests/api/src/server.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9"
+  }
+}

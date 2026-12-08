@@ -1,0 +1,17 @@
+# The sample's targets. The flow format and the rest of this file come with the library.
+targets:
+  mobile:
+    kind: app
+    ios: dev.trazo.example
+    android: dev.trazo.example
+    scheme: trazoexample
+    web: http://127.0.0.1:8081
+  backoffice:
+    kind: site
+    url: http://127.0.0.1:4010/backoffice
+  partner:
+    kind: site
+    url: http://127.0.0.1:4010/partner
+  api:
+    kind: backend
+    url: http://127.0.0.1:4010/api

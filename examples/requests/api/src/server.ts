@@ -1,0 +1,229 @@
+// One Node process serves the JSON API (/api), the back office (/backoffice) and the partner site
+// (/partner). Port from PORT, default 4010. It listens on 0.0.0.0 so the Android emulator can reach
+// it as http://10.0.2.2:4010.
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { backoffice } from '../../backoffice/routes.ts'
+import { partner } from '../../partner/routes.ts'
+import { testHook } from './hooks.ts'
+import { esc, page, type Reply, type SiteRequest } from './html.ts'
+import { answer, chooseOffice, createRequest, label, MoveError, rate } from './statuses.ts'
+import { addPerson, type Category, officeName, type Request, now, store } from './store.ts'
+
+type ApiReply = { status: number; json?: unknown }
+
+const categories: Category[] = ['repair', 'paperwork', 'health', 'other']
+
+function api(
+  method: string,
+  path: string,
+  query: URLSearchParams,
+  body: Record<string, unknown>,
+): ApiReply {
+  if (path.startsWith('/api/test/')) {
+    return method === 'POST' ? { status: testHook(path, body) } : { status: 405 }
+  }
+  if (store.networkDown) return { status: 503, json: { error: 'network down (test hook)' } }
+
+  if (method === 'POST' && path === '/api/people') {
+    const name = text(body.name)
+    const pin = text(body.pin)
+    if (!name || !pin) return { status: 400, json: { error: 'name and pin are required' } }
+    const person = addPerson({
+      forWhom: body.forWhom === 'other' ? 'other' : 'me',
+      name,
+      ...(body.otherName ? { otherName: text(body.otherName) } : {}),
+      idNumber: text(body.idNumber),
+      ...(body.idPhoto ? { idPhoto: text(body.idPhoto) } : {}),
+      phone: text(body.phone),
+      email: text(body.email),
+      pin,
+      ...(body.survey ? { survey: body.survey } : {}),
+    })
+    return { status: 200, json: { id: person.id, name: person.name } }
+  }
+
+  if (method === 'POST' && path === '/api/login') {
+    const person = [...store.people.values()].find(
+      (p) => p.name === text(body.name).trim() && p.pin === text(body.pin),
+    )
+    if (!person) return { status: 401, json: { error: 'wrong name or PIN' } }
+    return { status: 200, json: { id: person.id, name: person.name } }
+  }
+
+  if (method === 'POST' && path === '/api/requests') {
+    const personId = Number(body.personId)
+    const category = body.category as Category
+    const photos = Array.isArray(body.photos) ? body.photos.map(String) : []
+    if (!store.people.has(personId) || !categories.includes(category) || photos.length > 3) {
+      return { status: 400, json: { error: 'personId, category or photos is wrong' } }
+    }
+    const request = createRequest(personId, category, text(body.details), photos)
+    return { status: 200, json: { id: request.id, status: request.status } }
+  }
+
+  if (method === 'GET' && path === '/api/requests') {
+    const personId = Number(query.get('personId'))
+    const list = [...store.requests.values()]
+      .filter((r) => r.personId === personId)
+      .map((r) => ({
+        id: r.id,
+        category: r.category,
+        status: r.status,
+        label: label(r.status),
+        updatedAt: r.updatedAt,
+      }))
+    return { status: 200, json: list }
+  }
+
+  const match = path.match(/^\/api\/requests\/(\d+)(\/[a-z]+)?$/)
+  const request = match ? store.requests.get(Number(match[1])) : undefined
+  if (!request) return { status: 404, json: { error: 'not found' } }
+  const action = `${method} ${match?.[2] ?? ''}`
+
+  if (action === 'GET ') return { status: 200, json: details(request) }
+  if (action === 'GET /messages') return { status: 200, json: request.messages }
+  if (action === 'POST /messages') {
+    const message = text(body.text).trim()
+    if (!message) return { status: 400, json: { error: 'text is required' } }
+    request.messages.push({ from: 'person', text: message, at: now() })
+    return { status: 204 }
+  }
+  if (action === 'POST /answers') {
+    answer(request, Array.isArray(body.answers) ? body.answers.map(String) : [])
+    return { status: 204 }
+  }
+  if (action === 'POST /office') {
+    chooseOffice(request, text(body.officeId))
+    return { status: 204 }
+  }
+  if (action === 'POST /rating') {
+    rate(request, Number(body.stars))
+    return { status: 204 }
+  }
+  return { status: 404, json: { error: 'not found' } }
+}
+
+/** `GET /api/requests/:id`: what the app shows of a request. */
+function details(r: Request) {
+  return {
+    id: r.id,
+    category: r.category,
+    details: r.details,
+    status: r.status,
+    label: label(r.status),
+    ...(r.result ? { result: r.result } : {}),
+    ...(r.reason ? { reason: r.reason } : {}),
+    photos: r.photos.length,
+    ...(r.questions ? { questions: r.questions } : {}),
+    ...(r.offers ? { offices: r.offers } : {}),
+    ...(r.officeId ? { office: { id: r.officeId, name: officeName(r.officeId) } } : {}),
+    ...(r.appointmentAt ? { appointmentAt: r.appointmentAt } : {}),
+    timeline: r.timeline,
+  }
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = {}
+  for (const part of (header ?? '').split(';')) {
+    const [name, ...value] = part.trim().split('=')
+    if (name) cookies[name] = decodeURIComponent(value.join('='))
+  }
+  return cookies
+}
+
+const cors = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+}
+
+function sendApi(res: ServerResponse, reply: ApiReply): void {
+  if (reply.json === undefined) {
+    res.writeHead(reply.status, cors).end()
+    return
+  }
+  res
+    .writeHead(reply.status, { ...cors, 'content-type': 'application/json' })
+    .end(JSON.stringify(reply.json))
+}
+
+function sendSite(res: ServerResponse, reply: Reply): void {
+  const headers: Record<string, string> = {}
+  if (reply.location) headers.location = reply.location
+  if (reply.cookie) headers['set-cookie'] = reply.cookie
+  if (reply.html !== undefined) headers['content-type'] = 'text/html; charset=utf-8'
+  res.writeHead(reply.status, headers).end(reply.html)
+}
+
+const sites: { prefix: string; handle: (request: SiteRequest) => Reply }[] = [
+  { prefix: '/backoffice', handle: backoffice },
+  { prefix: '/partner', handle: partner },
+]
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const method = req.method ?? 'GET'
+  const raw = await readBody(req)
+
+  if (url.pathname.startsWith('/api/')) {
+    if (method === 'OPTIONS') return sendApi(res, { status: 204 })
+    let body: Record<string, unknown> = {}
+    try {
+      body = raw ? JSON.parse(raw) : {}
+    } catch {
+      return sendApi(res, { status: 400, json: { error: 'body is not JSON' } })
+    }
+    try {
+      return sendApi(res, api(method, url.pathname, url.searchParams, body))
+    } catch (error) {
+      if (error instanceof MoveError)
+        return sendApi(res, { status: 409, json: { error: error.message } })
+      throw error
+    }
+  }
+
+  for (const site of sites) {
+    if (url.pathname === site.prefix || url.pathname.startsWith(`${site.prefix}/`)) {
+      try {
+        const reply = site.handle({
+          method,
+          path: url.pathname.slice(site.prefix.length) || '/',
+          query: url.searchParams,
+          form: new URLSearchParams(raw),
+          cookies: parseCookies(req.headers.cookie),
+        })
+        return sendSite(res, reply)
+      } catch (error) {
+        if (error instanceof MoveError) {
+          return sendSite(res, {
+            status: 409,
+            html: page('Not allowed', `<p>${esc(error.message)}</p>`),
+          })
+        }
+        throw error
+      }
+    }
+  }
+
+  if (url.pathname === '/') return sendSite(res, { status: 303, location: '/backoffice' })
+  sendSite(res, { status: 404, html: 'Not found' })
+})
+
+const port = Number(process.env.PORT ?? 4010)
+server.listen(port, '0.0.0.0', () => {
+  console.log(`Sample API and sites on http://127.0.0.1:${port}`)
+})
