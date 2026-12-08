@@ -167,7 +167,7 @@ const said = (i: Item | undefined) =>
 {
   const says = 'every screen and flow, first captures'
   const reported: string[] = []
-  let pass = true
+  let pass: boolean | 'no runs' = true
   for (const [platform, flow] of [
     ['web', 'register-for-me'],
     ['ios', 'case-happy-path'],
@@ -178,7 +178,8 @@ const said = (i: Item | undefined) =>
     reported.push(
       `${platform}: ${run ? `run ${run.id}, ${run.result}, ${run.flows.length} flows` : 'no run'}`,
     )
-    if (run?.result !== 'ok') pass = false
+    if (!run) pass = 'no runs'
+    else if (run.result !== 'ok' && pass === true) pass = false
   }
   rows.push({ version: 1, says, reported, pass })
 }
