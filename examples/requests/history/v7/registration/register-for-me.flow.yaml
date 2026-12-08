@@ -37,14 +37,14 @@ steps:
       - tap: { id: your-continue }
     landmarks: ['Identification', { id: id-number }, { id: id-add-photo }]
 
-  # The web build's photo picker is a file input. On iOS and Android the native photo library
-  # is driven in its own `only: [ios, android]` step, once it has been tried on a device.
+  # `upload` runs on every platform: the web build's file input, or the phone's photo picker.
   - on: mobile
-    only: [web]
+    screen: id-document
     do:
       - upload: { into: { id: id-add-photo }, file: mobile/fixtures/id-card.png }
     expect:
       - visible: { id: id-photo-added }
+    landmarks: [{ id: id-number }, { id: id-add-photo }]
 
   # v7: `contact` is split into `phone` and `email`.
   - on: mobile

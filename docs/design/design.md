@@ -159,7 +159,7 @@ Found along the way, for the runner and the providers:
 | Time per run | 79 s | 838 s | 885 s and 880 s |
 
 - Web has 5 more steps because the photo uploads are `only: [web]`. On iOS and Android those flows go on without photos: the native photo picker is still not tested.
-  - Later (final fixes, 2026-12-08): `upload` runs on iOS and Android too (6.3), and `new-request` uploads its two photos on every platform. `case-happy-path` still uploads on web only.
+  - Later (final fixes, 2026-12-08): `upload` runs on iOS and Android too (6.3), and every flow uploads its photos on every platform: `new-request` and `case-happy-path` two photos each, and the registration flows the ID photo. So all three platforms now run the same steps.
 - Before each phone run, the provider passed the conformance check (29 of 29 on each platform).
 - One provider fix came from the device runs: `xcrun simctl io <udid> screenshot -` writes a file named "-" instead of writing to stdout, so the iOS screenshot goes through a temporary file.
 

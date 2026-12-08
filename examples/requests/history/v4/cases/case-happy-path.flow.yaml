@@ -6,7 +6,7 @@ title: A request goes from sent to approved, attended and rated
 description: Ana registers for someone else and sends a repair request with photos. Staff ask for info and approve it, Ana picks an office, the office marks the visit, Ana rates it and sees it closed.
 from: register-for-someone-else@home
 steps:
-  # 1. The app sends a repair request with two photos (photos on the web build only, for now).
+  # 1. The app sends a repair request with two photos (on every platform).
   - on: mobile
     screen: new-category
     do:
@@ -27,12 +27,13 @@ steps:
     landmarks: ['Add photos', { id: photos-add }]
 
   - on: mobile
-    only: [web]
+    screen: new-photos
     do:
       - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
       - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
     expect:
       - text: { of: { id: photos-count }, equals: 2 of 3 }
+    landmarks: [{ id: photos-add }, { id: photos-continue }]
 
   - on: mobile
     screen: new-review
