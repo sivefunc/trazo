@@ -1,0 +1,353 @@
+{
+  "ui_schema": {
+    "platform": "android",
+    "abbreviations": {
+      "b": "bounds",
+      "txt": "text",
+      "rid": "resource-id",
+      "a11y": "content-desc",
+      "hint": "hintText",
+      "cls": "class",
+      "scroll": "scrollable",
+      "c": "children"
+    },
+    "defaults": {
+      "enabled": true,
+      "clickable": false,
+      "focused": false,
+      "selected": false,
+      "checked": false,
+      "scrollable": false,
+      "txt": "",
+      "hint": "",
+      "rid": "",
+      "a11y": "",
+      "cls": ""
+    }
+  },
+  "elements": [
+    {
+      "enabled": false,
+      "c": [
+        {
+          "b": "[0,0][1080,2400]",
+          "cls": "android.widget.FrameLayout",
+          "c": [
+            {
+              "b": "[0,0][1080,2400]",
+              "cls": "android.widget.LinearLayout",
+              "c": [
+                {
+                  "b": "[0,0][1080,2400]",
+                  "cls": "android.widget.FrameLayout",
+                  "c": [
+                    {
+                      "b": "[0,0][1080,2400]",
+                      "rid": "dev.trazo.example:id/action_bar_root",
+                      "cls": "android.widget.LinearLayout",
+                      "c": [
+                        {
+                          "b": "[0,0][1080,2400]",
+                          "rid": "android:id/content",
+                          "cls": "android.widget.FrameLayout",
+                          "c": [
+                            {
+                              "b": "[0,0][1080,2400]",
+                              "cls": "android.widget.FrameLayout",
+                              "c": [
+                                {
+                                  "b": "[0,0][1080,2400]",
+                                  "cls": "android.view.ViewGroup",
+                                  "c": [
+                                    {
+                                      "b": "[0,0][1080,2400]",
+                                      "cls": "android.view.ViewGroup",
+                                      "c": [
+                                        {
+                                          "b": "[0,0][1080,2400]",
+                                          "cls": "android.widget.ScrollView",
+                                          "c": [
+                                            {
+                                              "b": "[0,0][1080,283]",
+                                              "cls": "android.widget.LinearLayout",
+                                              "c": [
+                                                {
+                                                  "b": "[0,0][1080,283]",
+                                                  "cls": "android.view.ViewGroup",
+                                                  "c": [
+                                                    {
+                                                      "b": "[0,136][147,283]",
+                                                      "a11y": "Navigate up",
+                                                      "cls": "android.widget.ImageButton",
+                                                      "clickable": true
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "b": "[0,283][1080,2400]",
+                                              "cls": "android.view.ViewGroup",
+                                              "c": [
+                                                {
+                                                  "b": "[0,283][1080,2400]",
+                                                  "cls": "android.view.ViewGroup",
+                                                  "c": [
+                                                    {
+                                                      "b": "[0,283][1080,2400]",
+                                                      "cls": "android.widget.ScrollView",
+                                                      "scroll": true,
+                                                      "c": [
+                                                        {
+                                                          "b": "[0,283][1080,1115]",
+                                                          "cls": "android.view.ViewGroup",
+                                                          "c": [
+                                                            {
+                                                              "b": "[63,346][1017,446]",
+                                                              "txt": "Describe it",
+                                                              "cls": "android.widget.TextView"
+                                                            },
+                                                            {
+                                                              "b": "[63,488][1017,545]",
+                                                              "txt": "What happened?",
+                                                              "cls": "android.widget.TextView"
+                                                            },
+                                                            {
+                                                              "b": "[63,560][1017,875]",
+                                                              "a11y": "What happened?",
+                                                              "rid": "details-text",
+                                                              "cls": "android.widget.EditText",
+                                                              "clickable": true
+                                                            },
+                                                            {
+                                                              "b": "[63,918][1017,1052]",
+                                                              "a11y": "Continue",
+                                                              "rid": "details-continue",
+                                                              "cls": "android.widget.Button",
+                                                              "clickable": true,
+                                                              "c": [
+                                                                {
+                                                                  "b": "[449,954][631,1015]",
+                                                                  "txt": "Continue",
+                                                                  "cls": "android.widget.TextView"
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "b": "[0,0][1080,74]",
+          "cls": "android.widget.FrameLayout",
+          "c": [
+            {
+              "b": "[0,0][1080,74]",
+              "rid": "com.android.systemui:id/status_bar_launch_animation_container",
+              "cls": "android.widget.FrameLayout"
+            },
+            {
+              "b": "[0,0][1080,74]",
+              "rid": "com.android.systemui:id/status_bar_container",
+              "cls": "android.widget.FrameLayout",
+              "c": [
+                {
+                  "b": "[0,0][1080,74]",
+                  "cls": "androidx.compose.ui.platform.ComposeView",
+                  "c": [
+                    {
+                      "b": "[0,0][1080,74]",
+                      "cls": "android.view.View",
+                      "c": [
+                        {
+                          "b": "[0,0][1080,74]",
+                          "cls": "androidx.compose.ui.viewinterop.ViewFactoryHolder",
+                          "c": [
+                            {
+                              "b": "[0,0][1080,74]",
+                              "rid": "com.android.systemui:id/status_bar",
+                              "cls": "android.widget.FrameLayout",
+                              "c": [
+                                {
+                                  "b": "[47,0][1027,74]",
+                                  "rid": "com.android.systemui:id/status_bar_contents",
+                                  "cls": "android.widget.LinearLayout",
+                                  "c": [
+                                    {
+                                      "b": "[47,1][459,74]",
+                                      "rid": "com.android.systemui:id/status_bar_start_side_container",
+                                      "cls": "android.widget.FrameLayout",
+                                      "c": [
+                                        {
+                                          "b": "[47,1][183,74]",
+                                          "rid": "com.android.systemui:id/status_bar_start_side_content",
+                                          "cls": "android.widget.FrameLayout",
+                                          "c": [
+                                            {
+                                              "b": "[47,1][183,74]",
+                                              "rid": "com.android.systemui:id/status_bar_start_side_except_heads_up",
+                                              "cls": "android.widget.LinearLayout",
+                                              "c": [
+                                                {
+                                                  "b": "[47,8][183,66]",
+                                                  "a11y": "10:58 PM",
+                                                  "txt": "10:58",
+                                                  "rid": "com.android.systemui:id/clock",
+                                                  "cls": "android.widget.TextView"
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "b": "[459,1][604,74]",
+                                      "rid": "com.android.systemui:id/cutout_space_view",
+                                      "cls": "android.view.View"
+                                    },
+                                    {
+                                      "b": "[604,1][1016,74]",
+                                      "rid": "com.android.systemui:id/status_bar_end_side_container",
+                                      "cls": "android.widget.FrameLayout",
+                                      "c": [
+                                        {
+                                          "b": "[789,1][1016,74]",
+                                          "rid": "com.android.systemui:id/status_bar_end_side_content",
+                                          "cls": "android.widget.LinearLayout",
+                                          "c": [
+                                            {
+                                              "b": "[789,8][1016,66]",
+                                              "rid": "com.android.systemui:id/system_icons",
+                                              "cls": "android.widget.LinearLayout",
+                                              "c": [
+                                                {
+                                                  "b": "[797,8][925,66]",
+                                                  "rid": "com.android.systemui:id/statusIcons",
+                                                  "cls": "android.widget.LinearLayout",
+                                                  "c": [
+                                                    {
+                                                      "b": "[797,8][858,66]",
+                                                      "a11y": "Carrier, signal full.",
+                                                      "rid": "com.android.systemui:id/mobile_combo",
+                                                      "cls": "android.widget.FrameLayout",
+                                                      "c": [
+                                                        {
+                                                          "b": "[805,8][850,66]",
+                                                          "rid": "com.android.systemui:id/mobile_group",
+                                                          "cls": "android.widget.LinearLayout",
+                                                          "c": [
+                                                            {
+                                                              "b": "[805,21][850,53]",
+                                                              "cls": "android.widget.FrameLayout",
+                                                              "c": [
+                                                                {
+                                                                  "b": "[805,21][850,53]",
+                                                                  "rid": "com.android.systemui:id/mobile_signal",
+                                                                  "cls": "android.widget.ImageView"
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "b": "[858,8][917,66]",
+                                                      "rid": "com.android.systemui:id/wifi_combo",
+                                                      "cls": "android.widget.FrameLayout",
+                                                      "c": [
+                                                        {
+                                                          "b": "[866,8][909,66]",
+                                                          "rid": "com.android.systemui:id/wifi_group",
+                                                          "cls": "android.widget.LinearLayout",
+                                                          "c": [
+                                                            {
+                                                              "b": "[866,21][909,53]",
+                                                              "rid": "com.android.systemui:id/wifi_combo",
+                                                              "cls": "android.widget.FrameLayout",
+                                                              "c": [
+                                                                {
+                                                                  "b": "[866,21][909,53]",
+                                                                  "a11y": "Wifi signal full.",
+                                                                  "rid": "com.android.systemui:id/wifi_signal",
+                                                                  "cls": "android.widget.ImageView"
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "b": "[925,20][1005,54]",
+                                                  "cls": "androidx.compose.ui.platform.ComposeView",
+                                                  "c": [
+                                                    {
+                                                      "b": "[925,20][1005,54]",
+                                                      "cls": "android.view.View",
+                                                      "c": [
+                                                        {
+                                                          "b": "[925,20][1005,54]",
+                                                          "rid": "com.android.systemui:id/battery",
+                                                          "cls": "android.view.View",
+                                                          "c": [
+                                                            {
+                                                              "b": "[925,20][988,54]",
+                                                              "a11y": "Battery charging, 100 percent.",
+                                                              "cls": "android.view.View"
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

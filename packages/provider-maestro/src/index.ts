@@ -1,0 +1,238 @@
+// The phone provider: iOS and Android through one `maestro mcp` process per session (spec 5,
+// approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
+// screenshot from the device itself.
+
+import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import {
+  type ElementNode,
+  findBy,
+  type Provider,
+  type ProviderInfo,
+  type ReplayFile,
+  type Session,
+  type StartOptions,
+  type StepResult,
+  textOf,
+} from '@trazo/provider-api'
+import {
+  type Command,
+  type CompileContext,
+  compileStep,
+  DEFAULT_TIMEOUT,
+  flowYaml,
+  label,
+  type Piece,
+  type PhonePlatform,
+} from './compile.ts'
+import { checkDevice, prepare, restore, screenshot } from './device.ts'
+import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
+import { replayFlow } from './replay.ts'
+import { normalize } from './tree.ts'
+
+export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
+export { normalize } from './tree.ts'
+
+export function maestroProvider(): Provider {
+  let version: Promise<string> | undefined
+  const getVersion = () => {
+    version ??= maestroVersion(maestroBin())
+    return version
+  }
+
+  return {
+    async info(): Promise<ProviderInfo> {
+      return {
+        name: 'maestro',
+        version: await getVersion().catch(() => 'unknown'),
+        platforms: ['ios', 'android'],
+        // `upload` is missing on purpose: the native photo library is not a file chooser.
+        actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'wait', 'open'],
+        selectors: ['text', 'id'],
+      }
+    },
+
+    async start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session> {
+      if (platform === 'web') throw new Error('The maestro provider runs on ios and android.')
+      if (target.kind !== 'app')
+        throw new Error(`The target \`${target.name}\` is not an app; maestro only runs apps.`)
+      if (!opts.device)
+        throw new Error('Pass --device with a simulator udid or an emulator serial.')
+      const appId = platform === 'ios' ? target.ios : target.android
+      if (!appId) throw new Error(`The target \`${target.name}\` has no \`${platform}\` app id.`)
+      const v = await getVersion()
+      if (!versionSupported(v))
+        throw new Error(`Maestro ${v} is not supported; install a 2.x version from 2.13.0 on.`)
+      const profile = await checkDevice(platform, opts.device)
+      await prepare(platform, opts.device).catch((e: unknown) => {
+        opts.log(`The status bar could not be frozen: ${firstLine(e)}`)
+      })
+      const maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
+      return new PhoneSession(maestro, {
+        platform,
+        device: opts.device,
+        appId,
+        target,
+        profile,
+        log: opts.log,
+      })
+    },
+  }
+}
+
+interface Setup {
+  platform: PhonePlatform
+  device: string
+  appId: string
+  target: TargetConfig
+  profile: string
+  log: (line: string) => void
+}
+
+const notFound = (message: string) => /not found|no visible|not visible/i.test(message)
+
+class PhoneSession implements Session {
+  profile: string
+  private maestro: Maestro | undefined
+  private setup: Setup
+  private ctx: CompileContext
+
+  constructor(maestro: Maestro, setup: Setup) {
+    this.maestro = maestro
+    this.setup = setup
+    this.profile = setup.profile
+    this.ctx = { platform: setup.platform }
+    if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
+  }
+
+  private get m(): Maestro {
+    if (!this.maestro) throw new Error('The maestro session is closed.')
+    return this.maestro
+  }
+
+  private run(commands: Command[]): Promise<void> {
+    return this.m.run(flowYaml(this.setup.appId, commands))
+  }
+
+  async relaunch(): Promise<void> {
+    await this.run([{ launchApp: { appId: this.setup.appId, clearState: true } }])
+  }
+
+  async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
+    const started = Date.now()
+    const done = (error?: string): StepResult =>
+      error === undefined
+        ? { ok: true, ms: Date.now() - started }
+        : { ok: false, error, ms: Date.now() - started }
+    let pieces: Piece[]
+    try {
+      pieces = compileStep(fill(step, values), this.ctx)
+    } catch (e) {
+      return done(e instanceof Error ? e.message : String(e))
+    }
+    // Consecutive pieces without a fallback go in one `run` call; a piece with a fallback runs
+    // alone, so that only it is retried with the text.
+    let batch: Piece[] = []
+    const flush = async (): Promise<string | undefined> => {
+      if (batch.length === 0) return undefined
+      const pieces = batch
+      batch = []
+      try {
+        await this.run(pieces.flatMap((p) => (p.kind === 'run' ? p.commands : [])))
+        return undefined
+      } catch (e) {
+        const what = pieces.length === 1 ? pieces[0]?.what : 'The step'
+        return `${capital(what ?? 'The step')}: ${firstLine(e)}`
+      }
+    }
+    for (const p of pieces) {
+      if (p.kind === 'run' && p.fallback === undefined) {
+        batch.push(p)
+        continue
+      }
+      const failed = await flush()
+      if (failed) return done(failed)
+      if (p.kind === 'run') {
+        try {
+          await this.run(p.commands)
+        } catch (e) {
+          const message = firstLine(e)
+          if (!notFound(message) || !p.fallback) return done(`${capital(p.what)}: ${message}`)
+          try {
+            await this.run(p.fallback)
+          } catch (e2) {
+            return done(`${capital(p.what)}: not found by id or by text: ${firstLine(e2)}`)
+          }
+        }
+      } else {
+        const got = await this.poll(p.of, p.equals, p.timeout)
+        if (got !== p.equals)
+          return done(`${capital(p.what)}: ${label(p.of)} reads "${got}", not "${p.equals}".`)
+      }
+    }
+    const failed = await flush()
+    return done(failed)
+  }
+
+  private async poll(of: Selector, equals: string, timeout: number): Promise<string> {
+    const until = Date.now() + timeout
+    let got = ''
+    for (;;) {
+      got = await this.read(of, 0).catch(() => '')
+      if (got === equals || Date.now() > until) return got
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+
+  async screenshot(): Promise<Uint8Array> {
+    return await screenshot(this.setup.platform, this.setup.device)
+  }
+
+  async tree(): Promise<ElementNode> {
+    return normalize(await this.m.inspect())
+  }
+
+  async read(selector: Selector, timeout = DEFAULT_TIMEOUT): Promise<string> {
+    const until = Date.now() + timeout
+    for (;;) {
+      const node = findBy(await this.tree(), selector)
+      if (node) return textOf(node)
+      if (Date.now() > until)
+        throw new Error(`${label(selector)} is not on the screen, so it cannot be read.`)
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+
+  replay(steps: ResolvedStep[]): ReplayFile | undefined {
+    if (steps.length === 0) return undefined
+    return {
+      file: `replay-${this.setup.target.name}-${this.setup.platform}.yaml`,
+      content: replayFlow(this.setup.appId, steps, this.ctx),
+    }
+  }
+
+  async stop(): Promise<void> {
+    const maestro = this.maestro
+    this.maestro = undefined
+    await maestro?.close()
+    await restore(this.setup.platform, this.setup.device).catch((e: unknown) => {
+      this.setup.log(`The status bar could not be restored: ${firstLine(e)}`)
+    })
+  }
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** `${name}` in every string of the step, from `values`; unknown names stay as they are. */
+function fill<T>(value: T, values: Record<string, string>): T {
+  if (typeof value === 'string') {
+    return value.replace(
+      /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+      (m, name: string) => values[name] ?? m,
+    ) as T
+  }
+  if (Array.isArray(value)) return value.map((v) => fill(v, values)) as T
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, values)])) as T
+  }
+  return value
+}

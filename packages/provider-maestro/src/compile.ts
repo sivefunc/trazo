@@ -1,0 +1,153 @@
+// One step to Maestro commands. Pure: the provider sends the result through `run`, and the
+// replay file is the same commands one after another.
+
+import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
+import { stringify } from 'yaml'
+
+export type PhonePlatform = 'ios' | 'android'
+
+export interface CompileContext {
+  platform: PhonePlatform
+  scheme?: string // the app's deep-link scheme, for `open:`
+}
+
+export type Command = string | Record<string, unknown>
+
+/**
+ * A piece of a step. `run`: commands for one `run` call; `fallback` is the same piece with the
+ * text of an `{ id, text }` selector, tried once when the id is not found. `read`: an
+ * `expect.text`, which the provider checks by reading the tree.
+ */
+export type Piece =
+  | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[] }
+  | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
+
+export const DEFAULT_TIMEOUT = 15000
+
+/**
+ * Maestro matches `text:` and `id:` as a regular expression on the whole value, ignoring case.
+ * Escaping makes "Are you already registered?" or "#1001 (Repair)" match only themselves.
+ */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+}
+
+/** A selector as Maestro takes it: a bare string is text; `{ id, text }` is the id, or its text. */
+export function selector(sel: Selector, useText = false): string | { id: string } {
+  if (typeof sel === 'string') return escapeRegExp(sel)
+  if (!('id' in sel)) return escapeRegExp(sel.text)
+  if (useText && sel.text !== undefined) return escapeRegExp(sel.text)
+  return { id: escapeRegExp(sel.id) }
+}
+
+export function label(sel: Selector): string {
+  if (typeof sel === 'string') return `"${sel}"`
+  return 'id' in sel ? `#${sel.id}` : `"${sel.text}"`
+}
+
+const hasFallback = (sel: Selector): boolean =>
+  typeof sel === 'object' && 'id' in sel && sel.text !== undefined
+
+function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
+  const s = (sel: Selector) => selector(sel, useText)
+  if (a === 'back' || 'back' in a) {
+    // Maestro's `back` is Android only; on iOS the header's back button is tapped.
+    return ctx.platform === 'android' ? ['back'] : [{ tapOn: { id: 'BackButton' } }]
+  }
+  if ('tap' in a) return [{ tapOn: s(a.tap) }]
+  if ('click' in a) return [{ tapOn: s(a.click) }]
+  if ('type' in a) return [{ tapOn: s(a.type.into) }, 'eraseText', { inputText: a.type.text }]
+  if ('scroll' in a) {
+    if (typeof a.scroll === 'object')
+      return [{ scrollUntilVisible: { element: s(a.scroll.to), direction: 'DOWN' } }]
+    return a.scroll === 'down' ? ['scroll'] : [{ swipe: { direction: 'DOWN' } }]
+  }
+  if ('swipe' in a) return [{ swipe: { direction: a.swipe.toUpperCase() } }]
+  if ('wait' in a)
+    return [
+      {
+        extendedWaitUntil: { visible: s(a.wait.for), timeout: a.wait.timeout ?? DEFAULT_TIMEOUT },
+      },
+    ]
+  throw new Error(`\`${Object.keys(a)[0]}\` is not supported on ${ctx.platform}.`)
+}
+
+function actionSelector(a: Action): Selector | undefined {
+  if (a === 'back' || 'back' in a || 'swipe' in a) return undefined
+  if ('tap' in a) return a.tap
+  if ('click' in a) return a.click
+  if ('type' in a) return a.type.into
+  if ('upload' in a) return a.upload.into
+  if ('wait' in a) return a.wait.for
+  if ('scroll' in a) return typeof a.scroll === 'object' ? a.scroll.to : undefined
+  return undefined
+}
+
+function actionName(a: Action): string {
+  if (a === 'back' || 'back' in a) return 'back'
+  const kind = Object.keys(a)[0] ?? ''
+  const sel = actionSelector(a)
+  if ('scroll' in a && typeof a.scroll === 'string') return `scroll ${a.scroll}`
+  if ('swipe' in a) return `swipe ${a.swipe}`
+  return sel === undefined ? kind : `${kind} ${label(sel)}`
+}
+
+function expectation(e: Expect, n: number): Piece {
+  const timeout = e.timeout ?? DEFAULT_TIMEOUT
+  if ('text' in e)
+    return { kind: 'read', what: `expect ${n}`, of: e.text.of, equals: e.text.equals, timeout }
+  if ('visible' in e) {
+    const piece: Piece = {
+      kind: 'run',
+      what: `expect ${n}, ${label(e.visible)} visible`,
+      commands: [{ extendedWaitUntil: { visible: selector(e.visible), timeout } }],
+    }
+    if (hasFallback(e.visible))
+      piece.fallback = [{ extendedWaitUntil: { visible: selector(e.visible, true), timeout } }]
+    return piece
+  }
+  // Not visible: neither the id nor the text may show.
+  const sels = hasFallback(e.notVisible)
+    ? [selector(e.notVisible), selector(e.notVisible, true)]
+    : [selector(e.notVisible)]
+  return {
+    kind: 'run',
+    what: `expect ${n}, ${label(e.notVisible)} not visible`,
+    commands: sels.map((s) => ({ extendedWaitUntil: { notVisible: s, timeout } })),
+  }
+}
+
+/** The step's `open`, `do` and `expect`, in order, as pieces. Values must already be filled in. */
+export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
+  const pieces: Piece[] = []
+  if (step.open !== undefined) {
+    if (!ctx.scheme) throw new Error('`open:` needs the app target to have a `scheme`.')
+    const link = `${ctx.scheme}://${step.open.replace(/^\//, '')}`
+    pieces.push({ kind: 'run', what: `open ${step.open}`, commands: [{ openLink: link }] })
+  }
+  for (const [i, a] of (step.do ?? []).entries()) {
+    const what = `action ${i + 1}, ${actionName(a)}`
+    let commands: Command[]
+    try {
+      commands = action(a, ctx, false)
+    } catch (e) {
+      throw new Error(`Action ${i + 1}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const sel = actionSelector(a)
+    const piece: Piece = { kind: 'run', what, commands }
+    if (sel !== undefined && hasFallback(sel)) piece.fallback = action(a, ctx, true)
+    pieces.push(piece)
+  }
+  for (const [i, e] of (step.expect ?? []).entries()) pieces.push(expectation(e, i + 1))
+  return pieces
+}
+
+/** Commands as the YAML body of a Maestro flow. */
+export function commandsYaml(commands: Command[]): string {
+  return commands.length === 0 ? '' : stringify(commands)
+}
+
+/** A Maestro flow: the `appId` header, `---`, then the commands. */
+export function flowYaml(appId: string, commands: Command[]): string {
+  return `appId: ${appId}\n---\n${commandsYaml(commands)}`
+}
