@@ -456,6 +456,22 @@ export function isAccepted(c: Change): boolean {
     )
   )
 }
+/**
+ * Any of its screens accepted. Accept writes every part in one transaction, so this differs from
+ * `isAccepted` only for a store written before that; undo is offered so it can be cleared.
+ */
+export function isPartlyAccepted(c: Change): boolean {
+  const to = runId(c.run)
+  return acceptTargets(c).some((t) =>
+    M.captures.some(
+      (x) =>
+        x.screen === t.screen &&
+        x.profile === t.profile &&
+        x.run === to &&
+        ACCEPTED.has(`${t.screen}|${t.profile}|${x.image}`),
+    ),
+  )
+}
 /** Whether a person accepted this very screenshot of the screen on that profile. */
 export const isAcceptedImage = (screen: string, profile: string, image: string): boolean =>
   ACCEPTED.has(`${screen}|${profile}|${image}`)

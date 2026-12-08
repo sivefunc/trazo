@@ -306,12 +306,38 @@ export class Store {
 
   /** Accept a capture as the screen's expected look. Only the viewer's `serve` calls this. */
   accept(a: AcceptedRow): void {
-    this.db
-      .prepare(
+    this.acceptAll([a])
+  }
+
+  /**
+   * Accepts every row, or none: one transaction, so a possible split is never half accepted. A
+   * row whose image already is its screen's accepted capture is skipped, so accepting again
+   * after an earlier partial write completes it instead of doubling a row.
+   */
+  acceptAll(rows: AcceptedRow[]): void {
+    this.transaction(() => {
+      const insert = this.db.prepare(
         `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(a.target, a.screen, a.profile, a.image, a.tree, a.acceptedBy, a.at, a.note)
+      for (const a of rows) {
+        if (this.accepted(a.target, a.screen, a.profile)?.image === a.image) continue
+        insert.run(a.target, a.screen, a.profile, a.image, a.tree, a.acceptedBy, a.at, a.note)
+      }
+    })
+  }
+
+  /** Runs `f` in one transaction: all of its writes, or none when it throws. */
+  private transaction<T>(f: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const out = f()
+      this.db.exec('COMMIT')
+      return out
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
   }
 
   /**
@@ -330,6 +356,18 @@ export class Store {
       )
       .run(target, screen, profile, ...images)
     return Number(r.changes)
+  }
+
+  /**
+   * Undoes the acceptance of every part in one transaction (a possible split's new screens).
+   * Returns how many rows went; a part that was not accepted adds nothing.
+   */
+  unacceptAll(
+    parts: { target: string; screen: string; profile: string; images: string[] }[],
+  ): number {
+    return this.transaction(() =>
+      parts.reduce((n, p) => n + this.unaccept(p.target, p.screen, p.profile, p.images), 0),
+    )
   }
 
   addLabel(l: LabelRow): void {

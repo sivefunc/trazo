@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import {
   canAccept,
   isAccepted,
+  isPartlyAccepted,
   KINDS,
   M,
   PROFILES,
@@ -71,7 +72,9 @@ export function Decide({
     return extra.length ? <MoreMenu label={`More for ${c.screen}`} items={extra} /> : null
   const accepted = isAccepted(c)
   const items = [
-    ...(accepted ? [{ id: 'undo', text: 'Undo accept', run: () => app.unaccept(c) }] : []),
+    ...(isPartlyAccepted(c)
+      ? [{ id: 'undo', text: 'Undo accept', run: () => app.unaccept(c) }]
+      : []),
     {
       id: 'bug',
       text: 'Label as bug…',

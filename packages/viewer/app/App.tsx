@@ -20,6 +20,7 @@ import {
   canAccept,
   FLOWS,
   isAccepted,
+  isPartlyAccepted,
   isSite,
   M,
   PROF_KEYS,
@@ -164,7 +165,7 @@ export function App() {
         return true
       } catch (e) {
         notify('Not saved', e instanceof Error ? e.message : String(e), 'danger')
-        // Part of a split may have been written: show what the store holds now.
+        // Nothing was written (one transaction); show what the store holds now anyway.
         await loadModel().catch(() => {})
         set((p) => ({ ver: p.ver + 1 }))
         return false
@@ -219,36 +220,25 @@ export function App() {
       },
       accept: (c) => {
         if (!canAccept(c) || busy.current) return
-        void write(async () => {
-          for (const t of acceptTargets(c))
-            await post('accept', {
-              screen: t.screen,
-              profile: t.profile,
-              run: runId(c.run),
-              image: t.image,
-            })
-        }).then((ok) => {
-          if (ok)
-            notify(
-              `✓ Accepted ${c.screen}`,
-              `Its capture from run ${c.run} is now the one new runs are compared with`,
-              'success',
-            )
-        })
+        // One request for every part: the server writes them in one transaction.
+        void write(() => post('accept', { run: runId(c.run), parts: acceptTargets(c) })).then(
+          (ok) => {
+            if (ok)
+              notify(
+                `✓ Accepted ${c.screen}`,
+                `Its capture from run ${c.run} is now the one new runs are compared with`,
+                'success',
+              )
+          },
+        )
       },
       unaccept: (c) => {
-        if (M.readOnly || !isAccepted(c) || busy.current) return
-        void write(async () => {
-          for (const t of acceptTargets(c))
-            await post('unaccept', {
-              screen: t.screen,
-              profile: t.profile,
-              run: runId(c.run),
-              image: t.image,
-            })
-        }).then((ok) => {
-          if (ok) notify('Undone', `${c.screen} is back to its earlier accepted capture`)
-        })
+        if (M.readOnly || !isPartlyAccepted(c) || busy.current) return
+        void write(() => post('unaccept', { run: runId(c.run), parts: acceptTargets(c) })).then(
+          (ok) => {
+            if (ok) notify('Undone', `${c.screen} is back to its earlier accepted capture`)
+          },
+        )
       },
       askLabel: (c, verdict) => {
         if (M.readOnly || c.kind === 'masked') return

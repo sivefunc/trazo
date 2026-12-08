@@ -44,9 +44,10 @@ accepts (spec 6.8).
 
 - **Accept** makes the later run's capture of the screen the one new runs are compared with. It
   writes a row to the store's `accepted` table, by `person`. For a possible split, each new
-  screen's capture is accepted. A screen that is gone has no capture, so it is labeled instead.
-- **Undo accept** (in the "⋯" menu) removes that row; the screen goes back to the capture
-  accepted before it.
+  screen's capture is accepted, in one request and one transaction: all of them or none. A
+  screen that is gone has no capture, so it is labeled instead.
+- **Undo accept** (in the "⋯" menu) removes those rows, all in one transaction; each screen goes
+  back to the capture accepted before it.
 - **Label as bug / intended** asks for a reason and writes a row to `labels`, by `person`. Labels
   are history: a newer label shows instead of an older one, and none is deleted.
 

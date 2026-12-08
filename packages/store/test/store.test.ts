@@ -79,10 +79,13 @@ test('undoing an acceptance removes only the newest one of those images', () => 
   })
   store.accept(row('old', '2026-12-01T00:00:00.000Z'))
   store.accept(row('new', '2026-12-02T00:00:00.000Z'))
-  store.accept(row('new', '2026-12-03T00:00:00.000Z'))
+  store.accept(row('other', '2026-12-03T00:00:00.000Z'))
+  store.accept(row('new', '2026-12-04T00:00:00.000Z'))
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 1)
-  assert.equal(store.accepted('mobile', 'home', 'web-390')?.at, '2026-12-02T00:00:00.000Z')
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.image, 'other')
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 1)
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.image, 'other')
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['other']), 1)
   assert.equal(store.accepted('mobile', 'home', 'web-390')?.image, 'old')
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 0)
   assert.equal(store.unaccept('mobile', 'home', 'web-390', []), 0)
@@ -166,5 +169,42 @@ test('a store made before runs kept a pid gets the column, and its open runs rea
   const store = openStore(path)
   assert.equal(store.run('o2yb')?.result, 'interrupted')
   assert.equal(store.run('o2yb')?.pid, null)
+  store.close()
+})
+
+test('accepting several screens is all or nothing; undoing them removes all', () => {
+  const store = openStore(join(dir, 'accept-all'))
+  const row = (screen: string, image: string) => ({
+    target: 'mobile',
+    screen,
+    profile: 'web-390',
+    image,
+    tree: null,
+    acceptedBy: 'person',
+    at: '2026-12-08T00:00:00.000Z',
+    note: null,
+  })
+  // The second row breaks a NOT NULL rule halfway: the first must not stay.
+  assert.throws(() =>
+    store.acceptAll([
+      row('phone', 'p1'),
+      { ...row('email', 'e1'), image: null as unknown as string },
+    ]),
+  )
+  assert.equal(store.accepted('mobile', 'phone', 'web-390'), undefined)
+
+  store.acceptAll([row('phone', 'p1'), row('email', 'e1')])
+  assert.equal(store.accepted('mobile', 'phone', 'web-390')?.image, 'p1')
+  assert.equal(store.accepted('mobile', 'email', 'web-390')?.image, 'e1')
+  // Accepting again does not double a row, so one undo clears it.
+  store.acceptAll([row('phone', 'p1'), row('email', 'e1')])
+  const parts = [
+    { target: 'mobile', screen: 'phone', profile: 'web-390', images: ['p1'] },
+    { target: 'mobile', screen: 'email', profile: 'web-390', images: ['e1'] },
+  ]
+  assert.equal(store.unacceptAll(parts), 2)
+  assert.equal(store.accepted('mobile', 'phone', 'web-390'), undefined)
+  assert.equal(store.accepted('mobile', 'email', 'web-390'), undefined)
+  assert.equal(store.unacceptAll(parts), 0)
   store.close()
 })

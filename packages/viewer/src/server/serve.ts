@@ -101,6 +101,24 @@ function split(screen: string): { target: string; name: string } {
   return { target: screen.slice(0, i), name: screen.slice(i + 1) }
 }
 
+/**
+ * The screens one accept or undo covers: `parts: [{ screen, profile, image? }]` (a possible
+ * split has one per new screen), or one `screen`, `profile` and `image` for a single screen.
+ */
+function partsOf(
+  b: Record<string, unknown>,
+): { screen: string; profile: string; image?: string }[] {
+  const raw = Array.isArray(b.parts) ? (b.parts as unknown[]) : [b]
+  if (raw.length === 0 || raw.length > 50)
+    throw new HttpError(400, '`parts` lists 1 to 50 screens.')
+  return raw.map((p) => {
+    if (!p || typeof p !== 'object') throw new HttpError(400, 'Each part is an object.')
+    const o = p as Record<string, unknown>
+    const image = typeof o.image === 'string' && o.image ? o.image : undefined
+    return { screen: text(o, 'screen'), profile: text(o, 'profile'), ...(image ? { image } : {}) }
+  })
+}
+
 /** The capture a person accepts: the one with that image in the run, else the run's last one. */
 function captureIn(model: Model, screen: string, profile: string, run: string, image: unknown) {
   const c =
@@ -162,46 +180,51 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           return json(res, 200, { ok: true })
         }
         if (path === '/api/accept') {
+          // Every part is checked before anything is written, then all are written in one
+          // transaction: a possible split is accepted whole or not at all.
           const b = await body(req)
-          const screen = text(b, 'screen')
-          const profile = text(b, 'profile')
           const run = text(b, 'run')
-          const c = captureIn(model, screen, profile, run, b.image)
-          const { target, name } = split(screen)
-          await write((store) =>
-            store.accept({
+          const at = new Date().toISOString()
+          const note = typeof b.note === 'string' && b.note ? b.note : null
+          const rows = partsOf(b).map((p) => {
+            const c = captureIn(model, p.screen, p.profile, run, p.image)
+            const { target, name } = split(p.screen)
+            return {
               target,
               screen: name,
-              profile,
+              profile: p.profile,
               image: c.image,
               tree: c.tree ?? null,
               acceptedBy: 'person',
-              at: new Date().toISOString(),
-              note: typeof b.note === 'string' && b.note ? b.note : null,
-            }),
-          )
-          log(`accepted ${screen} (${profile}) from run ${run}`)
+              at,
+              note,
+            }
+          })
+          await write((store) => store.acceptAll(rows))
+          for (const r of rows)
+            log(`accepted ${r.target}/${r.screen} (${r.profile}) from run ${run}`)
           return json(res, 200, { ok: true })
         }
         if (path === '/api/unaccept') {
           const b = await body(req)
-          const screen = text(b, 'screen')
-          const profile = text(b, 'profile')
           const run = text(b, 'run')
-          // The exact image this change accepted when the page names it; else any of the run's.
-          const images =
-            typeof b.image === 'string' && b.image
-              ? [b.image]
-              : capturesOf(model, screen, profile)
+          const parts = partsOf(b).map((p) => {
+            const { target, name } = split(p.screen)
+            // The exact image this change accepted when the page names it; else any of the run's.
+            const images = p.image
+              ? [p.image]
+              : capturesOf(model, p.screen, p.profile)
                   .filter((c) => c.run === run)
                   .map((c) => c.image)
-          const { target, name } = split(screen)
+            return { target, screen: name, profile: p.profile, images }
+          })
           let gone = 0
           await write((store) => {
-            gone = store.unaccept(target, name, profile, images)
+            gone = store.unacceptAll(parts)
           })
           if (gone === 0) throw new HttpError(404, `Nothing from run ${run} was accepted.`)
-          log(`undid the acceptance of ${screen} (${profile}) from run ${run}`)
+          for (const p of parts)
+            log(`undid the acceptance of ${p.target}/${p.screen} (${p.profile}) from run ${run}`)
           return json(res, 200, { ok: true })
         }
         if (path === '/api/label') {
