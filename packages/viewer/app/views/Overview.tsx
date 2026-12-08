@@ -8,14 +8,16 @@ import {
   changesBetween,
   commitsBetween,
   exists,
+  isAccepted,
+  isOpen,
   flowResult,
   lastRunOf,
   type Kind,
   type Plat,
 } from '../data'
 import { useApp } from '../state'
-import { FlowTitle, KindBadge, LabelPill, MoreMenu, ProfIcons, sysLabel, SysIcon } from '../ui'
-import { triFor } from './shared'
+import { Decide, FlowTitle, KindBadge, LabelPill, ProfIcons, sysLabel, SysIcon } from '../ui'
+import { CommitList, triFor } from './shared'
 
 export function Overview() {
   const app = useApp()
@@ -44,8 +46,8 @@ export function Overview() {
       else fail++
     }),
   )
-  const open = ch.filter((c) => !s.decided[c.id])
-  const bugs = ch.filter((c) => c.label === 'bug' && s.decided[c.id] !== 'accepted').length
+  const open = ch.filter(isOpen)
+  const bugs = ch.filter((c) => c.label === 'bug' && !isAccepted(c)).length
   const d = nTo - nFrom
   const KP: [string, React.ReactNode, string, string][] = [
     ['Changed', cnt('changed'), 'visual changes', 'var(--changed)'],
@@ -68,7 +70,7 @@ export function Overview() {
       'possible, a person confirms',
       'var(--merge)',
     ],
-    ['Needs review', open.length, `${bugs} labeled bug by the agent`, 'var(--gone)'],
+    ['Needs review', open.length, `${bugs} labeled bug`, 'var(--gone)'],
   ]
   const commits = commitsBetween(from, to)
   const sorted = ch
@@ -151,30 +153,10 @@ export function Overview() {
                       <div className="reason">{c.reason}</div>
                     </div>
                     <div className="acts">
-                      {!s.decided[c.id] && c.kind !== 'masked' && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onPress={() => app.decide(c.id, 'accepted')}
-                        >
-                          ✓ Accept
-                        </Button>
-                      )}
-                      <MoreMenu
-                        label={`More for ${c.screen}`}
-                        items={[
-                          ...(s.decided[c.id]
-                            ? [{ id: 'undo', text: 'Undo', run: () => app.undo(c.id) }]
-                            : c.kind !== 'masked'
-                              ? [
-                                  {
-                                    id: 'reject',
-                                    text: '✕ Reject',
-                                    danger: true,
-                                    run: () => app.decide(c.id, 'rejected'),
-                                  },
-                                ]
-                              : []),
+                      <Decide
+                        c={c}
+                        variant="secondary"
+                        extra={[
                           { id: 'open', text: 'Open the screen', run: () => app.openChange(c) },
                         ]}
                       />
@@ -296,30 +278,7 @@ export function Overview() {
               </span>
             </div>
             <div style={{ padding: '6px 16px 12px' }}>
-              {commits.length ? (
-                commits.map((c) => (
-                  <div
-                    key={c.sha}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'auto auto minmax(0,1fr)',
-                      gap: 10,
-                      alignItems: 'baseline',
-                      padding: '7px 0',
-                      borderBottom: '1px solid var(--border)',
-                      fontSize: 12.5,
-                    }}
-                  >
-                    <span className="pf">run {c.run}</span>
-                    <span className="mono faint">
-                      {c.repo}@{c.sha}
-                    </span>
-                    <span>{c.s}</span>
-                  </div>
-                ))
-              ) : (
-                <div className="empty">No commits.</div>
-              )}
+              <CommitList from={from} to={to} />
             </div>
           </div>
         </div>

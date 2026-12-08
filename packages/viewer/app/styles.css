@@ -3813,3 +3813,51 @@ ol.steps {
     flex-shrink: 1;
   }
 }
+
+/* commits between two runs (Overview, screen page) */
+.cmt {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  min-width: 0;
+}
+.cmt:last-child {
+  border-bottom: 0;
+}
+.cmt-h {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.cmt-log {
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.cmt-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+}
+/* a run's steps: what each one did, under its picture */
+.stepmeta {
+  display: grid;
+  gap: 1px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+.stepmeta .err {
+  color: var(--gone);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

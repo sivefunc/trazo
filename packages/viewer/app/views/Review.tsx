@@ -11,7 +11,11 @@ import {
 } from '@heroui/react'
 import {
   CHANGES,
+  decisionOf,
+  isAccepted,
+  isOpen,
   KINDS,
+  M,
   PROFILES,
   PROF_KEYS,
   TARGETS,
@@ -21,16 +25,7 @@ import {
   type Kind,
 } from '../data'
 import { useApp, type AppState } from '../state'
-import {
-  FlowTitle,
-  KindBadge,
-  LabelPill,
-  MoreMenu,
-  PICON,
-  profWord,
-  ProfIcons,
-  SysIcon,
-} from '../ui'
+import { FlowTitle, Decide, KindBadge, LabelPill, PICON, profWord, ProfIcons, SysIcon } from '../ui'
 import { ElRows, triFor } from './shared'
 
 export function reviewList(s: AppState) {
@@ -39,8 +34,7 @@ export function reviewList(s: AppState) {
     s.rscope === 'cmp' ? CHANGES.filter((c) => c.run > s.from && c.run <= s.to) : CHANGES.slice()
   L = L.filter(
     (c) =>
-      (f.status === 'all' ||
-        (f.status === 'open' ? !s.decided[c.id] && c.kind !== 'masked' : !!s.decided[c.id])) &&
+      (f.status === 'all' || (f.status === 'open' ? isOpen(c) : !!decisionOf(c))) &&
       (f.kind === 'all' || c.kind === f.kind) &&
       (f.label === 'all' || (f.label === 'unlabeled' ? !c.label : c.label === f.label)) &&
       (f.prof === 'all' ||
@@ -100,7 +94,7 @@ export function Review() {
   const { s, set } = app
   const L = reviewList(s)
   const sel = Math.min(s.rsel, Math.max(0, L.length - 1))
-  const open = CHANGES.filter((c) => !s.decided[c.id] && c.kind !== 'masked').length
+  const open = CHANGES.filter(isOpen).length
   const refs = useRef<Record<number, HTMLElement | null>>({})
   useEffect(() => {
     refs.current[sel]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -111,8 +105,22 @@ export function Review() {
       <div className="hero">
         <div>
           <h1 className="h1">Review</h1>
-          <div className="sub">{open} waiting for a person · the agent labels, only you accept</div>
+          <div className="sub">
+            {open} waiting for a person ·{' '}
+            {M.readOnly
+              ? 'read-only here: a person accepts in the local viewer (trazo serve)'
+              : 'agents label, only a person accepts'}
+          </div>
         </div>
+        <div className="grow" style={{ flex: 1 }} />
+        <Button
+          size="sm"
+          variant="secondary"
+          isDisabled={sel >= L.length - 1}
+          onPress={() => set({ rsel: Math.min(sel + 1, L.length - 1) })}
+        >
+          Next ↓
+        </Button>
       </div>
       <div className="filters">
         <Pick
@@ -121,7 +129,7 @@ export function Review() {
           value={s.rf.status}
           items={[
             ['open', 'Waiting for a person'],
-            ['decided', 'Decided by you'],
+            ['decided', 'Decided by a person'],
             ['all', 'Everything'],
           ]}
           onChange={(v) => rf({ status: v })}
@@ -184,18 +192,18 @@ export function Review() {
             </Tooltip>
           ))}
           <Tooltip delay={200}>
-            <ToggleButton id="site" isIconOnly aria-label="Sites, 1440 px">
+            <ToggleButton id="site" isIconOnly aria-label="Sites">
               <ToggleButtonGroup.Separator />
               <SysIcon s={TARGETS.find((t) => t.kind === 'site')?.name ?? ''} size={15} />
             </ToggleButton>
-            <Tooltip.Content>Sites, 1440 px</Tooltip.Content>
+            <Tooltip.Content>Sites</Tooltip.Content>
           </Tooltip>
         </ToggleButtonGroup>
       </div>
       <div className="rvw">
         {L.map((c, i) => {
           const t = triFor(c, 150, s.prof)
-          const decided = s.decided[c.id]
+          const accepted = isAccepted(c)
           const fl = c.flows.map(flowById)
           return (
             <Card
@@ -270,11 +278,12 @@ export function Review() {
                       )}
                     </div>
                   </div>
-                  {decided && (
+                  {accepted && (
                     <div className="agentnote">
-                      <span className="av hu">Y</span>
+                      <span className="av hu">P</span>
                       <div>
-                        <b style={{ color: 'var(--text)' }}>You</b> {decided} it in this viewer.
+                        <b style={{ color: 'var(--text)' }}>A person</b> accepted its capture from
+                        run {c.run}.
                       </div>
                     </div>
                   )}
@@ -298,34 +307,15 @@ export function Review() {
                     ? 'Trazo cannot be sure two screens are the same one. A person confirms.'
                     : c.kind === 'masked'
                       ? 'Masked areas never count as changes.'
-                      : `Accept makes run ${c.run} the new baseline for this screen.`}
+                      : c.kind === 'gone'
+                        ? 'A screen no flow reaches has nothing to accept: a person labels it.'
+                        : `Accept makes run ${c.run}'s capture the one new runs are compared with.`}
                 </span>
                 <span style={{ flex: 1 }} />
                 <button type="button" className="linkish" onClick={() => app.openChange(c)}>
                   Open screen
                 </button>
-                {(decided || c.kind !== 'masked') && (
-                  <MoreMenu
-                    label={`More for ${c.screen}`}
-                    items={
-                      decided
-                        ? [{ id: 'undo', text: 'Undo', run: () => app.undo(c.id) }]
-                        : [
-                            {
-                              id: 'reject',
-                              text: '✕ Reject',
-                              danger: true,
-                              run: () => app.decide(c.id, 'rejected'),
-                            },
-                          ]
-                    }
-                  />
-                )}
-                {!decided && c.kind !== 'masked' && (
-                  <Button size="sm" onPress={() => app.decide(c.id, 'accepted')}>
-                    ✓ Accept
-                  </Button>
-                )}
+                <Decide c={c} />
               </div>
             </Card>
           )

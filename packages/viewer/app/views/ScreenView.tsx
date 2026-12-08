@@ -2,7 +2,6 @@ import { type ReactNode, useRef } from 'react'
 import { Button, Card, Disclosure, Label, ListBox, Select, Slider, Tabs } from '@heroui/react'
 import {
   CHANGES,
-  KINDS,
   PROFILES,
   PROF_KEYS,
   SC,
@@ -12,6 +11,8 @@ import {
   clamp,
   commitsBetween,
   flowsThrough,
+  isAccepted,
+  isAcceptedImage,
   isSite,
   profFor,
   runNo,
@@ -22,7 +23,8 @@ import { capturesOf } from '../../src/model/query.ts'
 import { M } from '../data'
 import { Ghost, Shot } from '../shots'
 import { useApp, type DiffMode } from '../state'
-import { KindBadge, LabelPill, MoreMenu, PICON, profWord, SysIcon, sysLabel } from '../ui'
+import { Decide, KindBadge, LabelPill, PICON, profWord, SysIcon, sysLabel } from '../ui'
+import { CommitList } from './shared'
 
 const MODES: [DiffMode, string][] = [
   ['side', 'Side by side'],
@@ -193,9 +195,8 @@ export function ScreenView() {
   const flows = flowsThrough(n, to, pk)
   const commits = commitsBetween(from, to)
   const pkn = profFor(n, pk)
-  const history = capturesOf(M, n, pkn).filter(
-    (c, i, all) => all.findIndex((x) => x.run === c.run) === i,
-  )
+  /* one capture per run: the run's last, the one the map and the diff show */
+  const history = capturesOf(M, n, pkn).filter((c, i, all) => all[i + 1]?.run !== c.run)
   const profs = site ? [] : PROF_KEYS.filter((p) => sc.profiles.includes(p))
 
   return (
@@ -332,30 +333,15 @@ export function ScreenView() {
                         </div>
                       </div>
                     )}
-                    {c.kind !== 'masked' && !M.readOnly && (
-                      <div className="row" style={{ gap: 6 }}>
-                        {!s.decided[c.id] && (
-                          <Button size="sm" onPress={() => app.decide(c.id, 'accepted')}>
-                            ✓ Accept
-                          </Button>
-                        )}
-                        <MoreMenu
-                          label={`More for this ${KINDS[c.kind]} change`}
-                          items={
-                            s.decided[c.id]
-                              ? [{ id: 'undo', text: 'Undo', run: () => app.undo(c.id) }]
-                              : [
-                                  {
-                                    id: 'reject',
-                                    text: '✕ Reject',
-                                    danger: true,
-                                    run: () => app.decide(c.id, 'rejected'),
-                                  },
-                                ]
-                          }
-                        />
+                    {isAccepted(c) && (
+                      <div className="agentnote">
+                        <span className="av hu">P</span>
+                        <div>A person accepted its capture from run {c.run}.</div>
                       </div>
                     )}
+                    <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                      <Decide c={c} />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -414,29 +400,7 @@ export function ScreenView() {
             <Disclosure.Content>
               <Disclosure.Body>
                 <div style={{ padding: '0 16px 12px' }}>
-                  {commits.length ? (
-                    commits.map((c) => (
-                      <div
-                        key={`${c.run}${c.repo}`}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'auto auto minmax(0,1fr)',
-                          gap: 10,
-                          alignItems: 'baseline',
-                          padding: '6px 0',
-                          fontSize: 12.5,
-                        }}
-                      >
-                        <span className="pf">run {c.run}</span>
-                        <span className="mono faint">
-                          {c.repo}@{c.sha}
-                        </span>
-                        <span>{c.s}</span>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="empty">No new commits recorded.</div>
-                  )}
+                  <CommitList from={from} to={to} />
                 </div>
               </Disclosure.Body>
             </Disclosure.Content>
@@ -491,7 +455,8 @@ export function ScreenView() {
         <div className="ph">
           <h2 className="h2">History</h2>
           <span className="faint" style={{ fontSize: 12 }}>
-            one capture per run on {profWord(pkn)} · click one to compare it with the one before
+            one capture per run on {profWord(pkn)} · ✓ accepted · click one to compare it with the
+            one before
           </span>
         </div>
         <div className="film">
@@ -518,7 +483,12 @@ export function ScreenView() {
               >
                 {c && <span className="cd" style={{ background: `var(--${c.kind})` }} />}
                 <Shot hash={h.image} size={size} width={phone ? 58 : 130} alt={`${n}, run ${r}`} />
-                <span className="rl">run {r}</span>
+                <span className="rl">
+                  run {r}
+                  {isAcceptedImage(n, pkn, h.image) && (
+                    <span title="A person accepted this capture"> ✓</span>
+                  )}
+                </span>
               </button>
             )
           })}

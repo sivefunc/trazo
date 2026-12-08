@@ -58,6 +58,7 @@ export interface Change {
   label: 'bug' | 'intended' | null
   labelReason?: string
   labelBy?: string
+  labelAt?: string
   px: number | null
   reason: string
   sentences: string[]
@@ -92,6 +93,8 @@ export let CHANGES: Change[] = []
 export let CATEGORIES: Category[] = []
 export let FLOWS: Flow[] = []
 export let TARGETS: { name: string; kind: 'app' | 'site' | 'backend' }[] = []
+/** `screen|profile|image` of every accepted capture */
+let ACCEPTED = new Set<string>()
 
 const PLAT_WORD: Record<Plat, string> = { ios: 'iOS', android: 'Android', web: 'Web' }
 
@@ -183,6 +186,7 @@ export function setModel(model: Model): void {
     return Math.min(...fa.map(firstStep)) - Math.min(...fb.map(firstStep)) || a.localeCompare(b)
   })
 
+  ACCEPTED = new Set(model.accepted.map((a) => `${a.screen}|${a.profile}|${a.image}`))
   CHANGES = model.changes.map((c) => {
     const label = model.labels
       .filter(
@@ -216,7 +220,7 @@ export function setModel(model: Model): void {
       kind: c.kind,
       prof: c.profile,
       label: label?.verdict ?? null,
-      ...(label ? { labelReason: label.reason, labelBy: label.by } : {}),
+      ...(label ? { labelReason: label.reason, labelBy: label.by, labelAt: label.at } : {}),
       px: null,
       reason,
       sentences: c.sentences,
@@ -398,9 +402,66 @@ export function lastChangeRun(screen: string, upTo: number, prof: ProfKey): numb
 }
 export const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
 
-/** The commits recorded with the runs after `from`, up to `to`, where a repo moved. */
+/* ---------- decisions: only a person accepts, and only in the local viewer (spec 6.8) ---------- */
+/**
+ * What accepting a change accepts: the screen's capture in the later run (for a possible split,
+ * each new part's). A screen that is gone has no capture to accept: it is labeled instead.
+ */
+export function acceptTargets(c: Change): { screen: string; profile: string; image?: string }[] {
+  if (c.kind === 'masked' || c.kind === 'gone') return []
+  const to = runId(c.run)
+  const one = (screen: string, image?: string) =>
+    M.captures.some((x) => x.screen === screen && x.profile === c.prof && x.run === to)
+      ? [{ screen, profile: c.prof, ...(image ? { image } : {}) }]
+      : []
+  if (c.kind === 'split') return (c.parts ?? []).flatMap((p) => one(p))
+  return one(c.screen, c.raw.after)
+}
+/** Accepted: each screen it accepts has a capture from the later run among the accepted ones. */
+export function isAccepted(c: Change): boolean {
+  const T = acceptTargets(c)
+  const to = runId(c.run)
+  return (
+    T.length > 0 &&
+    T.every((t) =>
+      M.captures.some(
+        (x) =>
+          x.screen === t.screen &&
+          x.profile === t.profile &&
+          x.run === to &&
+          ACCEPTED.has(`${t.screen}|${t.profile}|${x.image}`),
+      ),
+    )
+  )
+}
+/** Whether a person accepted this very screenshot of the screen on that profile. */
+export const isAcceptedImage = (screen: string, profile: string, image: string): boolean =>
+  ACCEPTED.has(`${screen}|${profile}|${image}`)
+export const canAccept = (c: Change): boolean => !M.readOnly && acceptTargets(c).length > 0
+/**
+ * A person's decision: accepted, or a label a person gave (an agent's label is advice, not a
+ * decision). Masked changes need none.
+ */
+export function decisionOf(c: Change): 'accepted' | 'bug' | 'intended' | null {
+  if (isAccepted(c)) return 'accepted'
+  if (c.label && c.labelBy === 'person') return c.label
+  return null
+}
+export const isOpen = (c: Change): boolean => c.kind !== 'masked' && !decisionOf(c)
+
+/**
+ * The commits recorded with the runs after `from`, up to `to`, where a repo moved, each with the
+ * commits between it and the repo's commit in the run before (from `git log` at build time).
+ */
 export function commitsBetween(from: number, to: number) {
-  const out: { run: number; repo: string; sha: string; s: string }[] = []
+  const out: {
+    run: number
+    repo: string
+    sha: string
+    s: string
+    log: { id: string; subject: string }[]
+    note?: string
+  }[] = []
   for (let r = from + 1; r <= to; r++) {
     const run = M.runs[r - 1]
     const before = M.runs[r - 2]
@@ -408,11 +469,17 @@ export function commitsBetween(from: number, to: number) {
     for (const c of run.commits) {
       const prev = before?.commits.find((x) => x.repo === c.repo)
       if (prev && prev.commit === c.commit && prev.dirty === c.dirty) continue
+      const log =
+        prev && prev.commit !== c.commit
+          ? M.log?.find((l) => l.repo === c.repo && l.from === prev.commit && l.to === c.commit)
+          : undefined
       out.push({
         run: r,
         repo: c.repo,
         sha: c.commit.slice(0, 7),
         s: `${c.branch ?? ''}${c.dirty ? ' · with uncommitted changes' : ''}`,
+        log: log?.commits ?? [],
+        ...(log?.error ? { note: log.error } : {}),
       })
     }
   }

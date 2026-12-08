@@ -16,6 +16,8 @@ import { useApp } from '../state'
 import { FlowTitle, PICON, ProfIcon, SysIcon, sysLabel } from '../ui'
 
 const PLAT_ICON: Record<Plat, string> = { ios: 'phone', android: 'android', web: 'web' }
+const STEP_WORD: Record<string, string> = { ok: 'ok', failed: 'failed', 'not-run': 'not run' }
+const stepTime = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
 const RES_WORD: Record<Res, string> = {
   pass: 'passed',
   fail: 'failed',
@@ -39,6 +41,13 @@ export function RunsView() {
   const showFlow = flows.some((x) => x.f.id === s.runs.flow) ? s.runs.flow : (flows[0]?.f.id ?? '')
   const f = flowById(showFlow)
   const visit = M.visits.find((v) => v.run === R0.id && v.flow === showFlow)
+  /* a step's screen opens compared with the run before on the same profile */
+  const openStep = (screen: string) => {
+    const before = RUNS.filter((r) => r.n < runNo && r.prof === R0.prof).at(-1)?.n
+    if (runNo > 1)
+      set({ from: before ?? runNo - 1, to: runNo, ...(R0.prof ? { prof: R0.prof } : {}) })
+    app.openScreen(screen)
+  }
 
   return (
     <div className="pad">
@@ -218,7 +227,7 @@ export function RunsView() {
                       className="fi"
                       style={{ maxWidth: w + 14 }}
                       title={title}
-                      onClick={() => it.screen && app.openScreen(it.screen)}
+                      onClick={() => it.screen && openStep(it.screen)}
                     >
                       <span className="rl" style={{ fontSize: 11, color: 'var(--text-2)' }}>
                         <b>{it.step}</b>
@@ -242,6 +251,13 @@ export function RunsView() {
                           <SysIcon s={it.target} size={16} title={sysLabel(it.target)} />
                         </span>
                       )}
+                      <span className="stepmeta">
+                        <span>
+                          {sysLabel(it.target)} · {STEP_WORD[it.result] ?? it.result}
+                        </span>
+                        <span className="mono">{stepTime(it.ms)}</span>
+                        {it.error && <span className="err">{it.error}</span>}
+                      </span>
                     </button>
                   )
                 })}

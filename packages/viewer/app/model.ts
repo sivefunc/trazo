@@ -1,4 +1,4 @@
-/* The model is fetched once, before the first render. */
+/* The model is fetched before the first render, and again after a person accepts or labels. */
 import type { Model } from '../src/model/types.ts'
 import { setModel } from './data'
 

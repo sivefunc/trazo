@@ -31,12 +31,13 @@ export interface AppState {
   rsel: number
   rscope: 'all' | 'cmp'
   rf: {
-    status: 'open' | 'decided' | 'all'
+    status: 'open' | 'decided' | 'all' // decided: accepted, or labeled by a person
     kind: Kind | 'all'
     label: 'all' | 'bug' | 'intended' | 'unlabeled'
     prof: ProfKey | 'site' | 'all'
   }
-  decided: Record<string, 'accepted' | 'rejected'>
+  /** bumped when the model is fetched again, so every view reads the new one */
+  ver: number
   /* flows */
   fd: { flow: string; from: number; to: number }
   /* runs */
@@ -57,8 +58,10 @@ export interface Ctx {
   go(v: View): void
   openScreen(n: string): void
   openChange(c: Change | string): void
-  decide(id: string, how: 'accepted' | 'rejected'): void
-  undo(id: string): void
+  /** local viewer only: accept the change's later capture, undo that, or label it */
+  accept(c: Change): void
+  unaccept(c: Change): void
+  askLabel(c: Change, verdict?: 'bug' | 'intended'): void
   setCompare(f: number, t: number): void
   shift(d: number): void
   notify(

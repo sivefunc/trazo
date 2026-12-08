@@ -249,7 +249,8 @@ function MapInner() {
   const rf = useReactFlow()
   const q = search.trim().toLowerCase()
 
-  const model = useMemo(() => mapModel(from, to, pk, cmp), [from, to, pk, cmp])
+  /* s.ver: the model was fetched again after a person accepted or labeled */
+  const model = useMemo(() => mapModel(from, to, pk, cmp), [from, to, pk, cmp, s.ver])
   const { st } = model
 
   /* the strips: the picked flow, each flow of the picked category, or the first flow */
@@ -451,6 +452,26 @@ function MapInner() {
     pendingFit.current = f
     bump()
   }, [])
+  /* the canvas changed size (a resized window, a phone turned): fit again once it settles, when
+     React Flow has measured the new size too, so a strip fitted at 1280 px is not left too big */
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    let size = `${el.clientWidth}x${el.clientHeight}`
+    let t = 0
+    const ro = new ResizeObserver(() => {
+      const now = `${el.clientWidth}x${el.clientHeight}`
+      if (now === size) return
+      size = now
+      clearTimeout(t)
+      t = window.setTimeout(() => requestFit('all'), 250)
+    })
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      clearTimeout(t)
+    }
+  }, [requestFit])
   const [ci, setCi] = useState(-1)
   const [navLabel, setNavLabel] = useState('')
   const showChange = useCallback(

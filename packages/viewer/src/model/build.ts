@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { type Config, loadFlows } from '@trazo/format'
 import { objectPath } from '@trazo/store'
 import { computeChanges, type Shot } from './changes.ts'
+import { repoLogs } from './commits.ts'
 import type { Capture, Model, ModelRun, Visit } from './types.ts'
 
 export interface BuildOptions {
@@ -15,6 +16,8 @@ export interface BuildOptions {
   readOnly: boolean
   /** Write diff summaries and highlight images into the store's objects (default true). */
   cache?: boolean
+  /** Read the commits between recorded commits with `git log` (default true). */
+  gitLog?: boolean
 }
 
 interface StepRaw {
@@ -224,6 +227,57 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
     }
   })
 
+  const { labels, accepted } = readDecisions(db)
+
+  const flowResult = new Map(flowRunRows.map((f) => [`${f.run}|${f.flow}`, f.result ?? undefined]))
+  const changes = await computeChanges({
+    runs: runs.map((r) => r.id),
+    shots,
+    visits,
+    flowResult: (run, flow) => flowResult.get(`${run}|${flow}`),
+    load: async (hash) => readObject(dir, hash),
+    dir,
+    cache: opts.cache ?? true,
+  })
+
+  const repos = Object.fromEntries(
+    Object.entries(config.repos ?? {}).map(([name, d]) => [name, resolve(config.dir, d)]),
+  )
+  const log = opts.gitLog === false ? [] : await repoLogs(runs, repos)
+
+  return {
+    readOnly: opts.readOnly,
+    built: new Date().toISOString(),
+    targets: Object.values(config.targets).map((t) => ({
+      name: t.name,
+      kind: t.kind,
+      title: t.name,
+    })),
+    profiles: [...profiles].map(([key, platform]) => {
+      const first = captures.find((c) => c.profile === key)
+      const size = first ? pngSize(dir, first.image) : undefined
+      return { key, platform, label: profileLabel(key), ...(size ? { size } : {}) }
+    }),
+    runs,
+    flows,
+    screens: [...screens].map(([key, s]) => ({
+      key,
+      target: s.target,
+      name: s.name,
+      title: s.name,
+      profiles: [...s.profiles],
+    })),
+    captures,
+    visits,
+    changes,
+    labels,
+    accepted,
+    log,
+  }
+}
+
+/** The people's and agents' decisions: labels and accepted captures, oldest first. */
+export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepted'> {
   const labels = (
     db
       .prepare(
@@ -257,45 +311,16 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
     at: a.at,
     ...(a.note ? { note: a.note } : {}),
   }))
+  return { labels, accepted }
+}
 
-  const flowResult = new Map(flowRunRows.map((f) => [`${f.run}|${f.flow}`, f.result ?? undefined]))
-  const changes = await computeChanges({
-    runs: runs.map((r) => r.id),
-    shots,
-    visits,
-    flowResult: (run, flow) => flowResult.get(`${run}|${flow}`),
-    load: async (hash) => readObject(dir, hash),
-    dir,
-    cache: opts.cache ?? true,
-  })
-
-  return {
-    readOnly: opts.readOnly,
-    built: new Date().toISOString(),
-    targets: Object.values(config.targets).map((t) => ({
-      name: t.name,
-      kind: t.kind,
-      title: t.name,
-    })),
-    profiles: [...profiles].map(([key, platform]) => {
-      const first = captures.find((c) => c.profile === key)
-      const size = first ? pngSize(dir, first.image) : undefined
-      return { key, platform, label: profileLabel(key), ...(size ? { size } : {}) }
-    }),
-    runs,
-    flows,
-    screens: [...screens].map(([key, s]) => ({
-      key,
-      target: s.target,
-      name: s.name,
-      title: s.name,
-      profiles: [...s.profiles],
-    })),
-    captures,
-    visits,
-    changes,
-    labels,
-    accepted,
+/** Reads the decisions again from the store, for a model whose runs did not change. */
+export function readDecisionsFrom(storeDir: string): Pick<Model, 'labels' | 'accepted'> {
+  const db = new DatabaseSync(join(storeDir, 'store.sqlite'), { readOnly: true })
+  try {
+    return readDecisions(db)
+  } finally {
+    db.close()
   }
 }
 

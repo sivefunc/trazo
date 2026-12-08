@@ -43,6 +43,16 @@ export interface Model {
     at: string
     note?: string
   }[]
+  /** the commits between the commits the runs recorded, per repo, from `git log` at build time */
+  log: RepoLog[]
+}
+
+export interface RepoLog {
+  repo: string
+  from: string // full commit ids, as the runs recorded them
+  to: string
+  commits: { id: string; subject: string }[] // newest first
+  error?: string // why the log is missing (git failed, the repo is gone)
 }
 
 export interface ModelRun {

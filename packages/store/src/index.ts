@@ -292,6 +292,24 @@ export class Store {
       .run(a.target, a.screen, a.profile, a.image, a.tree, a.acceptedBy, a.at, a.note)
   }
 
+  /**
+   * Undoes the newest acceptance of one of these images (a person's "undo" in the viewer): the
+   * screen's accepted capture goes back to the one before. Returns how many rows went (0 or 1).
+   */
+  unaccept(target: string, screen: string, profile: string, images: string[]): number {
+    if (images.length === 0) return 0
+    const marks = images.map(() => '?').join(', ')
+    const r = this.db
+      .prepare(
+        `DELETE FROM accepted WHERE rowid = (
+           SELECT rowid FROM accepted
+           WHERE target = ? AND screen = ? AND profile = ? AND image IN (${marks})
+           ORDER BY at DESC, rowid DESC LIMIT 1)`,
+      )
+      .run(target, screen, profile, ...images)
+    return Number(r.changes)
+  }
+
   addLabel(l: LabelRow): void {
     this.db
       .prepare(

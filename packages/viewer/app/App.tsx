@@ -6,6 +6,8 @@ import {
   ListBox,
   Modal,
   Select,
+  TextArea,
+  TextField,
   Toast,
   ToggleButton,
   ToggleButtonGroup,
@@ -13,8 +15,11 @@ import {
   toast,
 } from '@heroui/react'
 import {
+  acceptTargets,
   CHANGES,
+  canAccept,
   FLOWS,
+  isAccepted,
   isSite,
   M,
   PROF_KEYS,
@@ -22,6 +27,7 @@ import {
   platWord,
   RUNS,
   clamp,
+  runId,
   type Change,
   type ProfKey,
 } from './data'
@@ -34,6 +40,25 @@ import { ScreenView } from './views/ScreenView'
 import { FlowsView } from './views/FlowsView'
 import { RunsView } from './views/RunsView'
 import { AgentView } from './views/AgentView'
+import { loadModel } from './model'
+
+/** The local server's write routes (`trazo serve`); a hosted viewer has none. */
+async function post(path: string, body: Record<string, unknown>): Promise<void> {
+  const res = await fetch(`api/${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.ok) return
+  const j = (await res.json().catch(() => ({}))) as { error?: string }
+  throw new Error(j.error ?? `${res.status} ${res.statusText}`)
+}
+
+interface LabelAsk {
+  c: Change
+  verdict: 'bug' | 'intended'
+  reason: string
+}
 
 function loadDir(): 'RIGHT' | 'DOWN' {
   try {
@@ -76,14 +101,14 @@ function initial(): AppState {
     dir: loadDir(),
     drawer: false,
     mapWhole: false,
-    screen: CHANGES.at(-1)?.screen ?? Object.keys(M.screens)[0] ?? '',
+    screen: CHANGES.at(-1)?.screen ?? M.screens[0]?.key ?? '',
     mode: 'highlight',
     fade: 50,
     swipe: 50,
     rsel: 0,
     rscope: 'all',
     rf: { status: 'open', kind: 'all', label: 'all', prof: 'all' },
-    decided: {},
+    ver: 0,
     fd: { flow, from, to },
     runs: { run: last?.n ?? 1, plat: last?.plat ?? 'web', step: 1, flow },
   }
@@ -104,6 +129,8 @@ export function App() {
     return { ...initial(), view: VIEWS.includes(h) ? h : 'overview' }
   })
   const [help, setHelp] = useState(false)
+  const [ask, setAsk] = useState<LabelAsk | null>(null)
+  const busy = useRef(false)
   const mapApi = useRef<MapApi | null>(null)
   const sRef = useRef(s)
   sRef.current = s
@@ -125,6 +152,48 @@ export function App() {
       }
     },
     [set],
+  )
+  /** Writes through the server, then reads the model again so every view shows the decision. */
+  const write = useCallback(
+    async (f: () => Promise<void>): Promise<boolean> => {
+      busy.current = true
+      try {
+        await f()
+        await loadModel()
+        set((p) => ({ ver: p.ver + 1 }))
+        return true
+      } catch (e) {
+        notify('Not saved', e instanceof Error ? e.message : String(e), 'danger')
+        // Part of a split may have been written: show what the store holds now.
+        await loadModel().catch(() => {})
+        set((p) => ({ ver: p.ver + 1 }))
+        return false
+      } finally {
+        busy.current = false
+      }
+    },
+    [set, notify],
+  )
+  const saveLabel = useCallback(
+    (a: LabelAsk) => {
+      const reason = a.reason.trim()
+      if (!reason || busy.current) return
+      void write(() =>
+        post('label', {
+          screen: a.c.screen,
+          profile: a.c.prof,
+          from: a.c.raw.from,
+          to: a.c.raw.to,
+          verdict: a.verdict,
+          reason,
+        }),
+      ).then((ok) => {
+        if (!ok) return
+        setAsk(null)
+        notify(`Labeled ${a.c.screen} ${a.verdict}`, reason)
+      })
+    },
+    [write, notify],
   )
   const ctx = useMemo<Ctx>(
     () => ({
@@ -148,30 +217,37 @@ export function App() {
         go('screen')
         notify(`Run ${c.prev} → ${c.run}`, profWord(c.prof))
       },
-      decide: (id, how) => {
-        const c = CHANGES.find((x) => x.id === id)
-        if (!c) return
-        set((p) => ({ decided: { ...p.decided, [id]: how } }))
-        if (how === 'accepted')
-          notify(
-            `✓ Accepted ${c.screen}`,
-            `Run ${c.run} is the new baseline · local viewer only`,
-            'success',
-          )
-        else
-          notify(
-            `✕ Rejected ${c.screen}`,
-            `Stays a bug; the baseline keeps run ${c.prev} · local viewer only`,
-            'danger',
-          )
-      },
-      undo: (id) => {
-        set((p) => {
-          const d = { ...p.decided }
-          delete d[id]
-          return { decided: d }
+      accept: (c) => {
+        if (!canAccept(c) || busy.current) return
+        void write(async () => {
+          for (const t of acceptTargets(c))
+            await post('accept', {
+              screen: t.screen,
+              profile: t.profile,
+              run: runId(c.run),
+              image: t.image,
+            })
+        }).then((ok) => {
+          if (ok)
+            notify(
+              `✓ Accepted ${c.screen}`,
+              `Its capture from run ${c.run} is now the one new runs are compared with`,
+              'success',
+            )
         })
-        notify('Undone')
+      },
+      unaccept: (c) => {
+        if (M.readOnly || !isAccepted(c) || busy.current) return
+        void write(async () => {
+          for (const t of acceptTargets(c))
+            await post('unaccept', { screen: t.screen, profile: t.profile, run: runId(c.run) })
+        }).then((ok) => {
+          if (ok) notify('Undone', `${c.screen} is back to its earlier accepted capture`)
+        })
+      },
+      askLabel: (c, verdict) => {
+        if (M.readOnly || c.kind === 'masked') return
+        setAsk({ c, verdict: verdict ?? c.label ?? 'bug', reason: '' })
       },
       setCompare: (f, t) =>
         set((p) => {
@@ -192,7 +268,7 @@ export function App() {
           return f < 1 || t > RUNS.length ? {} : { from: f, to: t }
         }),
     }),
-    [s, set, go, notify],
+    [s, set, go, notify, write],
   )
 
   /* theme: HeroUI reads data-theme / class on <html> */
@@ -231,9 +307,13 @@ export function App() {
         if (k === 'k') set({ rsel: clamp(st.rsel - 1, 0, Math.max(0, L.length - 1)) })
         if (k === 'a' || k === 'x') {
           const c = L[st.rsel]
-          if (c && !st.decided[c.id] && c.kind !== 'masked') {
-            ctx.decide(c.id, k === 'a' ? 'accepted' : 'rejected')
+          if (c && k === 'a' && canAccept(c) && !isAccepted(c)) {
+            ctx.accept(c)
             if (st.rf.status !== 'open') set({ rsel: clamp(st.rsel + 1, 0, L.length - 1) })
+          }
+          if (c && k === 'x') {
+            e.preventDefault()
+            ctx.askLabel(c, 'bug')
           }
         }
         if (k === 'Enter' && !t.closest?.('button')) {
@@ -453,7 +533,7 @@ export function App() {
                     [
                       'Review',
                       <>
-                        <K>J</K> <K>K</K> next / previous · <K>A</K> accept · <K>X</K> reject ·{' '}
+                        <K>J</K> <K>K</K> next / previous · <K>A</K> accept · <K>X</K> label bug ·{' '}
                         <K>Enter</K> open
                       </>,
                     ],
@@ -485,6 +565,64 @@ export function App() {
                 ))}
               </div>
             </Modal.Body>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+      <Modal.Backdrop isOpen={!!ask} onOpenChange={(o) => !o && setAsk(null)}>
+        <Modal.Container>
+          <Modal.Dialog className="sm:max-w-[480px]">
+            <Modal.CloseTrigger />
+            <Modal.Header>
+              <Modal.Heading>Label this change</Modal.Heading>
+            </Modal.Header>
+            {ask && (
+              <Modal.Body>
+                <p className="muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
+                  <span className="mono">{ask.c.screen}</span> · run {ask.c.prev} → {ask.c.run} ·{' '}
+                  {profWord(ask.c.prof)}
+                </p>
+                <ToggleButtonGroup
+                  aria-label="Verdict"
+                  size="sm"
+                  selectionMode="single"
+                  disallowEmptySelection
+                  selectedKeys={[ask.verdict]}
+                  onSelectionChange={(k) => {
+                    const v = [...k][0]
+                    if (v === 'bug' || v === 'intended') setAsk({ ...ask, verdict: v })
+                  }}
+                >
+                  <ToggleButton id="intended">Intended</ToggleButton>
+                  <ToggleButton id="bug">
+                    <ToggleButtonGroup.Separator />
+                    Bug
+                  </ToggleButton>
+                </ToggleButtonGroup>
+                <TextField
+                  className="mt-3"
+                  value={ask.reason}
+                  onChange={(v) => setAsk({ ...ask, reason: v })}
+                  isRequired
+                  autoFocus
+                >
+                  <Label>Why</Label>
+                  <TextArea rows={3} placeholder="What a person reading the history should know" />
+                </TextField>
+              </Modal.Body>
+            )}
+            <Modal.Footer>
+              <Button variant="secondary" onPress={() => setAsk(null)}>
+                Cancel
+              </Button>
+              <Button
+                isDisabled={!ask?.reason.trim()}
+                onPress={() => {
+                  if (ask) saveLabel(ask)
+                }}
+              >
+                Save label
+              </Button>
+            </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

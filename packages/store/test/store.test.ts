@@ -61,3 +61,27 @@ test('a step without a screen is stored but makes no screen; reopening keeps the
   assert.equal(again.screens().length, 1)
   again.close()
 })
+
+test('undoing an acceptance removes only the newest one of those images', () => {
+  const store = openStore(join(dir, 'unaccept'))
+  const row = (image: string, at: string) => ({
+    target: 'mobile',
+    screen: 'home',
+    profile: 'web-390',
+    image,
+    tree: null,
+    acceptedBy: 'person',
+    at,
+    note: null,
+  })
+  store.accept(row('old', '2026-12-01T00:00:00.000Z'))
+  store.accept(row('new', '2026-12-02T00:00:00.000Z'))
+  store.accept(row('new', '2026-12-03T00:00:00.000Z'))
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 1)
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.at, '2026-12-02T00:00:00.000Z')
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 1)
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.image, 'old')
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 0)
+  assert.equal(store.unaccept('mobile', 'home', 'web-390', []), 0)
+  store.close()
+})

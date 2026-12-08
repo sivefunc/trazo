@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { type Change, isSite, type ProfKey, runAt, SC, sizeOf } from '../data'
+import { type Change, commitsBetween, isSite, type ProfKey, runAt, SC, sizeOf } from '../data'
 import { Ghost, Shot, ShotAt } from '../shots'
 
 /* the app profile a change is shown with: its own, or the run's for a site's change */
@@ -171,4 +171,36 @@ export function ElRows({ c }: { c: Change }) {
     )
   if (!c.sentences.length) return row('pixels', c.reason)
   return <>{c.sentences.map((t, i) => row(String(i + 1), t, i))}</>
+}
+
+/* the commits between two runs: where each repo moved, and the commits git log found in between */
+export function CommitList({ from, to }: { from: number; to: number }) {
+  const list = commitsBetween(from, to)
+  if (!list.length) return <div className="empty">No new commits recorded.</div>
+  return (
+    <>
+      {list.map((c) => (
+        <div key={`${c.run}|${c.repo}`} className="cmt">
+          <div className="cmt-h">
+            <span className="pf">run {c.run}</span>
+            <span className="mono faint">
+              {c.repo}@{c.sha}
+            </span>
+            <span>{c.s}</span>
+          </div>
+          {c.log.length > 0 && (
+            <ul className="cmt-log">
+              {c.log.slice(0, 8).map((l) => (
+                <li key={l.id}>
+                  <span className="mono faint">{l.id.slice(0, 7)}</span> {l.subject}
+                </li>
+              ))}
+              {c.log.length > 8 && <li className="faint">and {c.log.length - 8} more</li>}
+            </ul>
+          )}
+          {c.note && <div className="faint cmt-note">No commit list: {c.note}</div>}
+        </div>
+      ))}
+    </>
+  )
 }

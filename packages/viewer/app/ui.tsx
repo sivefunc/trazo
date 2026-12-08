@@ -2,7 +2,10 @@
 import { Button, Chip, Dropdown, Kbd, Label } from '@heroui/react'
 import type { ReactNode } from 'react'
 import {
+  canAccept,
+  isAccepted,
   KINDS,
+  M,
   PROFILES,
   SC,
   TARGETS,
@@ -18,18 +21,11 @@ export function KindBadge({ k }: { k: Kind }) {
 }
 
 export function LabelPill({ c }: { c: Change }) {
-  const { s } = useApp()
-  const d = s.decided[c.id]
-  if (d === 'accepted')
+  useApp() // re-render after the model is fetched again
+  if (isAccepted(c))
     return (
       <Chip size="sm" color="accent" variant="soft">
-        ✓ accepted by you
-      </Chip>
-    )
-  if (d === 'rejected')
-    return (
-      <Chip size="sm" color="danger" variant="soft">
-        ✕ rejected by you
+        ✓ accepted
       </Chip>
     )
   if (c.kind === 'masked')
@@ -45,9 +41,60 @@ export function LabelPill({ c }: { c: Change }) {
       </Chip>
     )
   return (
-    <Chip size="sm" color={c.label === 'bug' ? 'danger' : 'success'} variant="soft">
+    <Chip
+      size="sm"
+      color={c.label === 'bug' ? 'danger' : 'success'}
+      variant="soft"
+      title={c.labelBy === 'person' ? 'Labeled by a person' : 'Labeled by an agent'}
+    >
       {c.label}
+      {c.labelBy === 'person' ? ' · person' : ''}
     </Chip>
+  )
+}
+
+/**
+ * A change's actions: Accept as the main one; labeling and undo in "⋯". In a hosted (read-only)
+ * viewer only the `extra` items are left, or nothing.
+ */
+export function Decide({
+  c,
+  extra = [],
+  variant = 'primary',
+}: {
+  c: Change
+  extra?: { id: string; text: string; danger?: boolean; run(): void }[]
+  variant?: 'primary' | 'secondary'
+}) {
+  const app = useApp()
+  if (M.readOnly || c.kind === 'masked')
+    return extra.length ? <MoreMenu label={`More for ${c.screen}`} items={extra} /> : null
+  const accepted = isAccepted(c)
+  const items = [
+    ...(accepted ? [{ id: 'undo', text: 'Undo accept', run: () => app.unaccept(c) }] : []),
+    {
+      id: 'bug',
+      text: 'Label as bug…',
+      danger: true,
+      run: () => app.askLabel(c, 'bug'),
+    },
+    { id: 'intended', text: 'Label as intended…', run: () => app.askLabel(c, 'intended') },
+    ...extra,
+  ]
+  return (
+    <>
+      <MoreMenu label={`More for ${c.screen}`} items={items} />
+      {!accepted && canAccept(c) && (
+        <Button
+          size="sm"
+          variant={variant}
+          onPress={() => app.accept(c)}
+          aria-label={`Accept ${c.screen}, run ${c.run}`}
+        >
+          ✓ Accept
+        </Button>
+      )}
+    </>
   )
 }
 

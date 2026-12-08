@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url'
 import type { Config } from '@trazo/format'
 import { objectPath, openStore } from '@trazo/store'
 import sharp from 'sharp'
-import { buildModel, storeDirOf } from '../model/build.ts'
+import { buildModel, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
-import { latestIn } from '../model/query.ts'
+import { capturesOf, latestIn } from '../model/query.ts'
 import type { Model } from '../model/types.ts'
 
 export interface ServeOptions {
@@ -101,6 +101,16 @@ function split(screen: string): { target: string; name: string } {
   return { target: screen.slice(0, i), name: screen.slice(i + 1) }
 }
 
+/** The capture a person accepts: the one with that image in the run, else the run's last one. */
+function captureIn(model: Model, screen: string, profile: string, run: string, image: unknown) {
+  const c =
+    typeof image === 'string' && image
+      ? capturesOf(model, screen, profile).find((x) => x.run === run && x.image === image)
+      : latestIn(model, screen, profile, run)
+  if (!c) throw new HttpError(404, `No such capture of ${screen} on ${profile} in run ${run}.`)
+  return c
+}
+
 export async function serve(opts: ServeOptions): Promise<Served> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
@@ -112,7 +122,11 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     model = await build()
     modelJson = JSON.stringify(model)
   }
-  /** Writes through the store's own functions; the store is opened only for the write. */
+  /**
+   * Writes through the store's own functions; the store is opened only for the write. Accept
+   * and label change only the decisions, so only those are read again (a full build redoes the
+   * flow diffs and takes seconds).
+   */
   const write = async (f: (store: ReturnType<typeof openStore>) => void) => {
     const store = openStore(dir)
     try {
@@ -120,7 +134,8 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     } finally {
       store.close()
     }
-    await rebuild()
+    model = { ...model, ...readDecisionsFrom(dir) }
+    modelJson = JSON.stringify(model)
   }
 
   const server = createServer(async (req, res) => {
@@ -141,8 +156,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           const screen = text(b, 'screen')
           const profile = text(b, 'profile')
           const run = text(b, 'run')
-          const c = latestIn(model, screen, profile, run)
-          if (!c) throw new HttpError(404, `No capture of ${screen} on ${profile} in run ${run}.`)
+          const c = captureIn(model, screen, profile, run, b.image)
           const { target, name } = split(screen)
           await write((store) =>
             store.accept({
@@ -157,6 +171,23 @@ export async function serve(opts: ServeOptions): Promise<Served> {
             }),
           )
           log(`accepted ${screen} (${profile}) from run ${run}`)
+          return json(res, 200, { ok: true })
+        }
+        if (path === '/api/unaccept') {
+          const b = await body(req)
+          const screen = text(b, 'screen')
+          const profile = text(b, 'profile')
+          const run = text(b, 'run')
+          const images = capturesOf(model, screen, profile)
+            .filter((c) => c.run === run)
+            .map((c) => c.image)
+          const { target, name } = split(screen)
+          let gone = 0
+          await write((store) => {
+            gone = store.unaccept(target, name, profile, images)
+          })
+          if (gone === 0) throw new HttpError(404, `Nothing from run ${run} was accepted.`)
+          log(`undid the acceptance of ${screen} (${profile}) from run ${run}`)
           return json(res, 200, { ok: true })
         }
         if (path === '/api/label') {
