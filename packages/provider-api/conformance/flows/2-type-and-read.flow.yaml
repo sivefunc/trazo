@@ -1,0 +1,12 @@
+# Tap by visible text, type into a field, read the field back.
+name: type-and-read
+title: Type into a field and read it back
+steps:
+  - on: app
+    screen: login
+    do:
+      - tap: 'I have an account'
+      - type: { into: { id: login-name }, text: Ana }
+    expect:
+      - text: { of: { id: login-name }, equals: Ana }
+    landmarks: ['Welcome back', { id: login-pin }, { id: login-submit }]

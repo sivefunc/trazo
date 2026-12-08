@@ -1,0 +1,56 @@
+import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+
+export interface ProviderInfo {
+  name: string // "maestro", "playwright"
+  version: string // of the underlying tool
+  platforms: Platform[]
+  actions: string[] // action kinds it can run: tap, click, type, scroll, swipe, back, upload, wait, open
+  selectors: ('text' | 'id')[]
+}
+
+export interface StartOptions {
+  device?: string // simulator udid or emulator serial; required on ios and android
+  runDir: string // where the session may write files (logs)
+  log: (line: string) => void
+  configDir: string // upload paths are relative to it
+}
+
+export interface Provider {
+  info(): Promise<ProviderInfo>
+  start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session>
+}
+
+export interface StepResult {
+  ok: boolean
+  error?: string // one sentence
+  ms: number
+  url?: string // route or URL after the step, when the provider knows it
+  log?: string[] // the last log lines
+}
+
+export interface ReplayFile {
+  file: string // a file name, written to the run folder
+  content: string
+}
+
+export interface Session {
+  profile: string // for example "ios-iphone-17-pro", "android-pixel-7", "web-390", "site-1440"
+  /** Start of each flow: the app fresh (state cleared); a site: a new context, logged out. */
+  relaunch(): Promise<void>
+  /** Runs `open`, `do` and `expect` of one step, with `${name}` already substituted or in `values`. */
+  step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>
+  screenshot(): Promise<Uint8Array> // PNG
+  tree(): Promise<ElementNode>
+  /** For `save:`; '' when the element has no text. Throws when the element is not found. */
+  read(selector: Selector): Promise<string>
+  replay(steps: ResolvedStep[]): ReplayFile | undefined
+  stop(): Promise<void>
+}
+
+export interface ElementNode {
+  role: string
+  text?: string
+  id?: string
+  bounds?: [x: number, y: number, w: number, h: number]
+  children: ElementNode[]
+}

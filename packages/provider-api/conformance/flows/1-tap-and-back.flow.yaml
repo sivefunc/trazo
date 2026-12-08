@@ -1,0 +1,21 @@
+# Tap by id, land on the next screen, go back. `landmarks` are what each screen must contain.
+name: tap-and-back
+title: Tap a button by its id, see the next screen, and go back
+steps:
+  - on: app
+    screen: welcome
+    landmarks: ['Are you already registered?', { id: welcome-new }]
+  - on: app
+    screen: intro-1
+    do:
+      - tap: { id: welcome-new }
+    expect:
+      - visible: { id: intro-next }
+    landmarks: ['Tell us what happened', { id: intro-next }, { id: intro-skip }]
+  - on: app
+    screen: welcome
+    do:
+      - back
+    expect:
+      - visible: 'Are you already registered?'
+    landmarks: ['Are you already registered?', { id: welcome-new }]

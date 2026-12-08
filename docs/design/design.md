@@ -230,7 +230,7 @@ Rules:
 
 The engine never calls Maestro or Playwright directly. It talks to **providers** through one interface. Maestro and Playwright are the only v1 providers and the goal, but a provider for Selenium / WebDriver, raw ADB, `xcrun simctl` or the Chrome DevTools Protocol must be addable later without touching the format, runner, store, diff or viewer.
 
-Interface, in `packages/provider-api` (TypeScript; the shape is the decision, not the names):
+Interface, in `packages/provider-api` (TypeScript; the shape is the decision, not the names). As built:
 
 ```ts
 type Platform = "ios" | "android" | "web";
@@ -239,21 +239,27 @@ interface ProviderInfo {
   name: string;                 // "maestro", "playwright"
   version: string;              // of the underlying tool
   platforms: Platform[];
-  actions: ActionKind[];        // which IR actions it can run, per the shared vocabulary
-  selectors: SelectorKind[];    // "text" | "id" | "testId" | ...
+  actions: string[];            // action kinds it can run: tap, click, type, scroll, swipe, back, upload, wait, open
+  selectors: ("text" | "id")[];
 }
+
+interface StartOptions { device?: string; runDir: string; log: (line: string) => void; configDir: string }
 
 interface Provider {
   info(): Promise<ProviderInfo>;
   start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session>;
 }
 
+interface StepResult { ok: boolean; error?: string; ms: number; url?: string; log?: string[] }
+
 interface Session {
-  step(step: ResolvedStep): Promise<StepResult>;          // runs one step's actions and expects
+  profile: string;                                         // "ios-iphone-17-pro", "android-pixel-7", "web-390", "site-1440"
+  relaunch(): Promise<void>;                               // start of each flow: the app fresh, a site logged out
+  step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>; // `open`, `do` and `expect` of one step
   screenshot(): Promise<Uint8Array>;                       // PNG
   tree(): Promise<ElementNode>;                            // normalized element tree
-  read(selector: Selector): Promise<string>;               // for save:
-  replay(steps: ResolvedStep[]): ReplayFile | undefined;   // a standalone file, if the provider has one
+  read(selector: Selector): Promise<string>;               // for save:; '' when the element has no text
+  replay(steps: ResolvedStep[]): { file: string; content: string } | undefined; // a standalone file, if the provider has one
   stop(): Promise<void>;
 }
 
@@ -266,10 +272,12 @@ interface ElementNode {
 }
 ```
 
+- `relaunch()` is the one addition to the first shape: each flow starts from a clean app, and within a flow the app is never restarted. The anti-goal "the app visibly restarts in the middle of a scenario" is about a scenario, which is one flow.
+- The tree helpers every provider shares live in `provider-api` too: `collapse` (drops nodes with no text and no id that have one child or none; every named node stays, in order), `findBy` (id first, then the whole text ignoring case), `textOf` and `toText` (one indented line per node, for logs and text diffs).
 - `flows.config.yaml` picks the provider per platform. Default: `ios: maestro`, `android: maestro`, `web: playwright`.
 - `validate` checks every action and selector against `info()` of the providers configured for the platforms the flow can run on.
 - Each provider normalizes its own element tree into `ElementNode` (dropping volatile refs). Nothing downstream ever sees Maestro JSON or Playwright ARIA YAML.
-- A **conformance suite** (a fixed set of flows over the sample app, plus expected trees) defines a working provider. A new provider is done when it passes.
+- A **conformance suite** (a fixed set of flows over the sample app in `packages/provider-api/conformance/flows/`; each step's `landmarks` are what its screen must contain) defines a working provider. A new provider is done when every check of `runConformance` passes on its platforms.
 - Providers are separate packages (`provider-maestro`, `provider-playwright`). The core depends only on `provider-api`.
 
 The two v1 providers:

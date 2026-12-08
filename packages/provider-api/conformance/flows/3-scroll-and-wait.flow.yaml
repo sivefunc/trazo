@@ -1,0 +1,19 @@
+# Scroll to an element and wait for it, on a screen reached without the API.
+name: scroll-and-wait
+title: Scroll to a button and wait for it
+steps:
+  - on: app
+    screen: for-whom
+    do:
+      - tap: { id: welcome-new }
+      - tap: { id: intro-skip }
+    landmarks: ['Who is the request for?', { id: for-whom-me }]
+  - on: app
+    screen: id-document
+    do:
+      - tap: { id: for-whom-me }
+      - type: { into: { id: your-name }, text: Ana }
+      - tap: { id: your-continue }
+      - scroll: { to: { id: id-continue } }
+      - wait: { for: { id: id-continue }, timeout: 5000 }
+    landmarks: ['Identification', { id: id-number }, { id: id-continue }]
