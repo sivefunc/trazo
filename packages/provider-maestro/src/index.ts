@@ -260,7 +260,7 @@ class PhoneSession implements Session {
     await stopDriver(this.setup.platform, this.setup.device)
       .then((pids) => {
         if (pids.length > 0)
-          this.setup.log(`Maestro's iOS driver was still running (pid ${pids.join(', ')}); stopped`)
+          this.setup.log(`Maestro's driver was still running (pid ${pids.join(', ')}); stopped`)
       })
       .catch((e: unknown) =>
         this.setup.log(`Maestro's driver could not be checked: ${firstLine(e)}`),

@@ -6,7 +6,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { driversFor, prepare, restore, type Saved } from '../src/device.ts'
+import { driversFor, prepare, restore, type Saved, stopDriver } from '../src/device.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'trazo-adb-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -21,6 +21,7 @@ if [ "$4" = settings ] && [ "$5" = get ]; then
     *) echo null ;;
   esac
 fi
+if [ "$4" = pidof ] && [ -f "${dir}/driver-up" ]; then echo 8676; fi
 `,
 )
 chmodSync(join(dir, 'adb'), 0o755)
@@ -55,4 +56,21 @@ test('finds the Maestro iOS drivers left for one simulator, and only those', () 
     '',
   ].join('\n')
   assert.deepEqual(driversFor(ps, udid), [42046])
+})
+
+test('on Android, a driver left on the device is force-stopped, and nothing is done when none is', async () => {
+  writeFileSync(calls, '')
+  assert.deepEqual(await stopDriver('android', 'emulator-5554'), [])
+  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), [
+    '-s emulator-5554 shell pidof dev.mobile.maestro dev.mobile.maestro.test',
+  ])
+
+  writeFileSync(join(dir, 'driver-up'), '')
+  writeFileSync(calls, '')
+  assert.deepEqual(await stopDriver('android', 'emulator-5554'), [8676])
+  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), [
+    '-s emulator-5554 shell pidof dev.mobile.maestro dev.mobile.maestro.test',
+    '-s emulator-5554 shell am force-stop dev.mobile.maestro',
+    '-s emulator-5554 shell am force-stop dev.mobile.maestro.test',
+  ])
 })

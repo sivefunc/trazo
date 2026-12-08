@@ -177,9 +177,28 @@ const alive = (pid: number) => {
   }
 }
 
-/** Stops a Maestro iOS driver left running for this simulator; nothing on Android. */
+/** Maestro's Android driver: its app and its test app, which hosts the instrumentation. */
+const ANDROID_DRIVER = ['dev.mobile.maestro', 'dev.mobile.maestro.test']
+
+/**
+ * Stops a Maestro driver left running for this device: on iOS the `xcodebuild` above, on Android
+ * the driver's apps on the device (an interrupted run leaves `dev.mobile.maestro` running there).
+ * Returns the pids it found.
+ */
 export async function stopDriver(platform: PhonePlatform, device: string): Promise<number[]> {
-  if (platform !== 'ios') return []
+  if (platform === 'android') {
+    const pids = (
+      await out('adb', ['-s', device, 'shell', 'pidof', ...ANDROID_DRIVER]).catch(() => '')
+    )
+      .split(/\s+/)
+      .filter((p) => /^\d+$/.test(p))
+      .map(Number)
+    if (pids.length > 0) {
+      for (const app of ANDROID_DRIVER)
+        await out('adb', ['-s', device, 'shell', 'am', 'force-stop', app])
+    }
+    return pids
+  }
   const pids = driversFor(await out('ps', ['-A', '-o', 'pid=,command=']), device)
   for (const pid of pids) {
     try {
