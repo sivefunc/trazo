@@ -26,6 +26,9 @@ steps:
       - tap: { id: login-submit }
     expect:
       - text: { of: { id: login-error }, equals: Wrong name or PIN }
+    # The PIN field keeps the focus, and on Android its cursor blinks: half the captures have it.
+    # Masks apply on every platform; the field holds what this step typed.
+    mask: [{ id: login-pin }]
 
   - on: mobile
     screen: home
