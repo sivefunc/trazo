@@ -119,3 +119,14 @@ test('the replay file relaunches the app at the start of each flow', () => {
     { tapOn: { id: 'c' } },
   ])
 })
+
+test('the replay writes a piece in its text form when the run needed the text', () => {
+  const tap = step({ index: 1, do: [{ tap: { id: 'b' } }, { tap: { id: 'a', text: 'Next' } }] })
+  const yaml = replayFlow('dev.example', [[tap]], android, (s) =>
+    s === tap ? new Set([1]) : undefined,
+  )
+  assert.deepEqual(parse(yaml.split('---\n')[1] ?? '').slice(1), [
+    { tapOn: { id: 'b' } },
+    { tapOn: 'Next' },
+  ])
+})

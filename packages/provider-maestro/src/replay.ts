@@ -1,5 +1,6 @@
 // A plain Maestro flow with every step as it ran, for `maestro test` by hand. Steps arrive with
-// their values filled in. Each flow starts with a fresh app.
+// their values filled in. Each flow starts with a fresh app. A piece that passed through the text
+// of an `{ id, text }` selector is written in its text form, as it ran.
 
 import type { ResolvedStep } from '@trazo/format'
 import {
@@ -11,7 +12,15 @@ import {
   launchApp,
 } from './compile.ts'
 
-export function replayFlow(appId: string, flows: ResolvedStep[][], ctx: CompileContext): string {
+/** For a step, the pieces (by index) that ran in their text form; none when left out. */
+export type UsedText = (step: ResolvedStep) => ReadonlySet<number> | undefined
+
+export function replayFlow(
+  appId: string,
+  flows: ResolvedStep[][],
+  ctx: CompileContext,
+  usedText: UsedText = () => undefined,
+): string {
   const commands: Command[] = []
   for (const steps of flows) {
     if (steps.length > 0) commands.push(launchApp(appId))
@@ -22,8 +31,10 @@ export function replayFlow(appId: string, flows: ResolvedStep[][], ctx: CompileC
       } catch {
         continue // validate keeps unsupported actions out; nothing to replay
       }
-      for (const p of pieces) {
-        if (p.kind === 'run') commands.push(...p.commands)
+      const text = usedText(step)
+      for (const [i, p] of pieces.entries()) {
+        if (p.kind === 'run')
+          commands.push(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
           commands.push({

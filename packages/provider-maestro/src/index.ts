@@ -115,6 +115,8 @@ class PhoneSession implements Session {
   private maestro: Maestro | undefined
   private setup: Setup
   private ctx: CompileContext
+  /** Per step as the runner passed it: the pieces that only passed through their text. */
+  private usedText = new WeakMap<ResolvedStep, Set<number>>()
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
@@ -164,7 +166,7 @@ class PhoneSession implements Session {
         return `${capital(what ?? 'The step')}: ${firstLine(e)}`
       }
     }
-    for (const p of pieces) {
+    for (const [i, p] of pieces.entries()) {
       if (p.kind === 'run' && p.fallback === undefined) {
         batch.push(p)
         continue
@@ -182,6 +184,9 @@ class PhoneSession implements Session {
           } catch (e2) {
             return done(`${capital(p.what)}: not found by id or by text: ${firstLine(e2)}`)
           }
+          const used = this.usedText.get(step) ?? new Set<number>()
+          used.add(i)
+          this.usedText.set(step, used)
         }
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
@@ -226,7 +231,7 @@ class PhoneSession implements Session {
     if (flows.every((f) => f.length === 0)) return undefined
     return {
       file: `replay-${this.setup.target.name}-${this.setup.platform}.yaml`,
-      content: replayFlow(this.setup.appId, flows, this.ctx),
+      content: replayFlow(this.setup.appId, flows, this.ctx, (s) => this.usedText.get(s)),
     }
   }
 
