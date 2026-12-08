@@ -172,6 +172,15 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
       [idB, runB],
     ] as const)
       if (!r) throw new UsageError(`There is no run \`${id}\`; \`trazo runs\` lists them.`)
+    // Runs of two platforms share no screen profile: every screen would read removed and added.
+    if (runA && runB && runA.platform !== runB.platform)
+      throw new UsageError(
+        `Run \`${idA}\` is ${runA.platform} and run \`${idB}\` is ${runB.platform}; diff compares two runs of one platform.`,
+      )
+    if (runA && runB && runA.started > runB.started)
+      console.error(
+        `Note: run A (\`${idA}\`) started after run B (\`${idB}\`); B is read as the newer run.`,
+      )
     const stepsA = store.steps(idA)
     const stepsB = store.steps(idB)
     const flowsA = store.flowRuns(idA)

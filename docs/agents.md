@@ -97,6 +97,9 @@ trazo diff <older run> <newer run> $C
 trazo diff <older run> <newer run> --flow new-request --screen mobile/new-review $C
 ```
 
+Both runs must be of one platform: two platforms exit 2. When the first run started after the
+second, `diff` says so on stderr and still reads the second as the newer.
+
 `diff` lines up each flow's screens in both runs, per profile, as a text diff does. Each item is
 one of:
 
