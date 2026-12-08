@@ -82,7 +82,8 @@ function loadTheme(): 'light' | 'dark' {
 
 /* Start on the model: the last two runs of the first profile, the first flow. */
 function initial(): AppState {
-  const prof = PROF_KEYS[0] ?? ''
+  // The newest run's profile: the viewer opens on the latest run, whatever its platform.
+  const prof = RUNS.findLast((r) => PROF_KEYS.includes(r.prof))?.prof ?? PROF_KEYS[0] ?? ''
   const mine = RUNS.filter((r) => r.prof === prof)
   const to = mine.at(-1)?.n ?? RUNS.length
   const from = mine.at(-2)?.n ?? Math.max(1, to - 1)
