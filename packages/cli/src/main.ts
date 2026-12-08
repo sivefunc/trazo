@@ -7,6 +7,7 @@ import { diffCommand } from './diff.ts'
 import { historyCommand } from './history.ts'
 import { labelCommand } from './label.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
+import { publishCommand } from './publish.ts'
 import { runCommand } from './run.ts'
 import { runsCommand } from './runs.ts'
 import { screensCommand } from './screens.ts'
@@ -23,7 +24,8 @@ const usage = `Usage:
   trazo history <target/screen> [--profile p] [--config path] [--json]
   trazo why <target/screen> [--profile p] [--config path] [--json]
   trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--config path] [--json]
-  trazo serve [--port 4300] [--config path]`
+  trazo serve [--port 4300] [--config path]
+  trazo publish --out <dir> [--config path] [--json]`
 
 const common = {
   config: { type: 'string' },
@@ -148,6 +150,13 @@ async function main(argv: string[]): Promise<number> {
         options: { port: { type: 'string' }, config: { type: 'string' } },
       })
       return await serveCommand({ ...given(values), cwd })
+    }
+    if (command === 'publish') {
+      const { values } = parseArgs({
+        args: rest,
+        options: { out: { type: 'string' }, ...common },
+      })
+      return await publishCommand({ ...given(values), json: values.json, cwd })
     }
     if (command === 'accept')
       throw new UsageError(
