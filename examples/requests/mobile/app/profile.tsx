@@ -29,6 +29,8 @@ export default function Profile() {
           value={large}
           onValueChange={setLarge}
         />
+        {/* Shown so a flow can check the switch is on: the tree has no switch state. */}
+        <Text testID="profile-large-text-state">{large ? 'On' : 'Off'}</Text>
       </View>
       <View style={styles.row}>
         <Text>Language</Text>

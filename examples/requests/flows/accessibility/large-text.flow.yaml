@@ -18,6 +18,9 @@ steps:
     do:
       - tap: { id: home-profile }
       - tap: { id: profile-large-text }
+    expect:
+      # Without this, a tap that misses the switch would store normal-size screens as large text.
+      - text: { of: { id: profile-large-text-state }, equals: 'On' }
     landmarks: ['Profile', { id: profile-large-text }]
 
   - on: mobile

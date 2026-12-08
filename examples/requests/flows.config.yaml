@@ -12,6 +12,7 @@ servers:
     command: cd mobile && bunx expo export -p web && bunx expo serve --port 8081
     ready: http://127.0.0.1:8081
     timeout: 300000
+    platforms: [web] # phone runs use the native app
 
 targets:
   mobile:
