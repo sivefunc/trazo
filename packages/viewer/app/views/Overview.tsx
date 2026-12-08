@@ -135,7 +135,7 @@ export function Overview() {
                     <div className="tri">
                       <div>
                         {t.before}
-                        <div className="cap">before</div>
+                        <div className="cap">{c.raw.sinceAccepted ? 'accepted' : 'before'}</div>
                       </div>
                       <div>
                         {t.after}
