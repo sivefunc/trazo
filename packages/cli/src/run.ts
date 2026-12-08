@@ -127,7 +127,7 @@ export async function runCommand(args: RunArgs): Promise<number> {
       for (const f of result.flows)
         console.log(`${f.result === 'ok' ? '✓' : '✗'} flow ${f.name}: ${f.result}`)
       console.log(
-        `Run ${result.runId}: ${result.result}${result.signal ? ` (${result.signal}); the steps done so far are kept` : ''}.`,
+        `Run ${result.runId}: ${result.result}${result.signal ? ` (${result.signal}); the steps done so far are kept` : ''}${result.error ? `; it stopped early: ${result.error}` : ''}.`,
       )
       console.log(`Run folder: ${result.runDir}`)
     }

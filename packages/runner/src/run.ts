@@ -63,11 +63,12 @@ export interface RunResult {
   result: FlowOutcome
   /** The signal that interrupted the run. */
   signal?: 'SIGINT' | 'SIGTERM'
+  /** Why the run stopped early: an error that was not a step's own failure (a store write, say). */
+  error?: string
   flows: FlowResult[]
   replay: string[] // files in the run folder
 }
 
-/** What the runner needs from the store. `@trazo/store` implements it. */
 /**
  * What the runner needs from the store. `@trazo/store` implements it. `pid` is this process, so a
  * reader can tell a run whose process died (kill -9, a crash) from one still running.
@@ -100,6 +101,8 @@ export interface RunOptions {
   store: StoreWriter
   log?: (line: string) => void
   onStep?: (step: StepRecord) => void // each captured step as it finishes, for live output
+  /** How long the arrival check waits; tests shorten it. Default 5000 ms. */
+  arrivalMs?: number
 }
 
 const ARRIVAL_MS = 5000
@@ -179,6 +182,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   let created = false
   let flowRunNow: number | undefined
   let flowNow: FlowResult | undefined
+  // The step under way, until it is written: an error that ends the run is written on it.
+  let stepNow: { record: StepRecord; keep: (r: StepRecord) => void } | undefined
   const onSignal = (signal: 'SIGINT' | 'SIGTERM') => {
     const code = signal === 'SIGINT' ? 130 : 143
     if (result.signal) process.exit(code)
@@ -198,6 +203,29 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const onTerm = () => onSignal('SIGTERM')
   process.on('SIGINT', onInt)
   process.on('SIGTERM', onTerm)
+  let thrown: unknown
+  /** Ends the run as failed on an error that was not a step's own failure. */
+  const stopped = (error: string) => {
+    result.result = 'failed'
+    result.error = error
+    log(`the run stopped: ${error}`)
+    if (flowNow) flowNow.result = 'failed'
+    try {
+      if (stepNow) {
+        const { record, keep } = stepNow
+        record.result = 'failed'
+        record.error = `The run stopped here: ${error}`
+        keep(record)
+      }
+    } catch (e) {
+      log(`the step that stopped the run was not recorded: ${message(e)}`)
+    }
+    try {
+      if (flowRunNow !== undefined) store.finishFlowRun(flowRunNow, 'failed')
+    } catch (e) {
+      log(`the flow that stopped the run was not recorded: ${message(e)}`)
+    }
+  }
   /** After every wait: leave the loop once a signal came. */
   const check = () => {
     if (result.signal) throw new Interrupted()
@@ -267,8 +295,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       flowNow = { name, result: 'interrupted', steps: records }
       // Each step is written when it ends, so a flow cut off keeps its steps.
       const keep = (record: StepRecord) => {
-        records.push(record)
         store.addStep(flowRunId, record)
+        if (stepNow?.record === record) stepNow = undefined
+        records.push(record)
         opts.onStep?.(record)
       }
       let failed = false
@@ -290,6 +319,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         }
         if (step.screen !== undefined) record.screen = step.screen
         if (step.replaces?.length) record.replaces = step.replaces
+        stepNow = { record, keep }
         if (failed) {
           if (capture) keep(record)
           continue
@@ -358,8 +388,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               }
             }
 
-            // Arrival check, then the capture.
+            // Arrival check, then the capture. A screen that cannot be read or
+            // saved fails the step: its landmarks were never checked, or it has no capture.
             let tree: ElementNode | undefined
+            let reading = true
             try {
               const before = last.get(target.name)
               if (record.result !== 'failed' && step.screen !== undefined) {
@@ -369,6 +401,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                   filled.landmarks ?? [],
                   mustChange ? before.text : undefined,
                   fail,
+                  opts.arrivalMs ?? ARRIVAL_MS,
                 )
               }
               tree ??= await session.tree()
@@ -376,6 +409,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
               if (record.screen !== undefined)
                 last.set(target.name, { screen: record.screen, text: toText(tree) })
+              reading = false
               if (capture) {
                 const png = await session.screenshot()
                 record.image = store.put(png, 'png')
@@ -388,6 +422,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               }
             } catch (e) {
               log(`capture after step ${step.index} failed: ${message(e)}`)
+              if (record.result !== 'failed')
+                fail(
+                  reading
+                    ? `The screen could not be read to check it: ${message(e)}`
+                    : `The screenshot or element tree could not be saved: ${message(e)}`,
+                )
             }
           }
         }
@@ -403,6 +443,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             `${record.result === 'ok' ? '✓' : '✗'} ${step.index} ${target.name}${record.screen ? `/${record.screen}` : ''} ${record.ms} ms${record.error ? ` ${record.error}` : ''}`,
           )
         }
+        stepNow = undefined
       }
 
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
@@ -414,19 +455,32 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       if (failed) result.result = 'failed'
     }
   } catch (e) {
-    if (!(e instanceof Interrupted) && !result.signal) throw e
+    if (!(e instanceof Interrupted) && !result.signal) {
+      // An error that is no step's own failure (a store write, a full disk): the run did not
+      // pass, and the error is kept on the step and flow it cut off.
+      if (!created) thrown = e
+      else stopped(message(e))
+    }
   } finally {
     await end(result.signal ? STOP_MS : undefined)
     process.off('SIGINT', onInt)
     process.off('SIGTERM', onTerm)
-    if (created && !result.signal) store.finishRun(runId, result.result, new Date().toISOString())
+    if (created && !result.signal)
+      try {
+        store.finishRun(runId, result.result, new Date().toISOString())
+      } catch (e) {
+        // With no result the run reads interrupted once this process is gone.
+        log(`the run's result was not recorded: ${message(e)}`)
+        thrown ??= e
+      }
   }
-  if (result.signal && flowNow) result.flows.push(flowNow)
+  if (thrown !== undefined) throw thrown
+  if ((result.signal || result.error) && flowNow) result.flows.push(flowNow)
   return result
 }
 
 /**
- * Waits up to 5 s for the screen to change (when `previous` is given) and for every landmark.
+ * Waits up to `waitMs` (5 s) for the screen to change (when `previous` is given) and for every landmark.
  * Fails the step when either never happens. Returns the last tree.
  */
 async function arrival(
@@ -434,8 +488,9 @@ async function arrival(
   landmarks: Selector[],
   previous: string | undefined,
   fail: (error: string) => void,
+  waitMs: number,
 ): Promise<ElementNode> {
-  const until = Date.now() + ARRIVAL_MS
+  const until = Date.now() + waitMs
   for (;;) {
     const tree = await session.tree()
     const changed = previous === undefined || toText(tree) !== previous

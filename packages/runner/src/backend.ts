@@ -39,7 +39,16 @@ export async function runBackend(
       const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : String(e)
       return done({ ok: false, error: `${method} ${path} got no answer from ${url}: ${cause}.` })
     }
-    const text = await res.text()
+    let text: string
+    try {
+      text = await res.text()
+    } catch (e) {
+      const cause = e instanceof Error ? e.message : String(e)
+      return done({
+        ok: false,
+        error: `${method} ${path} answered ${res.status}, but its body could not be read: ${cause}.`,
+      })
+    }
     if (res.status >= 400) {
       const answer = text.trim() === '' ? '' : `: ${text.slice(0, 200)}`
       return done({ ok: false, error: `${method} ${path} answered ${res.status}${answer}` })

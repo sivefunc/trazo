@@ -83,7 +83,10 @@ A run stopped with Ctrl-C or SIGTERM marks itself and its current flow `interrup
 steps it did, stops its sessions and servers, and exits 130 (Ctrl-C) or 143 (SIGTERM). A run killed
 with no chance to clean up (kill -9, a crash) also reads `interrupted` in `trazo runs`, `trazo diff`
 and the viewer once its process is gone; only a run whose process still lives reads `running`. An
-interrupted run is not a result: do not read its missing flows as passed, and run it again. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
+interrupted run is not a result: do not read its missing flows as passed, and run it again. A run
+that stops on an error that is no step's own (a store write, a full disk) is `failed`: the error is
+on the step it cut off (`The run stopped here: …`) and in the last line. A step whose screen could
+not be read or saved fails too, so a ✓ always has its capture. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
 another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
 
 ## 4. See what changed
