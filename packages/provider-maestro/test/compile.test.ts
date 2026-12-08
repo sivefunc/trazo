@@ -130,3 +130,20 @@ test('the replay writes a piece in its text form when the run needed the text', 
     { tapOn: 'Next' },
   ])
 })
+
+test('typed text with ${ is cut so Maestro does not run it as JavaScript', () => {
+  const [piece] = compileStep(
+    step({ index: 1, do: [{ type: { into: { id: 'note' }, text: 'Total ${1+1} and ${x}' } }] }),
+    android,
+  )
+  assert.deepEqual(piece?.kind === 'run' ? piece.commands.slice(2) : [], [
+    { inputText: 'Total $' },
+    { inputText: '{1+1} and $' },
+    { inputText: '{x}' },
+  ])
+  const [plain] = compileStep(
+    step({ index: 1, do: [{ type: { into: 'Name', text: 'Ana $5' } }] }),
+    android,
+  )
+  assert.deepEqual(plain?.kind === 'run' ? plain.commands.slice(2) : [], [{ inputText: 'Ana $5' }])
+})

@@ -55,6 +55,15 @@ export function label(sel: Selector): string {
 const hasFallback = (sel: Selector): boolean =>
   typeof sel === 'object' && 'id' in sel && sel.text !== undefined
 
+/**
+ * Text to type, in pieces none of which holds `${`: Maestro runs `${…}` in a command's string as
+ * JavaScript, so "Total ${1+1}" would type "Total 2". Typed one after the other,
+ * "Total $" and "{1+1}" give the text as written.
+ */
+export function literal(text: string): string[] {
+  return text.split(/(?<=\$)(?=\{)/)
+}
+
 function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
   const s = (sel: Selector) => selector(sel, useText)
   if (a === 'back' || 'back' in a) {
@@ -67,7 +76,7 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
     return [
       { tapOn: s(a.type.into) },
       { eraseText: { charactersToErase: ERASE_CHARACTERS } },
-      { inputText: a.type.text },
+      ...literal(a.type.text).map((t) => ({ inputText: t })),
     ]
   if ('scroll' in a) {
     if (typeof a.scroll === 'object')
