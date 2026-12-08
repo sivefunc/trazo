@@ -126,9 +126,13 @@ export async function runCommand(args: RunArgs): Promise<number> {
     } else {
       for (const f of result.flows)
         console.log(`${f.result === 'ok' ? '✓' : '✗'} flow ${f.name}: ${f.result}`)
-      console.log(`Run ${result.runId}: ${result.result}.`)
+      console.log(
+        `Run ${result.runId}: ${result.result}${result.signal ? ` (${result.signal}); the steps done so far are kept` : ''}.`,
+      )
       console.log(`Run folder: ${result.runDir}`)
     }
+    // 128 + the signal's number, as a shell reports a process a signal stopped.
+    if (result.signal) return result.signal === 'SIGINT' ? 130 : 143
     return result.result === 'ok' ? EXIT.ok : EXIT.failed
   } finally {
     store.close()

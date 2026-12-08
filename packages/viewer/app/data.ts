@@ -27,6 +27,7 @@ export interface Run {
   plat: Plat
   prof: ProfKey
   res: Res
+  word: string // passed, failed, interrupted, running
   dur: string
   sha: Record<string, string>
   dirty: boolean
@@ -84,6 +85,13 @@ export interface Flow {
 /* ---------- filled from the model before the first render ---------- */
 export let M: Model
 export let RUNS: Run[] = []
+/** The store's run and flow results, as the viewer says them. */
+export const RESULT_WORD: Record<string, string> = {
+  ok: 'passed',
+  failed: 'failed',
+  interrupted: 'interrupted',
+  running: 'running',
+}
 export let PROFILES: Record<string, Profile> = {}
 /** the app's profiles, the ones the profile switch offers */
 export let PROF_KEYS: ProfKey[] = []
@@ -143,6 +151,7 @@ export function setModel(model: Model): void {
     const flowsFailed = r.flows.some((f) => f.result === 'failed')
     const res: Res =
       r.result === 'failed' || flowsFailed ? 'fail' : r.result === 'ok' ? 'pass' : 'warn'
+    const word = RESULT_WORD[r.result] ?? r.result
     return {
       n: i + 1,
       id: r.id,
@@ -151,7 +160,11 @@ export function setModel(model: Model): void {
       plat: (['ios', 'android', 'web'].includes(r.platform) ? r.platform : 'web') as Plat,
       prof: r.profile ?? '',
       res,
-      dur: r.finished ? duration(ms) : 'did not finish',
+      word,
+      // A run cut off by a kill -9 or a crash has no end time.
+      dur: r.finished
+        ? `${duration(ms)}${r.result === 'interrupted' ? ' · interrupted' : ''}`
+        : word,
       sha: Object.fromEntries(r.commits.map((c) => [c.repo, c.commit.slice(0, 7)])),
       dirty: r.commits.some((c) => c.dirty),
       flows: r.flows,
@@ -321,18 +334,27 @@ export function hooksOf(id: string, run: number, prof: ProfKey): Map<string, str
   return out
 }
 /** One flow's result in run n. */
-export function flowResult(flowId: string, run: number): { r: Res; s: string; note: string } {
+export function flowResult(
+  flowId: string,
+  run: number,
+): { r: Res; word: string; s: string; note: string } {
   const r = runAt(run)
   const f = r?.flows.find((x) => x.name === flowId)
-  if (!r || !f) return { r: 'skip', s: '', note: '' }
+  if (!r || !f) return { r: 'skip', word: 'not run', s: '', note: '' }
   const res: Res = f.result === 'ok' ? 'pass' : f.result === 'failed' ? 'fail' : 'warn'
-  let note = f.result ? '' : 'did not finish'
+  const word = RESULT_WORD[f.result] ?? f.result
+  let note =
+    f.result === 'interrupted'
+      ? 'stopped before the end; the steps it did are kept'
+      : f.result === 'running'
+        ? 'still running'
+        : ''
   if (res === 'fail') {
     const v = M.visits.find((x) => x.run === r.id && x.flow === flowId)
     const bad = v?.items.find((i) => i.result === 'failed')
     if (bad) note = `step ${bad.step}: ${bad.error ?? 'failed'}`
   }
-  return { r: res, s: duration(f.ms), note }
+  return { r: res, word, s: duration(f.ms), note }
 }
 /** The latest run of a platform at or before run n, or 0. */
 export function lastRunOf(plat: Plat, upTo: number): number {

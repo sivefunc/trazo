@@ -156,7 +156,7 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
       const side = (f: typeof fa, steps: StepRow[]) =>
         f
           ? {
-              result: f.result ?? 'running',
+              result: f.result,
               ...(failedStep(steps) ? { failedStep: failedStep(steps) } : {}),
             }
           : null
@@ -195,7 +195,8 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
         })
       }),
     )
-    const failed = flows.some((f) => f.b?.result === 'failed')
+    // A flow that did not finish (interrupted, or still running) did not pass either.
+    const failed = flows.some((f) => f.b !== null && f.b.result !== 'ok')
 
     if (args.json) printJson({ ok: !failed && !bug, runs: { a: runA, b: runB }, flows })
     else {

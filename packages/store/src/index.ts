@@ -4,26 +4,39 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { objectPath, putObject } from './objects.ts'
+import { flowRunState, type RunState, runState } from './state.ts'
 
 export { objectPath } from './objects.ts'
+export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 
 const schema = readFileSync(new URL('schema.sql', import.meta.url), 'utf8')
 
 /** Columns added after a store may have been created; added when missing. */
-const added: [table: string, column: string][] = [
-  ['steps', 'masks'],
-  ['steps', 'replaces'],
+const added: [table: string, column: string, type: string][] = [
+  ['steps', 'masks', 'TEXT'],
+  ['steps', 'replaces', 'TEXT'],
+  ['runs', 'pid', 'INTEGER'],
 ]
 
 export type Rect = [x: number, y: number, w: number, h: number]
 
+/** `result` is never empty: a run with none is `running` while its process lives, else `interrupted`. */
 export interface RunRow {
   id: string
   started: string
   finished: string | null
   machine: string
   platform: string
-  result: string | null
+  result: RunState
+  pid: number | null
+}
+
+const RUN_COLUMNS = 'id, started, finished, machine, platform, result, pid'
+
+type RawRun = Omit<RunRow, 'result'> & { result: string | null }
+
+function parseRun(r: RawRun): RunRow {
+  return { ...r, result: runState(r) }
 }
 
 export interface StepInput {
@@ -125,10 +138,10 @@ export class Store {
     this.db = new DatabaseSync(join(dir, 'store.sqlite'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(schema)
-    for (const [table, column] of added) {
+    for (const [table, column, type] of added) {
       const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
       if (!cols.some((c) => c.name === column))
-        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`)
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
     }
   }
 
@@ -140,10 +153,17 @@ export class Store {
     return objectPath(this.dir, hash, ext)
   }
 
-  createRun(run: { id: string; started: string; machine: string; platform: string }): void {
+  /** `pid`: the process that runs it (the runner passes its own), so readers can tell it died. */
+  createRun(run: {
+    id: string
+    started: string
+    machine: string
+    platform: string
+    pid?: number
+  }): void {
     this.db
-      .prepare('INSERT INTO runs (id, started, machine, platform) VALUES (?, ?, ?, ?)')
-      .run(run.id, run.started, run.machine, run.platform)
+      .prepare('INSERT INTO runs (id, started, machine, platform, pid) VALUES (?, ?, ?, ?, ?)')
+      .run(run.id, run.started, run.machine, run.platform, run.pid ?? null)
   }
 
   addCommit(
@@ -200,11 +220,11 @@ export class Store {
       .run(s.target, s.screen, s.profile, run.run, run.run)
   }
 
-  finishFlowRun(flowRunId: number, result: 'ok' | 'failed'): void {
+  finishFlowRun(flowRunId: number, result: 'ok' | 'failed' | 'interrupted'): void {
     this.db.prepare('UPDATE flow_runs SET result = ? WHERE id = ?').run(result, flowRunId)
   }
 
-  finishRun(runId: string, result: 'ok' | 'failed', finished: string): void {
+  finishRun(runId: string, result: 'ok' | 'failed' | 'interrupted', finished: string): void {
     this.db
       .prepare('UPDATE runs SET result = ?, finished = ? WHERE id = ?')
       .run(result, finished, runId)
@@ -212,18 +232,18 @@ export class Store {
 
   /** Every run, newest first. */
   runs(): RunRow[] {
-    return this.db
-      .prepare(
-        'SELECT id, started, finished, machine, platform, result FROM runs ORDER BY started DESC',
-      )
-      .all() as unknown as RunRow[]
+    return (
+      this.db
+        .prepare(`SELECT ${RUN_COLUMNS} FROM runs ORDER BY started DESC`)
+        .all() as unknown as RawRun[]
+    ).map(parseRun)
   }
 
   /** One run, or undefined. */
   run(id: string): RunRow | undefined {
-    return this.db
-      .prepare('SELECT id, started, finished, machine, platform, result FROM runs WHERE id = ?')
-      .get(id) as RunRow | undefined
+    const r = this.db.prepare(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ?`).get(id) as
+      RawRun | undefined
+    return r && parseRun(r)
   }
 
   /** The commits recorded with a run, by repo name. */
@@ -236,11 +256,13 @@ export class Store {
     return rows.map((r) => ({ ...r, dirty: r.dirty === 1 }))
   }
 
-  /** The flows of a run, in the order they ran. */
-  flowRuns(runId: string): { id: number; flow: string; result: string | null }[] {
-    return this.db
+  /** The flows of a run, in the order they ran. A flow cut off with its run reads `interrupted`. */
+  flowRuns(runId: string): { id: number; flow: string; result: RunState }[] {
+    const run = this.run(runId)?.result ?? 'interrupted'
+    const rows = this.db
       .prepare('SELECT id, flow, result FROM flow_runs WHERE run = ? ORDER BY id')
       .all(runId) as unknown as { id: number; flow: string; result: string | null }[]
+    return rows.map((f) => ({ ...f, result: flowRunState(f.result, run) }))
   }
 
   /** The steps of one run, in the order they ran. */

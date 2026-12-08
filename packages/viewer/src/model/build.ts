@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type Config, loadFlows } from '@trazo/format'
-import { objectPath } from '@trazo/store'
+import { flowRunState, objectPath, runState } from '@trazo/store'
 import { computeChanges, type Shot } from './changes.ts'
 import { repoLogs } from './commits.ts'
 import type { Capture, Model, ModelRun, Visit } from './types.ts'
@@ -77,15 +77,25 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
   )
   const opt = (c: string) => (cols.has(c) ? `s.${c}` : 'NULL')
 
+  // A store from before runs kept their pid has no such column (the model opens it read-only).
+  const runCols = new Set(
+    (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name),
+  )
   const runRows = db
-    .prepare('SELECT id, started, finished, platform, result FROM runs ORDER BY started, id')
+    .prepare(
+      `SELECT id, started, finished, platform, result, ${runCols.has('pid') ? 'pid' : 'NULL'} AS pid
+       FROM runs ORDER BY started, id`,
+    )
     .all() as unknown as {
     id: string
     started: string
     finished: string | null
     platform: string
     result: string | null
+    pid: number | null
   }[]
+  // No result: running while its process lives, else interrupted (a kill -9, a crash).
+  const stateOf = new Map(runRows.map((r) => [r.id, runState(r)]))
   const commitRows = db
     .prepare(
       'SELECT run, repo, commit_id AS "commit", branch, dirty FROM run_commits ORDER BY repo',
@@ -130,7 +140,7 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
       ...(r.finished ? { finished: r.finished } : {}),
       platform: r.platform,
       ...(profile ? { profile } : {}),
-      ...(r.result ? { result: r.result } : {}),
+      result: stateOf.get(r.id) ?? 'interrupted',
       commits: commitRows
         .filter((c) => c.run === r.id)
         .map((c) => ({ repo: c.repo, commit: c.commit, branch: c.branch, dirty: c.dirty === 1 })),
@@ -138,7 +148,7 @@ async function fromDb(db: DatabaseSync, dir: string, opts: BuildOptions): Promis
         .filter((f) => f.run === r.id)
         .map((f) => ({
           name: f.flow,
-          ...(f.result ? { result: f.result } : {}),
+          result: flowRunState(f.result, stateOf.get(r.id) ?? 'interrupted'),
           ms: msOf.get(f.id) ?? 0,
         })),
     }

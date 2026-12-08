@@ -34,6 +34,7 @@ test('the commits between recorded commits: once per pair, newest first, errors 
       id,
       started: id,
       platform: 'web',
+      result: 'ok',
       commits: [{ repo: 'app', commit, dirty: false }],
       flows: [],
     })

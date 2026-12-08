@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { openStore } from '@trazo/store'
 import { buildModel } from '../src/model/build.ts'
 import { latestCapture, runsAgo, visitAt, visitScreens } from '../src/model/query.ts'
 import { makeSample } from './fixture.ts'
@@ -60,6 +61,34 @@ test('a failed step is no capture: no change, and the screen keeps its last good
     const model = await buildModel({ config, readOnly: false })
     assert.equal(model.changes.filter((c) => c.kind === 'changed').length, 0)
     assert.equal(latestCapture(model, 'mobile/b', 'web-390', 'run-3')?.run, 'run-2')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the model: a run cut off with no result reads interrupted, with its flow', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-viewer-'))
+  try {
+    const { config } = await makeSample(dir)
+    const store = openStore(join(dir, '.trazo'))
+    // As a kill -9 leaves it: no result, no end time, and a pid no process has (a pid before
+    // the field existed reads the same).
+    store.createRun({
+      id: 'run-4',
+      started: '2026-12-04T10:00:00.000Z',
+      machine: 'm',
+      platform: 'web',
+    })
+    store.addFlowRun('run-4', { name: 'two', hash: 'h' })
+    store.close()
+    const model = await buildModel({ config, readOnly: true, gitLog: false })
+    const run = model.runs.find((r) => r.id === 'run-4')
+    assert.equal(run?.result, 'interrupted')
+    assert.deepEqual(
+      run?.flows.map((f) => f.result),
+      ['interrupted'],
+    )
+    assert.equal(model.runs.find((r) => r.id === 'run-1')?.result, 'ok')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

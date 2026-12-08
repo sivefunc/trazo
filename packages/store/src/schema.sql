@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS runs (
   finished TEXT,
   machine TEXT NOT NULL,
   platform TEXT NOT NULL,
-  result TEXT -- 'ok' | 'failed'; NULL while running
+  result TEXT, -- 'ok' | 'failed' | 'interrupted'; NULL while running, or when the process died
+  pid INTEGER -- the process that runs it, so a reader can tell a dead run from a live one
 );
 
 CREATE TABLE IF NOT EXISTS run_commits (
@@ -24,7 +25,7 @@ CREATE TABLE IF NOT EXISTS flow_runs (
   run TEXT NOT NULL REFERENCES runs (id),
   flow TEXT NOT NULL,
   flow_hash TEXT NOT NULL,
-  result TEXT
+  result TEXT -- 'ok' | 'failed' | 'interrupted'; NULL while running, or when the process died
 );
 
 CREATE TABLE IF NOT EXISTS steps (

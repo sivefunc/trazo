@@ -25,7 +25,7 @@ import {
 import { runBackend } from './backend.ts'
 import { type Commit, commits } from './commits.ts'
 import { siteScreen } from './screens.ts'
-import { startServers } from './servers.ts'
+import { createServers } from './servers.ts'
 import { asValue, atPath, fillStep, savers, ValueError } from './values.ts'
 
 export type StepPlatform = Platform | 'backend'
@@ -49,30 +49,44 @@ export interface StepRecord {
   replaces?: string[]
 }
 
+export type FlowOutcome = 'ok' | 'failed' | 'interrupted'
+
 export interface FlowResult {
   name: string
-  result: 'ok' | 'failed'
+  result: FlowOutcome
   steps: StepRecord[]
 }
 
 export interface RunResult {
   runId: string
   runDir: string
-  result: 'ok' | 'failed'
+  result: FlowOutcome
+  /** The signal that interrupted the run. */
+  signal?: 'SIGINT' | 'SIGTERM'
   flows: FlowResult[]
   replay: string[] // files in the run folder
 }
 
 /** What the runner needs from the store. `@trazo/store` implements it. */
+/**
+ * What the runner needs from the store. `@trazo/store` implements it. `pid` is this process, so a
+ * reader can tell a run whose process died (kill -9, a crash) from one still running.
+ */
 export interface StoreWriter {
   dir: string
   put(bytes: Uint8Array, ext: string): string // the object's hash
-  createRun(run: { id: string; started: string; machine: string; platform: Platform }): void
+  createRun(run: {
+    id: string
+    started: string
+    machine: string
+    platform: Platform
+    pid: number
+  }): void
   addCommit(runId: string, commit: Commit): void
   addFlowRun(runId: string, flow: { name: string; hash: string }): number
   addStep(flowRunId: number, step: StepRecord): void
-  finishFlowRun(flowRunId: number, result: 'ok' | 'failed'): void
-  finishRun(runId: string, result: 'ok' | 'failed', finished: string): void
+  finishFlowRun(flowRunId: number, result: FlowOutcome): void
+  finishRun(runId: string, result: FlowOutcome, finished: string): void
 }
 
 export interface RunOptions {
@@ -89,6 +103,12 @@ export interface RunOptions {
 }
 
 const ARRIVAL_MS = 5000
+/** On a signal, how long the sessions get to stop, and how long the caller gets to print. */
+const STOP_MS = 10_000
+const EXIT_GRACE_MS = 1000
+
+/** Thrown inside the run once a signal arrived, to leave the loop. */
+class Interrupted extends Error {}
 
 interface Open {
   session?: Session
@@ -122,22 +142,82 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if ((opts.from !== undefined || opts.to !== undefined) && opts.flows.length !== 1)
     throw new Error('`--from` and `--to` work on one flow at a time.')
 
-  const servers = await startServers(
-    (config.servers ?? []).filter((s) => !s.platforms || s.platforms.includes(platform)),
-    config.dir,
-    runDir,
-    log,
-  )
+  const servers = createServers(config.dir, runDir, log)
   const sessions = new Map<string, Open>()
   const result: RunResult = { runId, runDir, result: 'ok', flows: [], replay: [] }
+
+  // Ending: the replay files, then every session and server, once, on any way out.
+  let ending: Promise<void> | undefined
+  const end = (limit?: number) => {
+    ending ??= (async () => {
+      for (const [name, open] of sessions) {
+        if (!open.session) continue
+        try {
+          const file = open.session.replay(open.ran)
+          if (file) {
+            writeFileSync(join(runDir, file.file), file.content)
+            result.replay.push(join(runDir, file.file))
+          }
+        } catch (e) {
+          log(`replay for ${name} not written: ${message(e)}`)
+        }
+        const stopped = open.session
+          .stop()
+          .catch((e: unknown) => log(`stop ${name}: ${message(e)}`))
+        await (limit === undefined
+          ? stopped
+          : Promise.race([stopped, new Promise((r) => setTimeout(r, limit).unref())]))
+      }
+      await servers.stop()
+    })()
+    return ending
+  }
+
+  // Ctrl-C and SIGTERM: the run and its current flow are marked interrupted at once (the steps
+  // already done are in the store), then sessions and servers stop as at a normal end. A second
+  // signal leaves at once.
+  let created = false
+  let flowRunNow: number | undefined
+  let flowNow: FlowResult | undefined
+  const onSignal = (signal: 'SIGINT' | 'SIGTERM') => {
+    const code = signal === 'SIGINT' ? 130 : 143
+    if (result.signal) process.exit(code)
+    result.signal = signal
+    result.result = 'interrupted'
+    log(`${signal}: the run is interrupted`)
+    try {
+      if (flowRunNow !== undefined) store.finishFlowRun(flowRunNow, 'interrupted')
+      if (created) store.finishRun(runId, 'interrupted', new Date().toISOString())
+    } catch (e) {
+      log(`the interruption was not recorded: ${message(e)}`)
+    }
+    // The caller may print its last lines; a step that never returns must not keep the process.
+    void end(STOP_MS).finally(() => setTimeout(() => process.exit(code), EXIT_GRACE_MS))
+  }
+  const onInt = () => onSignal('SIGINT')
+  const onTerm = () => onSignal('SIGTERM')
+  process.on('SIGINT', onInt)
+  process.on('SIGTERM', onTerm)
+  /** After every wait: leave the loop once a signal came. */
+  const check = () => {
+    if (result.signal) throw new Interrupted()
+  }
+
   try {
+    await servers.start(
+      (config.servers ?? []).filter((s) => !s.platforms || s.platforms.includes(platform)),
+    )
+    check()
     store.createRun({
       id: runId,
       started: new Date().toISOString(),
       machine: hostname(),
       platform,
+      pid: process.pid,
     })
+    created = true
     for (const c of await commits(config.repos, config.dir, log)) store.addCommit(runId, c)
+    check()
 
     const sessionFor = async (target: TargetConfig): Promise<Open> => {
       let open = sessions.get(target.name)
@@ -159,6 +239,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           opts.device === undefined ? startOpts : { ...startOpts, device: opts.device },
         )
         log(`session ${target.name}: ${open.session.profile}`)
+        // A signal while it started: the ending may already have passed this session.
+        if (result.signal) {
+          await open.session.stop().catch(() => {})
+          delete open.session
+          open.error = 'The run was interrupted.'
+        }
       } catch (e) {
         open.error = `The ${providerName} session for \`${target.name}\` did not start: ${message(e)}`
       }
@@ -176,7 +262,15 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       const relaunched = new Set<string>()
       const last = new Map<string, { screen?: string; text: string }>()
       const flowRunId = store.addFlowRun(runId, { name, hash: flow.hash })
+      flowRunNow = flowRunId
       const records: StepRecord[] = []
+      flowNow = { name, result: 'interrupted', steps: records }
+      // Each step is written when it ends, so a flow cut off keeps its steps.
+      const keep = (record: StepRecord) => {
+        records.push(record)
+        store.addStep(flowRunId, record)
+        opts.onStep?.(record)
+      }
       let failed = false
       log(`flow ${name}: ${steps.length} steps on ${platform}`)
 
@@ -197,10 +291,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         if (step.screen !== undefined) record.screen = step.screen
         if (step.replaces?.length) record.replaces = step.replaces
         if (failed) {
-          if (capture) {
-            records.push(record)
-            opts.onStep?.(record)
-          }
+          if (capture) keep(record)
           continue
         }
 
@@ -303,12 +394,13 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           }
         }
 
+        // A step cut off by a signal is not a result: it is left out.
+        check()
         record.ms = Date.now() - started
         if (record.result !== 'failed') record.result = 'ok'
         // A step before --from is not captured, but its failure must be seen.
         if (capture || record.result === 'failed') {
-          records.push(record)
-          opts.onStep?.(record)
+          keep(record)
           log(
             `${record.result === 'ok' ? '✓' : '✗'} ${step.index} ${target.name}${record.screen ? `/${record.screen}` : ''} ${record.ms} ms${record.error ? ` ${record.error}` : ''}`,
           )
@@ -316,28 +408,22 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       }
 
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
-      for (const r of records) store.addStep(flowRunId, r)
+      check()
       store.finishFlowRun(flowRunId, flowResult)
+      flowRunNow = undefined
+      flowNow = undefined
       result.flows.push({ name, result: flowResult, steps: records })
       if (failed) result.result = 'failed'
     }
+  } catch (e) {
+    if (!(e instanceof Interrupted) && !result.signal) throw e
   } finally {
-    for (const [name, open] of sessions) {
-      if (!open.session) continue
-      try {
-        const file = open.session.replay(open.ran)
-        if (file) {
-          writeFileSync(join(runDir, file.file), file.content)
-          result.replay.push(join(runDir, file.file))
-        }
-      } catch (e) {
-        log(`replay for ${name} not written: ${message(e)}`)
-      }
-      await open.session.stop().catch((e: unknown) => log(`stop ${name}: ${message(e)}`))
-    }
-    await servers.stop()
-    store.finishRun(runId, result.result, new Date().toISOString())
+    await end(result.signal ? STOP_MS : undefined)
+    process.off('SIGINT', onInt)
+    process.off('SIGTERM', onTerm)
+    if (created && !result.signal) store.finishRun(runId, result.result, new Date().toISOString())
   }
+  if (result.signal && flowNow) result.flows.push(flowNow)
   return result
 }
 

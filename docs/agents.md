@@ -77,13 +77,19 @@ trazo run new-request --platform web --from 3 --to 5 $C   # a slice of one flow
 
 iOS and Android need `--device`; Trazo never picks one. The runner starts the servers the config
 lists, keeps one app session for the whole run, and stores a screenshot and an element tree after
-every step. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
+every step, each step as soon as it ends.
+
+A run stopped with Ctrl-C or SIGTERM marks itself and its current flow `interrupted`, keeps the
+steps it did, stops its sessions and servers, and exits 130 (Ctrl-C) or 143 (SIGTERM). A run killed
+with no chance to clean up (kill -9, a crash) also reads `interrupted` in `trazo runs`, `trazo diff`
+and the viewer once its process is gone; only a run whose process still lives reads `running`. An
+interrupted run is not a result: do not read its missing flows as passed, and run it again. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
 another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
 
 ## 4. See what changed
 
 ```bash
-trazo runs --platform web --limit 5 $C
+trazo runs --platform web --limit 5 $C   # result: ok, failed, interrupted, or running
 trazo diff <older run> <newer run> $C
 trazo diff <older run> <newer run> --flow new-request --screen mobile/new-review $C
 ```

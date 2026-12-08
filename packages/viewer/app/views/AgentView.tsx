@@ -20,14 +20,20 @@ function linesOf(): Line[] {
   say('what ran lately')
   cmd('trazo runs --limit 3')
   for (const r of runs) {
-    const failed = r.flows.filter((f) => f.result !== 'ok').map((f) => f.name)
+    // As `trazo runs` prints it.
+    const notOk = (['failed', 'interrupted', 'running'] as const)
+      .map((word) => {
+        const names = r.flows.filter((f) => f.result === word).map((f) => f.name)
+        return names.length ? `${word}: ${names.join(', ')}` : ''
+      })
+      .filter(Boolean)
     const commits = r.commits
       .map((x) => `${x.repo}@${x.commit.slice(0, 7)}${x.dirty ? '+dirty' : ''}`)
       .join(' ')
     out(
       <>
-        {c('c', r.id)} {r.platform} {r.result ?? 'running'} {r.flows.length} flows
-        {failed.length ? c('x', ` (failed: ${failed.join(', ')})`) : ''} {c('d', commits)}
+        {c('c', r.id)} {r.platform} {r.result} {r.flows.length} flows
+        {notOk.length ? c('x', ` (${notOk.join('; ')})`) : ''} {c('d', commits)}
       </>,
     )
   }

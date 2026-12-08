@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
-import { openStore } from '../src/index.ts'
+import { openStore, processAlive, runState } from '../src/index.ts'
+import { parseEtime } from '../src/state.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'trazo-store-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -83,5 +86,85 @@ test('undoing an acceptance removes only the newest one of those images', () => 
   assert.equal(store.accepted('mobile', 'home', 'web-390')?.image, 'old')
   assert.equal(store.unaccept('mobile', 'home', 'web-390', ['new']), 0)
   assert.equal(store.unaccept('mobile', 'home', 'web-390', []), 0)
+  store.close()
+})
+
+test('a run whose process is gone reads interrupted, with its flow; a live one reads running', () => {
+  const path = join(dir, 'state')
+  const store = openStore(path)
+  // A finished child: its pid is free again (or reused by a later process, which started after).
+  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], {
+    encoding: 'utf8',
+  })
+  const deadPid = Number(gone.stdout)
+  const now = new Date().toISOString()
+  store.createRun({ id: 'dead', started: now, machine: 'm', platform: 'web', pid: deadPid })
+  store.createRun({ id: 'live', started: now, machine: 'm', platform: 'web', pid: process.pid })
+  store.createRun({ id: 'old', started: now, machine: 'm', platform: 'web' }) // before pids
+  store.createRun({ id: 'signal', started: now, machine: 'm', platform: 'web', pid: deadPid })
+  const fd = store.addFlowRun('dead', { name: 'f', hash: 'h' })
+  store.addStep(fd, { flow: 'f', index: 1, target: 'mobile', platform: 'web', result: 'ok', ms: 1 })
+  store.addFlowRun('live', { name: 'f', hash: 'h' })
+  const fs = store.addFlowRun('signal', { name: 'f', hash: 'h' })
+  store.finishFlowRun(fs, 'interrupted')
+  store.finishRun('signal', 'interrupted', now)
+
+  assert.equal(store.run('dead')?.result, 'interrupted')
+  assert.deepEqual(
+    store.flowRuns('dead').map((f) => f.result),
+    ['interrupted'],
+  )
+  assert.equal(store.steps('dead').length, 1)
+  assert.equal(store.run('live')?.result, 'running')
+  assert.deepEqual(
+    store.flowRuns('live').map((f) => f.result),
+    ['running'],
+  )
+  assert.equal(store.run('old')?.result, 'interrupted')
+  assert.equal(store.run('signal')?.result, 'interrupted')
+  assert.equal(store.run('signal')?.finished, now)
+  assert.ok(store.runs().every((r) => r.result !== null))
+  store.close()
+})
+
+test('runState: a pid reused by a process that started after the run is not the run', () => {
+  const r = { result: null, pid: 42, started: '2026-12-08T12:00:00.000Z' }
+  assert.equal(
+    runState(r, () => true),
+    'running',
+  )
+  assert.equal(
+    runState(r, () => false),
+    'interrupted',
+  )
+  assert.equal(runState({ ...r, result: 'ok' }), 'ok')
+  // The test runner (this process's parent) started before now, so a run started now may be its;
+  // a run started in 2000 cannot be: that pid was reused.
+  assert.equal(processAlive(process.ppid, new Date().toISOString()), true)
+  assert.equal(processAlive(process.ppid, '2000-01-01T00:00:00.000Z'), false)
+  assert.deepEqual(['01:02', '1:02:03', '2-01:02:03', 'x'].map(parseEtime), [
+    62,
+    3723,
+    176523,
+    undefined,
+  ])
+})
+
+test('a store made before runs kept a pid gets the column, and its open runs read interrupted', () => {
+  const path = join(dir, 'migrate')
+  mkdirSync(path, { recursive: true })
+  const db = new DatabaseSync(join(path, 'store.sqlite'))
+  db.exec(`CREATE TABLE runs (id TEXT PRIMARY KEY, started TEXT NOT NULL, finished TEXT,
+    machine TEXT NOT NULL, platform TEXT NOT NULL, result TEXT)`)
+  db.prepare('INSERT INTO runs (id, started, machine, platform) VALUES (?, ?, ?, ?)').run(
+    'o2yb',
+    '2026-12-08T12:14:48.456Z',
+    'm',
+    'android',
+  )
+  db.close()
+  const store = openStore(path)
+  assert.equal(store.run('o2yb')?.result, 'interrupted')
+  assert.equal(store.run('o2yb')?.pid, null)
   store.close()
 })

@@ -62,9 +62,10 @@ export interface ModelRun {
   platform: string
   /** The device profile of the run's app steps; site steps keep their own profile. */
   profile?: string
-  result?: string
+  /** ok, failed, interrupted (a signal, a kill -9, a crash), or running while its process lives. */
+  result: string
   commits: { repo: string; commit: string; branch?: string; dirty: boolean }[]
-  flows: { name: string; result?: string; ms: number }[]
+  flows: { name: string; result: string; ms: number }[]
 }
 
 /** One step that named a screen and took a screenshot. `screen` is `target/name`. */

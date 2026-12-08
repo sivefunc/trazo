@@ -142,6 +142,11 @@ async function main(): Promise<number> {
       console.error(`Version ${version}: trazo run stopped before running (exit ${code}).`)
       return 2
     }
+    // 130 and 143: Ctrl-C or SIGTERM. The store marks that run interrupted; it is not recorded.
+    if (code === 130 || code === 143) {
+      console.error(`Version ${version}: run ${runId} was interrupted; it is not recorded.`)
+      return code
+    }
     const entry: HistoryRun = {
       version,
       platform,

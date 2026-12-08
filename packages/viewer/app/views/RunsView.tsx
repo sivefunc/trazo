@@ -1,16 +1,5 @@
 import { Table } from '@heroui/react'
-import {
-  FLOWS,
-  M,
-  RUNS,
-  SC,
-  flowById,
-  flowResult,
-  platWord,
-  sizeOf,
-  type Plat,
-  type Res,
-} from '../data'
+import { FLOWS, M, RUNS, SC, flowById, flowResult, platWord, sizeOf, type Plat } from '../data'
 import { Shot } from '../shots'
 import { useApp } from '../state'
 import { FlowTitle, PICON, ProfIcon, SysIcon, sysLabel } from '../ui'
@@ -18,12 +7,6 @@ import { FlowTitle, PICON, ProfIcon, SysIcon, sysLabel } from '../ui'
 const PLAT_ICON: Record<Plat, string> = { ios: 'phone', android: 'android', web: 'web' }
 const STEP_WORD: Record<string, string> = { ok: 'ok', failed: 'failed', 'not-run': 'not run' }
 const stepTime = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
-const RES_WORD: Record<Res, string> = {
-  pass: 'passed',
-  fail: 'failed',
-  warn: 'did not finish',
-  skip: 'not run',
-}
 
 export function RunsView() {
   const app = useApp()
@@ -109,7 +92,7 @@ export function RunsView() {
                           </span>
                         </Table.Cell>
                         <Table.Cell>
-                          <span style={{ whiteSpace: 'nowrap' }} title={RES_WORD[r.res]}>
+                          <span style={{ whiteSpace: 'nowrap' }} title={r.word}>
                             <span className={`dotr d-${r.res}`} />
                             {r.dur}
                           </span>
@@ -176,7 +159,7 @@ export function RunsView() {
                       <Table.Cell>
                         <span style={{ whiteSpace: 'nowrap' }}>
                           <span className={`dotr d-${x.r.r}`} />
-                          {RES_WORD[x.r.r]}
+                          {x.r.word}
                         </span>
                       </Table.Cell>
                       <Table.Cell>

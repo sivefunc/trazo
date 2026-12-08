@@ -28,15 +28,20 @@ export async function runsCommand(args: RunsArgs): Promise<number> {
         started: r.started,
         finished: r.finished,
         platform: r.platform,
-        result: r.result ?? 'running',
-        flows: store.flowRuns(r.id).map((f) => ({ flow: f.flow, result: f.result ?? 'running' })),
+        result: r.result, // ok, failed, interrupted, or running while its process lives
+        flows: store.flowRuns(r.id).map((f) => ({ flow: f.flow, result: f.result })),
         commits: store.commits(r.id),
       }))
     if (args.json) printJson({ ok: true, runs })
     else
       for (const r of runs) {
-        const failed = r.flows.filter((f) => f.result !== 'ok').map((f) => f.flow)
-        const flows = `${r.flows.length} flow${r.flows.length === 1 ? '' : 's'}${failed.length ? ` (failed: ${failed.join(', ')})` : ''}`
+        const notOk = (['failed', 'interrupted', 'running'] as const)
+          .map((word) => {
+            const names = r.flows.filter((f) => f.result === word).map((f) => f.flow)
+            return names.length ? `${word}: ${names.join(', ')}` : ''
+          })
+          .filter(Boolean)
+        const flows = `${r.flows.length} flow${r.flows.length === 1 ? '' : 's'}${notOk.length ? ` (${notOk.join('; ')})` : ''}`
         const commits = r.commits
           .map((c) => `${c.repo}@${c.commit.slice(0, 7)}${c.dirty ? '+dirty' : ''}`)
           .join(' ')

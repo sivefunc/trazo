@@ -89,28 +89,33 @@ async function allRuns(): Promise<RunInfo[]> {
   return storeRuns
 }
 
+/** A run that ended: `ok` or `failed`. An `interrupted` run (a signal, a kill -9, a crash) or one
+ * still `running` did not finish its flows, so no row reads it. */
+const finished = (r: RunInfo | undefined) => r?.result === 'ok' || r?.result === 'failed'
+
 /** The newest recorded run of a version that ran the flow, or, for version 1 on a phone, the
- * newest finished run of that platform that `run.ts` did not record (runs made by hand). A run.ts
- * run that was stopped is not recorded, and stays "running" in the store, so it is skipped. */
+ * newest finished run of that platform that `run.ts` did not record (runs made by hand). */
 async function runOf(
   version: number,
   platform: string,
   flow: string,
   viewport?: string,
 ): Promise<string | undefined> {
+  const byId = new Map((await allRuns()).map((r) => [r.id, r]))
   const found = history
     .filter(
       (h: HistoryRun) =>
         h.version === version &&
         h.platform === platform &&
         h.viewport === viewport &&
-        h.flows.includes(flow),
+        h.flows.includes(flow) &&
+        finished(byId.get(h.runId)),
     )
     .at(-1)
   if (found) return found.runId
   if (version !== 1 || platform === 'web') return undefined
   return (await allRuns()).find(
-    (r) => r.platform === platform && r.result !== 'running' && !recorded.has(r.id),
+    (r) => r.platform === platform && finished(r) && !recorded.has(r.id),
   )?.id
 }
 

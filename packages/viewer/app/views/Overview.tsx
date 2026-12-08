@@ -93,7 +93,7 @@ export function Overview() {
               .join(' · ')}
           >
             {run.date} · {nTo} screens ({d > 0 ? `+${d}` : d === 0 ? '±0' : d}) · {pass} of {total}{' '}
-            flow runs passed{warn + fail ? ` · ${warn} warning, ${fail} failed` : ''}
+            flow runs passed{warn + fail ? ` · ${warn} interrupted, ${fail} failed` : ''}
           </div>
         </div>
         <div className="row">
@@ -181,7 +181,7 @@ export function Overview() {
                 </span>
                 <span>
                   <span className="dotr d-warn" />
-                  warning
+                  interrupted
                 </span>
                 <span>
                   <span className="dotr d-fail" />
@@ -222,7 +222,7 @@ export function Overview() {
                                 <button
                                   type="button"
                                   className="cellbtn"
-                                  title={`Run ${latest(p)}${r.note ? ` · ${r.note}` : ''}`}
+                                  title={`Run ${latest(p)} · ${r.word}${r.note ? ` · ${r.note}` : ''}`}
                                   onClick={() => {
                                     app.set({
                                       runs: { run: latest(p), plat: p, flow: f.id, step: 1 },

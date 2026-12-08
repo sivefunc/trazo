@@ -47,7 +47,13 @@ export function playwrightProvider(): Provider {
           `The target \`${target.name}\` has no ${target.kind === 'app' ? '`web`' : '`url`'} in the config.`,
         )
       }
-      browser ??= chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })
+      // The runner owns Ctrl-C and SIGTERM: it marks the run interrupted, then stops the sessions.
+      browser ??= chromium.launch({
+        headless: process.env.TRAZO_HEADED !== '1',
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      })
       let launched: Browser
       try {
         launched = await browser
