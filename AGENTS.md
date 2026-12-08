@@ -41,6 +41,7 @@ changing it.
 | --------------------------------------------------------- | -------------------------------------------------------- |
 | `bun run fmt` / `fmt:check`                               | Format TS, JSON, Markdown (`bun fmt`)                    |
 | `bun run lint`                                            | Biome, lint only                                         |
+| `bun run test`                                            | Every package's tests and the sample's history scripts   |
 | `bun run api`                                             | The sample API and both sites on `http://127.0.0.1:4010` |
 | `bunx tsc --noEmit` (in `examples/requests/mobile`)       | Type check the sample app                                |
 | `bunx expo export -p web` (in `examples/requests/mobile`) | Build the app's web version into `dist/`                 |

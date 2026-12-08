@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { type HistoryRun, readHistory } from './run.ts'
+import { type HistoryRun, readHistory, versionTrouble } from './run.ts'
 
 const exec = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
@@ -94,13 +94,14 @@ async function allRuns(): Promise<RunInfo[]> {
 const finished = (r: RunInfo | undefined) => r?.result === 'ok' || r?.result === 'failed'
 
 /** The newest recorded run of a version that ran the flow, or, for version 1 on a phone, the
- * newest finished run of that platform that `run.ts` did not record (runs made by hand). */
+ * newest finished run of that platform that `run.ts` did not record (runs made by hand) and that
+ * ran the flow. `trouble`: the run's app did not run that version, or it was not recorded. */
 async function runOf(
   version: number,
   platform: string,
   flow: string,
   viewport?: string,
-): Promise<string | undefined> {
+): Promise<{ id: string; trouble?: string } | undefined> {
   const byId = new Map((await allRuns()).map((r) => [r.id, r]))
   const found = history
     .filter(
@@ -112,11 +113,19 @@ async function runOf(
         finished(byId.get(h.runId)),
     )
     .at(-1)
-  if (found) return found.runId
+  if (found) {
+    const trouble = versionTrouble(found)
+    return { id: found.runId, ...(trouble ? { trouble } : {}) }
+  }
   if (version !== 1 || platform === 'web') return undefined
-  return (await allRuns()).find(
-    (r) => r.platform === platform && finished(r) && !recorded.has(r.id),
+  const id = (await allRuns()).find(
+    (r) =>
+      r.platform === platform &&
+      finished(r) &&
+      !recorded.has(r.id) &&
+      r.flows.some((f) => f.flow === flow),
   )?.id
+  return id ? { id } : undefined
 }
 
 const inter = (a: Rect, b: Rect) =>
@@ -152,6 +161,12 @@ async function pair(
 ): Promise<FlowDiff[] | undefined> {
   const a = await runOf(va, platform, flow, viewport)
   const b = await runOf(vb, platform, flow, viewport)
+  // A run whose app ran another version stands for nothing: the row fails and says why.
+  const trouble = [a?.trouble, b?.trouble].filter((t): t is string => t !== undefined)
+  if (trouble.length) {
+    rows.push({ ...row, reported: trouble, pass: false })
+    return undefined
+  }
   if (!a || !b) {
     const which = !a ? va : vb
     rows.push(
@@ -165,7 +180,7 @@ async function pair(
     )
     return undefined
   }
-  return diff(a, b, flow)
+  return diff(a.id, b.id, flow)
 }
 
 const itemsOf = (flows: FlowDiff[], profile: string) =>
@@ -184,13 +199,14 @@ const said = (i: Item | undefined) =>
     ['ios', 'case-happy-path'],
     ['android', 'case-happy-path'],
   ] as const) {
-    const id = await runOf(1, platform, flow)
-    const run = id ? (await allRuns()).find((r) => r.id === id) : undefined
+    const found = await runOf(1, platform, flow)
+    const run = found ? (await allRuns()).find((r) => r.id === found.id) : undefined
     reported.push(
-      `${platform}: ${run ? `run ${run.id}, ${run.result}, ${run.flows.length} flows` : 'no run'}`,
+      `${platform}: ${run ? `run ${run.id}, ${run.result}, ${run.flows.length} flows` : 'no run'}${found?.trouble ? `; ${found.trouble}` : ''}`,
     )
-    if (!run) pass = 'no runs'
-    else if (run.result !== 'ok' && pass === true) pass = false
+    if (found?.trouble) pass = false
+    else if (!run && pass === true) pass = 'no runs'
+    else if (run && run.result !== 'ok') pass = false
   }
   rows.push({ version: 1, says, reported, pass })
 }

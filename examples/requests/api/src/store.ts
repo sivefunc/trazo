@@ -51,6 +51,9 @@ export type Request = {
 /** A login of the back office (staff) or of the partner site (one per office). */
 export type Account = { name: string; pin: string }
 
+/** One `GET /api/version`: which version it answered, to which client (the app's platform). */
+export type VersionRead = { n: number; version: number; client: string }
+
 export const START_CLOCK = '2026-03-02T15:00:00.000Z'
 const FIRST_ID = 1001
 
@@ -78,6 +81,9 @@ function startVersion(): number {
 export const store = {
   /** Which version of the sample to serve (catalog: "Versions of the sample"). Survives reset. */
   version: startVersion(),
+  /** Every version read since the API started, in order; survives reset. `history/run.ts`
+   * checks that the app ran the version it asked for. */
+  versionReads: [] as VersionRead[],
   clock: START_CLOCK,
   networkDown: false,
   nextPersonId: FIRST_ID,

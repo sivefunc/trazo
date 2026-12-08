@@ -22,9 +22,20 @@ function api(
 ): ApiReply {
   // The runner's ready check; it answers while the network is "down" too.
   if (method === 'GET' && path === '/api/health') return { status: 200, json: { ok: true } }
-  // The app reads it once at start, so it answers while the network is "down" too.
-  if (method === 'GET' && path === '/api/version')
+  // The app reads it once at start, so it answers while the network is "down" too. Each read is
+  // logged (in memory and on stdout, which `trazo run` keeps as server-api.log in the run folder).
+  if (method === 'GET' && path === '/api/version') {
+    const read = {
+      n: store.versionReads.length + 1,
+      version: store.version,
+      client: query.get('client') ?? 'unknown',
+    }
+    store.versionReads.push(read)
+    console.log(`version read ${JSON.stringify(read)}`)
     return { status: 200, json: { version: store.version } }
+  }
+  if (method === 'GET' && path === '/api/test/version-reads')
+    return { status: 200, json: { reads: store.versionReads } }
   if (path.startsWith('/api/test/')) {
     return method === 'POST' ? { status: testHook(path, body) } : { status: 405 }
   }

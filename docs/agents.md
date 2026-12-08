@@ -164,7 +164,9 @@ is fixed: look at its `diff`.
 
 `examples/requests/history/` makes a history to practise on: the sample at 8 versions, each with a
 deliberate change (the versions table in `docs/design/sample.md`).
-The app reads its version from the API at start, so one build serves all 8.
+The app reads its version from the API at start, so one build serves all 8. It never guesses
+one: `run.ts` checks after each run that the app read the version it asked for, and records a run
+whose app did not as failed.
 
 ```bash
 node examples/requests/history/run.ts --platform web                        # versions 1 to 8
