@@ -42,8 +42,12 @@ const way = (dx: number, dy: number, unit = '') =>
 function nodeAt(tree: ElementNode, scale: number | undefined, region: Rect): string | undefined {
   if (scale === undefined) return undefined
   let best: { label: string; iou: number } | undefined
-  for (const f of flatten(tree)) {
-    if (!f.bounds) continue
+  const flat = flatten(tree)
+  // A node as big as the screen (the app's own window, on iOS) names nothing.
+  const area = (f: (typeof flat)[number]) => (f.bounds ? f.bounds[2] * f.bounds[3] : 0)
+  const screenArea = Math.max(0, ...flat.map(area))
+  for (const f of flat) {
+    if (!f.bounds || area(f) >= 0.8 * screenArea) continue
     const r = toPixels(f.bounds, scale)
     const inter = intersection(r, region)
     if (!inter) continue
@@ -186,5 +190,9 @@ export async function diffScreen(
         : `something moved ${shift} from ${m.from[0]},${m.from[1]}`,
     )
   }
-  return { pixels, tree: placed.changes.map((c) => c.change), sentences }
+  // One line per thing: a label hit by several regions is said once, with how many.
+  const counts = new Map<string, number>()
+  for (const s of sentences) counts.set(s, (counts.get(s) ?? 0) + 1)
+  const said = [...counts].map(([s, n]) => (n > 1 ? `${s} (${n} places)` : s))
+  return { pixels, tree: placed.changes.map((c) => c.change), sentences: said }
 }

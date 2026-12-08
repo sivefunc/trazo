@@ -171,7 +171,18 @@ Where the build differs from the catalog's wording:
 - v7: on Android the screen stops scrolling and the office list gets a fixed height of one screen, so "Continue" is below the bottom edge; the long office name shows on every platform.
 - v8: the `large-text` flow does not reach `appointment`, so the iOS clip is on the `request` screen's title, which it visits.
 
-The check's results: not run yet. The table goes here after the web runs at versions 1–8 (and 7–8 at 1280×800), and the phone runs that the rows need (iOS: `case-happy-path` at v2, `large-text` at v7 and v8; Android: `case-happy-path` at v2 and v7).
+The check's results, 2026-12-08 (`node examples/requests/history/check.ts`). Web ran versions 1–8 at 390 and 7–8 at 1280×800, all passing; iOS ran `case-happy-path` at v2 and `large-text` at v7 and v8, all passing. Rows 2 and 7 still need the two Android runs (an emulator build and two runs; not made yet), so the check exits 2; the table names their commands.
+
+| Version | The row says | Trazo reported | Pass |
+|---|---|---|---|
+| 1 | every screen and flow, first captures | web: run 20261208-052001-oc8k, ok, 12 flows<br>ios: run 20261208-040433-e5bn, ok, 12 flows<br>android: run 20261208-043823-04qj, ok, 12 flows | yes |
+| 2 | case-happy-path fails on Android at the "Needs info" step; iOS and web pass | no run yet: `node examples/requests/history/run.ts --platform android --device <id> --versions 2 --flow case-happy-path` | no runs |
+| 3 | text change and color change on new-review | new-review: changed: "Send" became "Send request" (group); looks different: group "Send request"; Moved group "Send request" left 33 | yes |
+| 4 | photos line moved and "Urgent" switch added; masked chat time gives no region | new-review: changed: Moved group "2 photos" up 66 (review-photos); 2 elements shifted down 33 together<br>new-details: changed: Added group (details-urgent); Added group "Urgent"; 2 elements shifted down 36 together<br>chat v4 → v5: same, same; masked; 0 with a region on the mask; 0 that report the time | yes |
+| 5 | possible merge 3 → 1; rename by similarity | possible-merge mobile/intro-1, mobile/intro-2, mobile/intro-3 → mobile/intro<br>renamed mobile/your-details → mobile/about-you | yes |
+| 6 | screen gone; new screen on a branch; site change | tutorial: removed<br>not-approved-why: added<br>bo-reject: changed: Added text "Category"; Added textbox (reject-category); Moved textbox down 28 (reject-reason); Moved button "Reject" down 28 (reject-confirm); Moved link "Cancel" down 28; moved down 28 px: group "I need a copy of a lost contract" | yes |
+| 7 | possible split 1 → 2; Android-only regression | no run yet: `node examples/requests/history/run.ts --platform android --device <id> --versions 7 --flow case-happy-path` | no runs |
+| 8 | web-only change at a second web profile; accessibility regression on iOS | home at 1280: changed: Added group (home-requests-pane); Moved group "My requests" up 127 and right 65; Moved group "No requests yet" up 192 and right 632 (home-empty); Moved group "New request" left 316; Added group "My requests"; Moved group "Profile" left 316<br>home at 390: same<br>ios request: changed: 5 elements shifted up 13 together; looks different: group "Request #1001" (10 places); moved up 10 px: group "Request #1001" (3 places); moved up 10 px and left 5 px: group "Request #1001" | yes |
 
 ## 6. Design
 
