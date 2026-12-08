@@ -28,10 +28,16 @@ export function Overview() {
   const cnt = (k: Kind) => ch.filter((c) => c.kind === k).length
   const nTo = SCREEN_NAMES.filter((n) => exists(n, to, s.prof)).length,
     nFrom = SCREEN_NAMES.filter((n) => exists(n, from, s.prof)).length
-  /* each platform's latest run at or before run `to` */
-  const latest = (p: Plat) => lastRunOf(p, to)
-  const resultOn = (flow: string, p: Plat) =>
-    latest(p) ? flowResult(flow, latest(p)) : { r: 'skip' as const, s: '', note: '' }
+  /* each flow's latest run on a platform at or before run `to`: runs often hold only some flows */
+  const runOf = (flow: string, p: Plat) => {
+    for (let n = lastRunOf(p, to); n > 0; n = lastRunOf(p, n - 1))
+      if (flowResult(flow, n).r !== 'skip') return n
+    return 0
+  }
+  const resultOn = (flow: string, p: Plat) => {
+    const n = runOf(flow, p)
+    return n ? flowResult(flow, n) : { r: 'skip' as const, word: '', s: '', note: '' }
+  }
   let pass = 0,
     warn = 0,
     fail = 0,
@@ -222,10 +228,10 @@ export function Overview() {
                                 <button
                                   type="button"
                                   className="cellbtn"
-                                  title={`Run ${latest(p)} · ${r.word}${r.note ? ` · ${r.note}` : ''}`}
+                                  title={`Run ${runOf(f.id, p)} · ${r.word}${r.note ? ` · ${r.note}` : ''}`}
                                   onClick={() => {
                                     app.set({
-                                      runs: { run: latest(p), plat: p, flow: f.id, step: 1 },
+                                      runs: { run: runOf(f.id, p), plat: p, flow: f.id, step: 1 },
                                     })
                                     app.go('runs')
                                   }}
