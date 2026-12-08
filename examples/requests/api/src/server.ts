@@ -13,8 +13,10 @@ import { addPerson, type Category, officeName, type Request, now, store } from '
 type ApiReply = { status: number; json?: unknown }
 
 const categories: Category[] = ['repair', 'paperwork', 'health', 'other']
+const MIN_DETAILS = 20
 
-function api(
+/** The JSON API, without HTTP: what `/api/...` answers. Exported for the tests. */
+export function api(
   method: string,
   path: string,
   query: URLSearchParams,
@@ -74,7 +76,11 @@ function api(
     if (!store.people.has(personId) || !categories.includes(category) || photos.length > 3) {
       return { status: 400, json: { error: 'personId, category or photos is wrong' } }
     }
-    const request = createRequest(personId, category, text(body.details), photos)
+    // The same rule as the app's details screen.
+    if (typeof body.details !== 'string' || body.details.trim().length < MIN_DETAILS) {
+      return { status: 400, json: { error: `details needs at least ${MIN_DETAILS} characters` } }
+    }
+    const request = createRequest(personId, category, body.details, photos)
     return { status: 200, json: { id: request.id, status: request.status } }
   }
 
@@ -106,7 +112,20 @@ function api(
     return { status: 204 }
   }
   if (action === 'POST /answers') {
-    answer(request, Array.isArray(body.answers) ? body.answers.map(String) : [])
+    // One answer per question, each text (an answer may be empty, as the app allows).
+    const answers = body.answers
+    const asked = request.questions?.length ?? 0
+    if (
+      !Array.isArray(answers) ||
+      !answers.every((a) => typeof a === 'string') ||
+      answers.length !== asked
+    ) {
+      return {
+        status: 400,
+        json: { error: `answers needs one text for each of ${asked} questions` },
+      }
+    }
+    answer(request, answers)
     return { status: 204 }
   }
   if (action === 'POST /office') {
@@ -251,7 +270,10 @@ const server = createServer(async (req, res) => {
   sendSite(res, { status: 404, html: 'Not found' })
 })
 
-const port = Number(process.env.PORT ?? 4010)
-server.listen(port, '0.0.0.0', () => {
-  console.log(`Sample API and sites on http://127.0.0.1:${port}`)
-})
+// Only when run as the server, not when a test imports `api`.
+if (import.meta.main) {
+  const port = Number(process.env.PORT ?? 4010)
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`Sample API and sites on http://127.0.0.1:${port}`)
+  })
+}

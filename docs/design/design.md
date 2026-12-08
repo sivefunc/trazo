@@ -452,7 +452,8 @@ examples/
     mobile/              Expo app with a web build, 30 screens, React Native core components only; reads SAMPLE_VERSION 1–8
     backoffice/          staff site, 8 screens, plain server-rendered HTML
     partner/             partner-office site, 4 screens, plain server-rendered HTML
-    api/                 the API with test hooks (reset, seed, test clock, network drop); serves both sites
+    api/                 the API with test hooks (reset, seed, test clock, network drop); serves both sites;
+                         answers 400 to details under 20 characters or answers that do not match the questions, 409 to a second seed without a reset
     flows/               the 12 flows in category folders (registration/, requests/, ...), including the cross-system case-happy-path
 docs/
   agents.md    guide for agents

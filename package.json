@@ -11,7 +11,7 @@
     "fmt": "bun fmt --no-script",
     "fmt:check": "bun fmt --no-script --check",
     "lint": "biome lint",
-    "test": "node --test packages/*/test/ examples/requests/history/",
+    "test": "node --test packages/*/test/ examples/requests/api/test/ examples/requests/history/",
     "api": "node examples/requests/api/src/server.ts",
     "trazo": "node packages/cli/src/main.ts"
   },

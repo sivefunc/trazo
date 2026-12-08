@@ -7,5 +7,5 @@
     "types": ["node"]
   },
   // The two sites are plain folders that the server imports; history/ holds the version scripts.
-  "include": ["src", "../backoffice", "../partner", "../history"]
+  "include": ["src", "test", "../backoffice", "../partner", "../history"]
 }

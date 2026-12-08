@@ -13,7 +13,7 @@ import {
 } from './statuses.ts'
 import { addPerson, reset, store } from './store.ts'
 
-/** Answers an HTTP status code: 204 when done. */
+/** Answers an HTTP status code: 204 when done, 409 when seeding would add a second Ana. */
 export function testHook(path: string, body: Record<string, unknown>): number {
   if (path === '/api/test/reset') {
     reset()
@@ -21,6 +21,8 @@ export function testHook(path: string, body: Record<string, unknown>): number {
   }
   if (path === '/api/test/seed') {
     if (body.preset !== 'ana' && body.preset !== 'ana-with-requests') return 400
+    // Seeding twice without a reset would add a second Ana, and logging in would pick either.
+    if ([...store.people.values()].some((p) => p.name === 'Ana')) return 409
     seedAna(body.preset === 'ana-with-requests')
     return 204
   }
