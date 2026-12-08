@@ -1,4 +1,4 @@
-/* ELK layered layout for the map. Runs on the main thread with elk.bundled.js (the real viewer would run it in a Web Worker).
+/* ELK layered layout for the map. ELK runs in a Web Worker (elk-worker.min.js, served as a file by Vite).
 
    Three passes:
    1. One flat ELK graph with every screen and every transition (also the ones between systems) gives each screen a
@@ -10,11 +10,14 @@
       in the gaps we stretch, so ELK's orthogonal edge sections stay orthogonal and keep clear of the nodes.
    Links between bands are not routed by ELK: routeLink() draws them through the free gaps (between columns and
    between bands), so they never cross a screen. */
-import ELK from 'elkjs/lib/elk.bundled.js'
-import type { ElkNode, ElkExtendedEdge } from 'elkjs/lib/elk-api'
+import ELK, { type ElkNode, type ElkExtendedEdge } from 'elkjs/lib/elk-api'
+import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url'
 import type { Dir } from './state'
 
-const elk = new ELK()
+const elk = new ELK({
+  workerUrl: elkWorkerUrl,
+  workerFactory: (url) => new Worker(url ?? elkWorkerUrl),
+})
 
 export interface Pt {
   x: number

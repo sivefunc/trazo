@@ -31,6 +31,7 @@ import {
   Label,
   SearchField,
   Separator,
+  Slider,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -39,6 +40,8 @@ import {
 import {
   CATEGORIES,
   FLOWS,
+  PROFILES,
+  RUNS,
   SC,
   SCREEN_NAMES,
   ageAt,
@@ -49,6 +52,8 @@ import {
   flowScreens,
   flowSteps,
   lastChangeRun,
+  lastRunOf,
+  platWord,
   sizeOf,
   type Category,
   type Change,
@@ -925,6 +930,7 @@ function MapInner() {
             <Controls position="bottom-left" showInteractive={false} />
           </ReactFlow>
         </div>
+        <TimeBar />
       </div>
 
       <div ref={popEl} className={`pop${pop ? ' on' : ''}`} aria-hidden="true">
@@ -934,6 +940,51 @@ function MapInner() {
           </Card>
         )}
       </div>
+    </div>
+  )
+}
+
+/* the time slider: walks every run in time order. Each screen shows its latest capture at or before
+   the run; the comparison is with the picked profile's run before that. */
+function TimeBar() {
+  const { s, set } = useApp()
+  const N = RUNS.length
+  if (N < 2) return null
+  const plat = PROFILES[s.prof]?.plat
+  const pick = (v: number) => {
+    const to = clamp(v, 2, N)
+    const own = plat ? lastRunOf(plat, to) : 0
+    const prev = plat && own > 1 ? lastRunOf(plat, own - 1) : 0
+    const from = prev >= 1 && prev < to ? prev : to - 1
+    set({ from, to })
+  }
+  const r = RUNS[s.to - 1]
+  return (
+    <div className="mtime">
+      <span className="mt-lbl">
+        Run <b className="mono">{s.to}</b>
+        {r && (
+          <span className="mt-sub">
+            {' '}
+            · {platWord(r.plat)} · {r.date}
+          </span>
+        )}
+      </span>
+      <Slider
+        aria-label="Run shown on the map"
+        className="mt-slider"
+        minValue={2}
+        maxValue={N}
+        step={1}
+        value={s.to}
+        onChange={(v) => pick(Array.isArray(v) ? (v[0] as number) : v)}
+      >
+        <Slider.Track>
+          <Slider.Fill />
+          <Slider.Thumb />
+        </Slider.Track>
+      </Slider>
+      <span className="mt-sub">compared with run {s.from}</span>
     </div>
   )
 }
