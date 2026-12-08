@@ -75,11 +75,19 @@ test('a removed node', () => {
 
 test('the Android keyboard is left out of the tree diff', () => {
   const a = screen(row(100, { id: 'login-pin', text: '1234' }))
-  const keyboard = n('group', { id: 'android:id/inputArea', at: [0, 500, 390, 344] }, [
-    n('group', { id: 'com.google.android.inputmethod.latin:id/keyboard_holder' }, [
-      row(600, { text: '1' }, 'button'),
-      row(650, { text: '2' }, 'button'),
+  // Android puts the keyboard in a window of its own, a child of the root.
+  const keyboard = n('group', { at: [0, 500, 390, 344] }, [
+    n('group', { id: 'android:id/content', at: [0, 500, 390, 300] }, [
+      n('group', { id: 'android:id/parentPanel', at: [0, 500, 390, 300] }, [
+        n('group', { id: 'android:id/inputArea', at: [0, 500, 390, 300] }, [
+          n('group', { id: 'com.google.android.inputmethod.latin:id/keyboard_holder' }, [
+            row(600, { text: '1' }, 'button'),
+            row(650, { text: '2' }, 'button'),
+          ]),
+        ]),
+      ]),
     ]),
+    n('group', { id: 'android:id/input_method_navigation_bar_view', at: [0, 800, 390, 44] }),
   ])
   const b = screen(row(100, { id: 'login-pin', text: '1234' }), keyboard)
   assert.deepEqual(diffTrees(a, b), [])

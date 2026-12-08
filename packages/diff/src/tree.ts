@@ -42,9 +42,13 @@ const SYSTEM_UI = 'com.android.systemui:' // Android: every status bar node has 
 const STATUS_TEXT = /^\d{1,2}:\d{2}(\s?[AP]M)?$|signal|\bbars?\b|battery|wi-?fi/i // iOS: by text
 const BAND = 0.08 // of the screen's height, from the top
 // The Android keyboard is the system's too. A capture can hold its nodes while the screenshot
-// shows it gone (taken as it closes), so its nodes are left out of the tree diff. Its pixels are
-// not masked: a keyboard that is really on screen still shows in the pixel diff.
-const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/inputArea$/
+// shows it gone (taken as it closes), so they are left out of the tree diff: the keyboard's own
+// nodes, and the whole window (a child of the root) that holds them, with its `android:id/content`
+// and `parentPanel`. Its pixels are not masked: a keyboard really on screen still shows there.
+const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/(inputArea$|input_method_)/
+
+const isKeyboard = (n: ElementNode) => n.id !== undefined && KEYBOARD.test(n.id)
+const holdsKeyboard = (n: ElementNode): boolean => isKeyboard(n) || n.children.some(holdsKeyboard)
 
 function firstBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | undefined {
   if (tree.bounds) return tree.bounds
@@ -90,7 +94,8 @@ export function flatten(tree: ElementNode): Flat[] {
   const out: Omit<Flat, 'order'>[] = []
   const band = statusBand(tree)
   const walk = (n: ElementNode, parentText: string | undefined) => {
-    if (isSystemBar(n, band) || (n.id !== undefined && KEYBOARD.test(n.id))) return
+    if (isSystemBar(n, band) || isKeyboard(n)) return
+    if (n !== tree && tree.children.includes(n) && holdsKeyboard(n)) return
     let text = parentText
     if (has(n.text) || has(n.id)) {
       const t = has(n.text) ? squash(n.text) : undefined

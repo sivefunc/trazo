@@ -114,8 +114,15 @@ export async function diffScreen(
     ...systemBars(treeA).flatMap((r) => px(r, scaleA)),
     ...systemBars(treeB).flatMap((r) => px(r, scaleB)),
   ]
-  const pixels = await diffImages(imageA, imageB, { masks: [...a.masks, ...b.masks, ...bars] })
+  const masks = [...a.masks, ...b.masks, ...bars]
+  const pixels = await diffImages(imageA, imageB, { masks })
   const placed = diffTreesPlaced(treeA, treeB)
+  // A node under a mask (v4's chat time) says nothing either: its text changes on every run.
+  const inside = (r: Rect) => masks.some((m) => intersection(m, r) >= r[2] * r[3] * 0.9)
+  placed.changes = placed.changes.filter((c) => {
+    const rects = [...px(c.a, scaleA), ...px(c.b, scaleB)]
+    return rects.length === 0 || !rects.every(inside)
+  })
 
   // Pixel rectangles that a tree change explains.
   const explained = placed.changes.flatMap((c) => [...px(c.a, scaleA), ...px(c.b, scaleB)])
