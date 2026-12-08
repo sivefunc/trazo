@@ -62,7 +62,7 @@ New → In review → Needs info → In review → Approved → Scheduled → At
 | registration | `register-for-me` | Person registers and uploads their ID photo | mobile | the main fork, `from:` reuse |
 | registration | `register-for-someone-else` | Someone registers on behalf of another person | mobile | the other branch, extra screen |
 | account | `login` | Returning person logs in, first with a wrong PIN | mobile | wrong PIN error state |
-| requests | `new-request` | Person sends a request with photos | mobile | platform-specific step (`only:` native picker vs web file input) |
+| requests | `new-request` | Person sends a request with photos | mobile | one `upload` step on every platform (the system photo picker on a phone, a file input on web) |
 | requests | `empty-home` | New person sees an empty home and no requests | mobile | empty states |
 | requests | `offline` | Person loses connection while checking a request | mobile + api | the API's test hook drops the network: offline banner |
 | backoffice | `ask-info` | Staff ask the person for more information | backoffice | modal, chat |

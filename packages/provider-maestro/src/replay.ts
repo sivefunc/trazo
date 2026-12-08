@@ -46,5 +46,13 @@ export function replayFlow(
       }
     }
   }
-  return flowYaml(appId, commands)
+  const uploads = flows.some((f) =>
+    f.some((s) => s.do?.some((a) => typeof a === 'object' && 'upload' in a)),
+  )
+  // The run added a fresh copy of each file; a file added again by hand keeps its own date.
+  const note =
+    uploads && ctx.platform === 'ios'
+      ? '# The photo picker takes the newest photo, and the simulator dates a photo by its file:\n# before running this by hand, copy each addMedia file to a new file and point addMedia at it.\n'
+      : ''
+  return `${note}${flowYaml(appId, commands)}`
 }

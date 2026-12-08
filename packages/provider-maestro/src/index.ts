@@ -2,6 +2,7 @@
 // approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
 // screenshot from the device itself.
 
+import { resolve as resolvePath } from 'node:path'
 import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
   type ElementNode,
@@ -27,6 +28,7 @@ import {
 } from './compile.ts'
 import { checkDevice, prepare, restore, type Saved, screenshot } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
+import { freshCopies } from './media.ts'
 import { replayFlow } from './replay.ts'
 import { normalize } from './tree.ts'
 
@@ -52,8 +54,8 @@ export function maestroProvider(): Provider {
         // `start()` checks the version before any run.
         version: known ?? 'checked when a session starts',
         platforms: ['ios', 'android'],
-        // `upload` is missing on purpose: the native photo library is not a file chooser.
-        actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'wait', 'open'],
+        // `upload` adds the file to the photo library and picks it in the system picker.
+        actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'upload', 'wait', 'open'],
         selectors: ['text', 'id'],
       }
     },
@@ -90,6 +92,7 @@ export function maestroProvider(): Provider {
         log: opts.log,
         saved,
         configDir: opts.configDir,
+        runDir: opts.runDir,
       })
     },
   }
@@ -104,6 +107,7 @@ interface Setup {
   log: (line: string) => void
   saved: Saved // device settings before `prepare`
   configDir: string // `upload` files are relative to it
+  runDir: string // the fresh copies of uploaded files go in its `media/` folder
 }
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
@@ -117,12 +121,13 @@ class PhoneSession implements Session {
   private ctx: CompileContext
   /** Per step as the runner passed it: the pieces that only passed through their text. */
   private usedText = new WeakMap<ResolvedStep, Set<number>>()
+  private copies = 0 // fresh copies of uploaded files written so far, for unique names
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
     this.setup = setup
     this.profile = setup.profile
-    this.ctx = { platform: setup.platform }
+    this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
   }
 
@@ -147,7 +152,8 @@ class PhoneSession implements Session {
         : { ok: false, error, ms: Date.now() - started }
     let pieces: Piece[]
     try {
-      pieces = compileStep(fill(step, values), this.ctx)
+      const filled = fill(step, values)
+      pieces = compileStep(filled, { ...this.ctx, media: await this.media(filled) })
     } catch (e) {
       return done(e instanceof Error ? e.message : String(e))
     }
@@ -167,7 +173,7 @@ class PhoneSession implements Session {
       }
     }
     for (const [i, p] of pieces.entries()) {
-      if (p.kind === 'run' && p.fallback === undefined) {
+      if (p.kind === 'run' && p.fallback === undefined && p.hint === undefined) {
         batch.push(p)
         continue
       }
@@ -178,6 +184,8 @@ class PhoneSession implements Session {
           await this.run(p.commands)
         } catch (e) {
           const message = firstLine(e)
+          if (p.hint && notFound(message))
+            return done(`${capital(p.what)}: ${p.hint} Maestro said: ${message}`)
           if (!notFound(message) || !p.fallback) return done(`${capital(p.what)}: ${message}`)
           try {
             await this.run(p.fallback)
@@ -196,6 +204,16 @@ class PhoneSession implements Session {
     }
     const failed = await flush()
     return done(failed)
+  }
+
+  /**
+   * A fresh copy of each file the step uploads, written now in the run folder: the photo library
+   * dates a photo by its file, and the picker takes the newest, so the copy must be the newest.
+   */
+  private async media(step: ResolvedStep): Promise<(file: string) => string> {
+    const { configDir, runDir } = this.setup
+    const copies = await freshCopies(step, configDir, runDir, () => ++this.copies)
+    return (file) => copies.get(file) ?? resolvePath(configDir, file)
   }
 
   private async poll(of: Selector, equals: string, timeout: number): Promise<string> {

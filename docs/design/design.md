@@ -159,6 +159,7 @@ Found along the way, for the runner and the providers:
 | Time per run | 79 s | 838 s | 885 s and 880 s |
 
 - Web has 5 more steps because the photo uploads are `only: [web]`. On iOS and Android those flows go on without photos: the native photo picker is still not tested.
+  - Later (final fixes, 2026-12-08): `upload` runs on iOS and Android too (6.3), and `new-request` uploads its two photos on every platform. `case-happy-path` still uploads on web only.
 - Before each phone run, the provider passed the conformance check (29 of 29 on each platform).
 - One provider fix came from the device runs: `xcrun simctl io <udid> screenshot -` writes a file named "-" instead of writing to stdout, so the iOS screenshot goes through a temporary file.
 
@@ -216,13 +217,8 @@ steps:
       - tap: "New request"
       - type: { into: "Title", text: "Broken window" }
 
-  - on: mobile                   # native photo picker
-    only: [ios, android]
-    do:
-      - tap: "Add photo"
-      - tap: "Choose from library"
-  - on: mobile                   # the web build uses a file input
-    only: [web]
+  - on: mobile                   # a file input on web, the system photo picker on a phone
+    screen: new-request
     do:
       - upload: { into: "Add photo", file: "fixtures/window.jpg" }
 
@@ -254,7 +250,7 @@ steps:
 
 Rules:
 - `screen:` is required on every app step that ends on a screen, on every platform, so the same screen is one node whether it ran on iOS, Android or web (each screen has a name; Maestro cannot read the app's route without code inside the app, and v1 asks for none). On site steps it is optional: the default is the URL path with ids replaced by `:id`, and the author can override it. Two steps that name the same screen are the same node on the map.
-- Actions are a small shared vocabulary: tap/click, type, scroll, swipe, back, open, upload, wait, plus expect (visible, not visible, text equals). On an app target every action must work on iOS, Android and web. An action that a platform does not support is a validate error, unless the step limits itself with `only: [platforms]`. Native-only moments (permission dialogs, the photo library, the camera) go in `only:` steps.
+- Actions are a small shared vocabulary: tap/click, type, scroll, swipe, back, open, upload, wait, plus expect (visible, not visible, text equals). On an app target every action must work on iOS, Android and web. An action that a platform does not support is a validate error, unless the step limits itself with `only: [platforms]`. Native-only moments (the camera, a system dialog the app opens) go in `only:` steps. Picking a photo is `upload` on every platform: a file input on web, the system photo picker on iOS and Android (6.3).
 - `open:` on an app target takes a path. It becomes `<scheme>://<path>` on iOS and Android and `<web build URL>/<path>` on web (Expo Router uses the same paths on all three). On a site it is a URL path.
 - Selectors are visible text, accessibility id or test id. With React Native's `testID`, one id usually works everywhere: `accessibilityIdentifier` on iOS (Maestro `id`), `data-testid` on the web build (Playwright `getByTestId`), and on Android a view tag that most components also expose as Maestro `id`, but not all (5.1). A step can give a text fallback for those.
 - `save:` stores a value. `${name}` uses it in later steps, on any target and platform. In a `run:` command each value goes in as one quoted shell word, so write `${name}` bare, not inside quotes; a value with spaces, quotes or `;` stays data.
@@ -322,7 +318,7 @@ The two v1 providers:
 - **Maestro** (iOS, Android): holds one `maestro mcp` process per session (approach D). `step` sends the step's actions as raw Maestro YAML through `run`: one call for the step, except that an action whose selector is `{ id, text }` runs in its own call, so that only it is retried with the text when the id is not found. Text and ids are escaped, because Maestro matches them as a regular expression on the whole value, ignoring case. `expect.text` is checked by reading the tree. `tree` uses `inspect_screen` (text from `txt`, else `a11y`, else `val`; role from the Android class); `read` searches that tree. `replay` writes a plain Maestro flow file. As built:
   - `screenshot` comes from the device, not from Maestro: `xcrun simctl io <udid> screenshot` on iOS and `adb exec-out screencap -p` on Android. Maestro 2.13.0's `take_screenshot` answers a JPEG scaled down to 2000 px, and the store keeps lossless PNGs for the pixel diff.
   - `start` needs `--device`, checks that the simulator is booted or the device is on adb, refuses a Maestro version outside 2.13 to 2.x, and prepares the device (6.4: status bar, Android error dialogs), which `stop` undoes. Profiles are `ios-<simulator device type>` and `android-<ro.product.model>`.
-  - `upload` is not in its actions: the native photo library is not a file chooser, so a photo step on iOS and Android is an `only: [ios, android]` step.
+  - `upload: { into, file }` picks a photo through the system photo picker, as seen with Maestro 2.13 and `expo-image-picker` on an iOS 27.2 simulator and an Android API 36 emulator. `file` is relative to the config, as on web. The provider writes a fresh copy of the file into the run folder (`media/`), because the photo library dates a photo by its file and the picker shows the newest first; then it adds the copy with Maestro's `addMedia`, taps `into`, and picks the newest photo: on iOS the first grid cell (`id: PXGGridLayout-Info`, index 0), which returns to the app; on Android the first "Photo taken on …" photo, then "Done". The Android labels are the device language's and Trazo looks for the English ones; when they are not found, the step fails saying the device language must be English. The arrival check and the screenshot are as for any step. The replay file adds the original file; on iOS it says to copy it first.
 - **Playwright** (web: the app's web build and sites): one browser context per session (390×844 at scale 2 for an app target, 1440×900 for a site; profiles `web-390` and `site-1440`). Every locator matches visible elements only, because Expo Router keeps earlier stack screens mounted and hidden on the web build. `tree` is a walk over the DOM in the page, not `ariaSnapshot`, because the ARIA snapshot does not carry `data-testid` and the ids must match the phone trees: visible elements only, role from the `role` attribute or the tag, text from a leaf's rendered text or an input's value, id from `data-testid`, bounds in CSS pixels. `replay` writes a plain Playwright script.
 
 Backend steps are not a provider: the runner runs them itself (HTTP with `fetch`, or a command).

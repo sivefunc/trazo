@@ -60,6 +60,11 @@ pixel diff ignores, such as a clock:
 When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
 of leaving it to guess.
 
+`upload: { into, file }` picks a photo on every platform (`file` is relative to the config): on web
+it sets the file input; on iOS and Android it adds a fresh copy of the file to the photo library,
+taps `into`, and picks the newest photo in the system picker. The Android picker's labels must be
+English, so the emulator's language must be English.
+
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
 trazo validate examples/requests/flows/requests/new-request.flow.yaml $C

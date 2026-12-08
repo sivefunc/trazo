@@ -1,6 +1,7 @@
 // One step to Maestro commands. Pure: the provider sends the result through `run`, and the
 // replay file is the same commands one after another.
 
+import { resolve as resolvePath } from 'node:path'
 import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
 import { stringify } from 'yaml'
 
@@ -9,6 +10,9 @@ export type PhonePlatform = 'ios' | 'android'
 export interface CompileContext {
   platform: PhonePlatform
   scheme?: string // the app's deep-link scheme, for `open:`
+  configDir?: string // `upload` files are relative to it
+  /** The file `upload` adds to the photo library: the provider's fresh copy of `file`. */
+  media?: (file: string) => string
 }
 
 export type Command = string | Record<string, unknown>
@@ -19,7 +23,7 @@ export type Command = string | Record<string, unknown>
  * `expect.text`, which the provider checks by reading the tree.
  */
 export type Piece =
-  | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[] }
+  | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[]; hint?: string }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
 
 export const DEFAULT_TIMEOUT = 15000
@@ -138,6 +142,50 @@ function expectation(e: Expect, n: number): Piece {
   }
 }
 
+/**
+ * How each platform's system photo picker picks the newest photo, as seen with Maestro 2.13 and
+ * `expo-image-picker` (iOS 27.2 simulator, Android API 36 emulator):
+ * - iOS opens the picker with no permission prompt; its grid cells have the id
+ *   `PXGGridLayout-Info`, newest first, and tapping one picks it and returns to the app.
+ * - Android opens a bottom sheet whose photos read "Photo taken on <date>", newest first; tapping
+ *   one selects it, and "Done" returns to the app, even for one photo. The labels are the device
+ *   language's: Trazo looks for the English ones.
+ */
+export const PICK_NEWEST: Record<PhonePlatform, { commands: Command[]; hint: string }> = {
+  ios: {
+    commands: [{ tapOn: { id: 'PXGGridLayout-Info', index: 0 } }],
+    hint: "The system photo picker's grid (`PXGGridLayout-Info`) was not found.",
+  },
+  android: {
+    commands: [{ tapOn: { text: 'Photo taken on .*', index: 0 } }, { tapOn: 'Done' }],
+    hint: 'The system photo picker\'s labels ("Photo taken on …", "Done") were not found; they are English, so the device language must be English.',
+  },
+}
+
+/**
+ * `upload` on a phone: the file goes into the photo library (a fresh copy, so it is the newest
+ * photo), `into` opens the system picker, and the picker takes the newest photo.
+ */
+function upload(
+  a: { upload: { into: Selector; file: string } },
+  what: string,
+  ctx: CompileContext,
+): Piece[] {
+  const file = ctx.media?.(a.upload.file) ?? resolvePath(ctx.configDir ?? '.', a.upload.file)
+  const open: Piece = {
+    kind: 'run',
+    what: `${what}, open the picker`,
+    commands: [{ tapOn: selector(a.upload.into) }],
+  }
+  if (hasFallback(a.upload.into)) open.fallback = [{ tapOn: selector(a.upload.into, true) }]
+  const pick = PICK_NEWEST[ctx.platform]
+  return [
+    { kind: 'run', what: `${what}, add the photo`, commands: [{ addMedia: [file] }] },
+    open,
+    { kind: 'run', what: `${what}, pick the photo`, commands: pick.commands, hint: pick.hint },
+  ]
+}
+
 /** The step's `open`, `do` and `expect`, in order, as pieces. Values must already be filled in. */
 export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   const pieces: Piece[] = []
@@ -148,6 +196,10 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   }
   for (const [i, a] of (step.do ?? []).entries()) {
     const what = `action ${i + 1}, ${actionName(a)}`
+    if (typeof a === 'object' && 'upload' in a) {
+      pieces.push(...upload(a, what, ctx))
+      continue
+    }
     let commands: Command[]
     try {
       commands = action(a, ctx, false)

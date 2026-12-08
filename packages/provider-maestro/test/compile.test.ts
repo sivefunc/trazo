@@ -78,18 +78,13 @@ test('expect.visible with an id and a text also carries the text as its retry', 
   assert.match(JSON.stringify(piece.fallback), /Approved/)
 })
 
-test('open drops the leading slash; expect.text is read, not compiled; upload is refused', () => {
+test('open drops the leading slash; expect.text is read, not compiled', () => {
   const pieces = compileStep(
     step({ open: '/requests/1001', expect: [{ text: { of: { id: 'sent-id' }, equals: '1001' } }] }),
     ios,
   )
   assert.deepEqual(commands(pieces), [{ openLink: 'example://requests/1001' }])
   assert.equal(pieces[1]?.kind, 'read')
-  assert.throws(
-    () =>
-      compileStep(step({ do: [{ upload: { into: { id: 'photos-add' }, file: 'a.png' } }] }), ios),
-    /Action 1: `upload` is not supported on ios/,
-  )
 })
 
 test('the replay file relaunches the app at the start of each flow', () => {
@@ -133,6 +128,7 @@ test('the replay writes a piece in its text form when the run needed the text', 
 
 test('typed text with ${ is cut so Maestro does not run it as JavaScript', () => {
   const [piece] = compileStep(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the text a person types holds ${ on purpose.
     step({ index: 1, do: [{ type: { into: { id: 'note' }, text: 'Total ${1+1} and ${x}' } }] }),
     android,
   )
@@ -146,4 +142,68 @@ test('typed text with ${ is cut so Maestro does not run it as JavaScript', () =>
     android,
   )
   assert.deepEqual(plain?.kind === 'run' ? plain.commands.slice(2) : [], [{ inputText: 'Ana $5' }])
+})
+
+test('upload on iOS: add a fresh copy, open the picker, tap the newest photo', () => {
+  const ctx = {
+    ...ios,
+    configDir: '/project',
+    media: (f: string) => `/run/media/1-${f.split('/').pop()}`,
+  }
+  const pieces = compileStep(
+    step({ do: [{ upload: { into: { id: 'photos-add' }, file: 'mobile/fixtures/window.png' } }] }),
+    ctx,
+  )
+  assert.deepEqual(
+    pieces.map((p) => (p.kind === 'run' ? [p.what, p.commands, p.hint !== undefined] : [])),
+    [
+      [
+        'action 1, upload #photos-add, add the photo',
+        [{ addMedia: ['/run/media/1-window.png'] }],
+        false,
+      ],
+      ['action 1, upload #photos-add, open the picker', [{ tapOn: { id: 'photos-add' } }], false],
+      [
+        'action 1, upload #photos-add, pick the photo',
+        [{ tapOn: { id: 'PXGGridLayout-Info', index: 0 } }],
+        true,
+      ],
+    ],
+  )
+})
+
+test('upload on Android: the newest "Photo taken on" photo, then Done; the hint names the language', () => {
+  const pieces = compileStep(
+    step({ do: [{ upload: { into: { id: 'photos-add', text: 'Add photo' }, file: 'a.png' } }] }),
+    { ...android, configDir: '/project' },
+  )
+  // Without a fresh copy (the replay), the file is the config's.
+  assert.deepEqual(pieces[0]?.kind === 'run' && pieces[0].commands, [
+    { addMedia: ['/project/a.png'] },
+  ])
+  // The tap on `into` keeps its text fallback.
+  assert.deepEqual(pieces[1]?.kind === 'run' && pieces[1].fallback, [{ tapOn: 'Add photo' }])
+  const pick = pieces[2]
+  assert.deepEqual(pick?.kind === 'run' && pick.commands, [
+    { tapOn: { text: 'Photo taken on .*', index: 0 } },
+    { tapOn: 'Done' },
+  ])
+  assert.match(pick?.kind === 'run' ? (pick.hint ?? '') : '', /device language must be English/)
+})
+
+test('the replay adds the media and picks it; on iOS it says how to rerun it by hand', () => {
+  const up = step({ do: [{ upload: { into: { id: 'photos-add' }, file: 'a.png' } }] })
+  const iosYaml = replayFlow('dev.example', [[up]], { ...ios, configDir: '/project' })
+  assert.match(iosYaml, /^# The photo picker takes the newest photo/)
+  assert.deepEqual(parse(iosYaml.split('---\n')[1] ?? '').slice(1), [
+    { addMedia: ['/project/a.png'] },
+    { tapOn: { id: 'photos-add' } },
+    { tapOn: { id: 'PXGGridLayout-Info', index: 0 } },
+  ])
+  const androidYaml = replayFlow('dev.example', [[up]], { ...android, configDir: '/project' })
+  assert.match(androidYaml, /^appId: dev.example/)
+  assert.deepEqual(parse(androidYaml.split('---\n')[1] ?? '').slice(-2), [
+    { tapOn: { text: 'Photo taken on .*', index: 0 } },
+    { tapOn: 'Done' },
+  ])
 })

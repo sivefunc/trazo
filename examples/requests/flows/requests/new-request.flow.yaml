@@ -1,6 +1,6 @@
-# Photos: the web build's picker is a file input, so the web branch uploads two files. On iOS
-# and Android the native photo library needs its own `only: [ios, android]` step, written once
-# it has been tried on a device; until then the native branch sends the request without photos.
+# Photos: `upload` runs on every platform. On web it sets the file input's file; on iOS and
+# Android it adds the file to the photo library and picks the newest photo in the system picker
+# (the Android picker's labels are English, so the emulator's language must be English).
 name: new-request
 title: Person sends a request with photos
 description: Ana asks for a repair, adds two photos, checks and sends the request, and sees it under My requests.
@@ -28,12 +28,13 @@ steps:
     landmarks: ['Add photos', { id: photos-add }, { id: photos-continue }]
 
   - on: mobile
-    only: [web]
+    screen: new-photos
     do:
       - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
       - upload: { into: { id: photos-add }, file: mobile/fixtures/window.png }
     expect:
       - text: { of: { id: photos-count }, equals: 2 of 3 }
+    landmarks: [{ id: photos-add }, { id: photos-continue }]
 
   - on: mobile
     screen: new-review
