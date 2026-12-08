@@ -116,7 +116,7 @@ Rules: use D if (1) and (3) pass on both platforms. If D fails on a platform, us
 
 ### 5.1 Results of the trial (2026-12-07): D is chosen
 
-Maestro 2.13.0. iOS: iPhone 18 Pro simulator. Android: Pixel 7 emulator, Android 36. Both run release builds of the sample app (a debug build with the Expo dev client opens its launcher after `clearState`). Every number below was measured once, on one Mac.
+Maestro 2.13.0. iOS: an iPhone simulator. Android: an emulator with a Pixel 7 profile and Android 36 (device names from the run logs, not the result files). Both run release builds of the sample app (a debug build with the Expo dev client opens its launcher after `clearState`). Every number below was measured once, on one Mac.
 
 | | iOS | Android |
 |---|---|---|
@@ -131,14 +131,14 @@ Maestro 2.13.0. iOS: iPhone 18 Pro simulator. Android: Pixel 7 emulator, Android
 | `run`: relaunch, log in, open profile | 17.6 s | 19.9 s |
 | `take_screenshot` | 0.25 to 0.50 s | 0.21 to 0.59 s |
 | `inspect_screen` | 0.14 to 0.16 s | 0.03 to 0.08 s |
-| `testID`s expected on the visited screens and not found (4) | 0 of 30 | 0 of 47 |
+| `testID`s expected on the visited screens and not found (4) | 0 of 25 | 0 of 25 |
 | Plain `maestro test`: register file, then a file with one check (2) | 60.2 s, then 20.2 s | 69.0 s, then 10.6 s |
 | App process across the two plain runs | 74050 the whole time | 7745 the whole time |
 
 1. The app stays alive across `run` calls with a Playwright step in between, on both platforms.
 2. Plain `maestro test` also kept the app alive between two files on 2.13.0, so A stays a working fallback and the replay files work.
 3. `inspect_screen` is enough for saved values and text diffs. The text sits in different fields per platform: iOS puts a React Native `Text` in `a11y` (accessibility text), Android in `txt`. The runner reads `txt`, then `a11y`, then `val`.
-4. `testID` shows up as Maestro `id` on every visited screen on Android. Behind it are many native classes (buttons, frame and linear layouts, text views, a switch, an edit text), so the class does not matter for the sample. Native tabs are not in the sample, so issue 4496 was not tried.
+4. `testID` shows up as Maestro `id` on every visited screen on Android. Behind the 25 ids are several native classes (buttons, text views, view groups, a switch, an edit text), so the class does not matter for the sample. Native tabs are not in the sample, so issue 4496 was not tried.
 
 By the rule above, D is chosen.
 
@@ -314,7 +314,7 @@ The store lives on the machine that runs the flows. `publish` uploads the store 
 Between two captures of the same screen:
 - **Pixels:** images normalized with `sharp`, then `pixelmatch` 8 (per-pixel color distance with a tolerance, ignoring anti-aliasing, masks through `ignoreMask`). The library groups the changed pixels into rectangles. The output is a list of changed rectangles plus a highlight image. Different image sizes are reported as "size changed", and the images are compared top-aligned.
 - **Moved vs changed:** changed pixels are grouped into regions. For each region, the old content is searched for nearby in the new image. A good match away from the old spot makes it **moved**, with its shift (dx, dy), drawn as an arrow from the old position. Otherwise it is **changed**, drawn as a box. Starting values, taken from screenmap and to be tuned on the sample: pixel threshold 0.12, ignore regions under 60 px, search ±90 px, match score ≥ 0.88, beats staying in place by ≥ 0.12, shift ≥ 4 px; skip the search when more than 50% of the screen changed. The JSON for agents lists `moved` and `changed` regions separately. *(Algorithm idea from screenmap, which uses OpenCV for the search; the dependency choice is the builder's.)*
-- **Text and elements:** a diff of the two element trees, written as sentences: text changed («Continue» → «Next»), element added, removed or moved, and color changed where the tree reports it.
+- **Text and elements:** a diff of the two element trees, written as sentences: text changed ("Continue" → "Next"), element added, removed or moved, and color changed where the tree reports it.
 - In the viewer: side by side, swipe, fade and highlight.
 
 ### 6.7 Diff: one flow
@@ -399,7 +399,7 @@ docs/
 
 The sample is Trazo's demo and must show every feature of the library. Its screens, states, flows and the 8 versions that create a realistic history are in `sample.md`. `SAMPLE_VERSION` lets one script produce all 8 runs on every platform. The domain mirrors the real need without naming any product.
 
-Tooling: Bun workspaces as the package manager, Biome for format and lint, Conventional Commits, design documents in `docs/design/`. The library itself runs on Node (26 or newer) because Playwright supports Node; tests use `node --test` where a defect would be silent.
+Tooling: Bun workspaces as the package manager, `bun fmt` for format and Biome for lint, Conventional Commits, design documents in `docs/design/`. The library itself runs on Node (26 or newer) because Playwright supports Node; tests use `node --test` where a defect would be silent.
 
 ## 7.1 What we took from screenmap, and what we did not (2026-12-07)
 
