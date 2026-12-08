@@ -150,6 +150,53 @@ export async function restore(
 }
 
 /**
+ * Maestro's iOS driver is an `xcodebuild test-without-building` of its runner, one per simulator.
+ * Maestro stops it when it exits on its own, but when it is stopped in the middle of a call (a
+ * run interrupted with Ctrl-C) the driver is left running with no parent. These are the pids of
+ * the drivers for this simulator, read from `ps -A -o pid=,command=`.
+ */
+export function driversFor(ps: string, udid: string): number[] {
+  return ps.split('\n').flatMap((line) => {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line)
+    if (!m) return []
+    const command = m[2] ?? ''
+    const ours =
+      /(^|\/)xcodebuild\s/.test(command) &&
+      command.includes('maestro-driver-ios') &&
+      command.includes(`id=${udid}`)
+    return ours ? [Number(m[1])] : []
+  })
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Stops a Maestro iOS driver left running for this simulator; nothing on Android. */
+export async function stopDriver(platform: PhonePlatform, device: string): Promise<number[]> {
+  if (platform !== 'ios') return []
+  const pids = driversFor(await out('ps', ['-A', '-o', 'pid=,command=']), device)
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {}
+  }
+  const until = Date.now() + 5000
+  while (pids.some(alive) && Date.now() < until) await new Promise((r) => setTimeout(r, 200))
+  for (const pid of pids.filter(alive)) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {}
+  }
+  return pids
+}
+
+/**
  * A full-size PNG from the device. Maestro's `take_screenshot` answers a JPEG scaled down to
  * 2000 px, which a pixel diff cannot use.
  */

@@ -26,7 +26,7 @@ import {
   type Piece,
   type PhonePlatform,
 } from './compile.ts'
-import { checkDevice, prepare, restore, type Saved, screenshot } from './device.ts'
+import { checkDevice, prepare, restore, type Saved, screenshot, stopDriver } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
 import { replayFlow } from './replay.ts'
@@ -257,6 +257,14 @@ class PhoneSession implements Session {
     const maestro = this.maestro
     this.maestro = undefined
     await maestro?.close()
+    await stopDriver(this.setup.platform, this.setup.device)
+      .then((pids) => {
+        if (pids.length > 0)
+          this.setup.log(`Maestro's iOS driver was still running (pid ${pids.join(', ')}); stopped`)
+      })
+      .catch((e: unknown) =>
+        this.setup.log(`Maestro's driver could not be checked: ${firstLine(e)}`),
+      )
     await restore(this.setup.platform, this.setup.device, this.setup.saved).catch((e: unknown) => {
       this.setup.log(`The device could not be restored: ${firstLine(e)}`)
     })
