@@ -2,7 +2,7 @@
 // profile, the screens lined up (spec 6.7), and per changed screen its sentences, regions and the
 // paths of both screenshots and the highlight image. Run B is the newer one.
 
-import { diffFlow, type FlowItem, type ScreenCapture } from '@trazo/diff'
+import { collapseRepeats, diffFlow, type FlowItem, type ScreenCapture } from '@trazo/diff'
 import type { StepRow, Store } from '@trazo/store'
 import { loader, open, screenName, toCapture } from './context.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
@@ -30,13 +30,53 @@ function failedStep(steps: StepRow[]) {
   }
 }
 
-function item(it: FlowItem, store: Store) {
+/**
+ * The first step index a flow run did not reach: none (Infinity) when it passed; its failed step
+ * when it failed; after its last written step when it was cut off or is still running.
+ */
+export function reachedBefore(result: string | undefined, steps: StepRow[]): number {
+  if (result === undefined || result === 'ok') return Number.POSITIVE_INFINITY
+  const failed = steps.find((s) => s.result === 'failed')
+  if (failed) return failed.index
+  return Math.max(0, ...steps.map((s) => s.index)) + 1
+}
+
+/**
+ * Splits each side's steps at the step the other side did not reach: what a
+ * run that stopped early never got to is not removed or added, and is left out of the flow diff,
+ * so the gap guesser cannot pair it either.
+ */
+export function splitReached(
+  a: { result?: string; steps: StepRow[] },
+  b: { result?: string; steps: StepRow[] },
+) {
+  const endA = reachedBefore(a.result, a.steps)
+  const endB = reachedBefore(b.result, b.steps)
+  return {
+    a: a.steps.filter((s) => s.index < endB),
+    b: b.steps.filter((s) => s.index < endA),
+    notReachedInB: a.steps.filter((s) => s.index >= endB),
+    notReachedInA: b.steps.filter((s) => s.index >= endA),
+  }
+}
+
+type NotReached = { kind: 'not-reached'; by: 'a' | 'b'; c: ScreenCapture }
+
+function item(it: FlowItem | NotReached, store: Store) {
   const paths = (c: ScreenCapture) => ({
     image: store.path(c.image, 'png'),
     tree: store.path(c.tree, 'json'),
     masks: c.masks, // image pixels; the pixel diff ignores them
   })
   switch (it.kind) {
+    case 'not-reached':
+      // `by`: the run that did not get this far; the capture is the other run's.
+      return {
+        kind: it.kind,
+        screen: name(it.c),
+        by: it.by,
+        [it.by === 'b' ? 'a' : 'b']: paths(it.c),
+      }
     case 'same':
       return { kind: it.kind, screen: name(it.b), a: paths(it.a), b: paths(it.b) }
     case 'changed': {
@@ -91,7 +131,8 @@ function item(it: FlowItem, store: Store) {
 
 type Item = ReturnType<typeof item>
 
-function touches(it: FlowItem, screen: string): boolean {
+function touches(it: FlowItem | NotReached, screen: string): boolean {
+  if (it.kind === 'not-reached') return name(it.c) === screen
   const all = [
     ...('a' in it ? (Array.isArray(it.a) ? it.a : [it.a]) : []),
     ...('b' in it ? (Array.isArray(it.b) ? it.b : [it.b]) : []),
@@ -105,6 +146,8 @@ function line(i: Item): string {
     case 'added':
     case 'removed':
       return `  ${i.kind} ${i.screen}`
+    case 'not-reached':
+      return `  not reached by ${i.by.toUpperCase()} ${i.screen}`
     case 'changed':
       return `  changed ${i.screen}: ${i.sentences.join('; ') || 'pixels only'} (highlight: ${i.highlight})`
     case 'renamed':
@@ -170,7 +213,29 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
             const c = s.profile === profile ? toCapture(s) : undefined
             return c ? [c] : []
           })
-        let items = await diffFlow(caps(sa), caps(sb), load)
+        // A flow that one run did not finish is compared only as far as it got.
+        const cut =
+          fa && fb
+            ? splitReached({ result: fa.result, steps: sa }, { result: fb.result, steps: sb })
+            : undefined
+        let items: (FlowItem | NotReached)[] = await diffFlow(
+          caps(cut?.a ?? sa),
+          caps(cut?.b ?? sb),
+          load,
+        )
+        if (cut)
+          items.push(
+            ...collapseRepeats(caps(cut.notReachedInB)).map((c) => ({
+              kind: 'not-reached' as const,
+              by: 'b' as const,
+              c,
+            })),
+            ...collapseRepeats(caps(cut.notReachedInA)).map((c) => ({
+              kind: 'not-reached' as const,
+              by: 'a' as const,
+              c,
+            })),
+          )
         if (only) items = items.filter((it) => touches(it, `${only.target}/${only.screen}`))
         if (only && items.length === 0) continue
         flows.push({

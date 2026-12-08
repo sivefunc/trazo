@@ -107,6 +107,7 @@ one of:
 | `added`, `removed`                 | a screen only one run has                                                                                                                          |
 | `renamed`                          | one screen went away and one with mostly the same text came (`similarity`)                                                                         |
 | `possible-merge`, `possible-split` | several screens became one, or one became several: a guess, not a fact                                                                             |
+| `not-reached`                      | a run whose flow failed or was cut off never got to this screen (`by`: `a` or `b`); it says nothing about the screen. Comparing stops there        |
 
 A plain-text example, from the sample's web runs:
 
