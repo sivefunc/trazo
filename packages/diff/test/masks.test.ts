@@ -54,3 +54,18 @@ test('a site whose tree root is its centered column: scale from the page width, 
   // A root that spans the screen keeps its own ratio.
   assert.equal(scaleOf({ role: 'group', bounds: [0, 0, 390, 844], children: [] }, 780), 2)
 })
+
+test('a centered column at 2x: the page width wins over the column width', () => {
+  // A 1440 page at device scale 2 (2880 wide image) whose root collapsed to a 960 column at x 240.
+  const tree: ElementNode = {
+    role: 'group',
+    bounds: [240, 0, 960, 900],
+    children: [{ role: 'text', id: 'updated', bounds: [900, 40, 200, 20], children: [] }],
+  }
+  assert.equal(scaleOf(tree, 2880), 2)
+  assert.deepEqual(maskRects(tree, 2880, [{ id: 'updated' }]), [[1800, 80, 400, 40]])
+  // The reviewer's case at scale 1.
+  assert.equal(scaleOf(tree, 1440), 1)
+  // A main column that only has a sidebar on its left: its right edge is the page's.
+  assert.equal(scaleOf({ role: 'group', bounds: [480, 0, 960, 900], children: [] }, 1440), 1)
+})

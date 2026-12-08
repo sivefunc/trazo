@@ -30,13 +30,15 @@ function rootBounds(tree: ElementNode): NonNullable<ElementNode['bounds']> | und
  * Image pixels per tree unit, or undefined when the tree has no usable bounds. The screen's width
  * is the root's, but a web tree captured before the root kept the viewport can start at a centered
  * column (a site at 1440 whose content is 1008 wide at x 216): device scales are whole numbers, so
- * the first of the root's width, its right edge, and its centered page width that gives one wins.
+ * the first of its centered page width, its right edge, and its own width that gives one wins. The
+ * page width goes first: at 2× a 960 column at x 240 of a 1440 page is 2880 / 960 = 3, also whole.
+ * A root at x 0 (every phone tree, and web trees that keep the viewport) is the same in all three.
  */
 export function scaleOf(tree: ElementNode, imageWidth: number): number | undefined {
   const root = rootBounds(tree)
   if (!root || root[2] <= 0 || imageWidth <= 0) return undefined
   const [x, , w] = root
-  for (const width of [w, x + w, 2 * x + w]) {
+  for (const width of [2 * x + w, x + w, w]) {
     const r = imageWidth / width
     if (Math.round(r) >= 1 && Math.abs(r - Math.round(r)) < 0.01) return r
   }
