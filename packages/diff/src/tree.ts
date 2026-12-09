@@ -15,6 +15,13 @@ export interface PlacedChange {
   change: TreeChange
   a?: Rect // the node in A (removed, text, moved)
   b?: Rect // the node in B (added, text, moved)
+  /**
+   * For a node without bounds of its own (a web text run beside an element, inside the element
+   * that holds both): its nearest ancestor's bounds in A and in B. Only for masks: a mask over
+   * the ancestor hides the text too, so its change is not reported.
+   */
+  inA?: Rect
+  inB?: Rect
 }
 
 export interface TreeDiff {
@@ -28,6 +35,7 @@ interface Flat {
   text?: string
   id?: string
   bounds?: Rect
+  within?: Rect // no bounds of its own: the nearest ancestor's
   order: number // reading order
 }
 
@@ -110,7 +118,7 @@ export function systemBars(tree: ElementNode, phone: boolean): Rect[] {
 export function flatten(tree: ElementNode, phone: boolean): Flat[] {
   const out: Omit<Flat, 'order'>[] = []
   const band = phone ? statusBand(tree) : 0
-  const walk = (n: ElementNode, parentText: string | undefined) => {
+  const walk = (n: ElementNode, parentText: string | undefined, box: Rect | undefined) => {
     if ((phone && isSystemBar(n, band)) || isKeyboard(n)) return
     if (n !== tree && tree.children.includes(n) && holdsKeyboard(n) && !holdsApp(n)) return
     let text = parentText
@@ -126,13 +134,14 @@ export function flatten(tree: ElementNode, phone: boolean): Flat[] {
         if (t !== undefined) f.text = t
         if (has(n.id)) f.id = n.id
         if (n.bounds) f.bounds = n.bounds
+        else if (box) f.within = box
         out.push(f)
       }
       if (t !== undefined) text = t
     }
-    for (const c of n.children) walk(c, text)
+    for (const c of n.children) walk(c, text, n.bounds ?? box)
   }
-  walk(tree, undefined)
+  walk(tree, undefined, undefined)
   // A node without bounds keeps the place of the node before it in document order.
   let last: [number, number] = [-1, -1]
   const keyed = out.map((f, i) => {
@@ -281,6 +290,8 @@ export function diffTreesPlaced(treeA: ElementNode, treeB: ElementNode, phone: b
     const placed: PlacedChange = { change }
     if (fa?.bounds) placed.a = fa.bounds
     if (fb?.bounds) placed.b = fb.bounds
+    if (fa?.within) placed.inA = fa.within
+    if (fb?.within) placed.inB = fb.within
     changes.push({ placed, at })
   }
 

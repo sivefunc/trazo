@@ -135,3 +135,62 @@ test('a masked id on every list row: no row reports its text change (every match
   const open = await diffScreen(cap('ta', []), cap('tb', []), load)
   assert.equal(open.tree.length, 3)
 })
+
+test('a masked element hides the text runs inside it that have no bounds of their own', async () => {
+  // A web element with mixed content: a text run (no box of its own) beside a child element. The
+  // mask is on the element; the run changes from run to run, a heading outside it does not.
+  const page = (time: string, heading: string) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        role: 'group',
+        bounds: [0, 0, 400, 800],
+        children: [
+          { role: 'text', text: heading, bounds: [10, 10, 200, 20], children: [] },
+          {
+            role: 'group',
+            bounds: [10, 100, 380, 40],
+            children: [
+              { role: 'text', text: `Sent ${time}`, children: [] },
+              {
+                role: 'group',
+                id: 'message-time',
+                bounds: [300, 110, 80, 20],
+                children: [
+                  { role: 'text', text: time, children: [] },
+                  { role: 'text', text: '(edited)', bounds: [340, 110, 40, 20], children: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    )
+  const objects = new Map<string, Uint8Array>([
+    ['img', await white(400, 800)],
+    ['ta', page('7:53', 'Inbox')],
+    ['tb', page('8:10', 'Inbox')],
+    ['tc', page('8:10', 'Outbox')],
+  ])
+  const load = async (h: string) => objects.get(h) as Uint8Array
+  const mask = (t: string) =>
+    maskRects(JSON.parse(new TextDecoder().decode(objects.get(t))), 400, [{ id: 'message-time' }])
+  const cap = (t: string, masks: [number, number, number, number][]) => ({
+    target: 'site',
+    screen: 'inbox',
+    image: 'img',
+    tree: t,
+    masks,
+    replaces: [],
+    platform: 'web',
+  })
+  // The run inside the masked element says nothing; the one beside it (its ancestor is not
+  // masked) still does.
+  const d = await diffScreen(cap('ta', mask('ta')), cap('tb', mask('tb')), load)
+  assert.deepEqual(d.sentences, ['"Sent 7:53" became "Sent 8:10" (text)'])
+  // Unmasked, both runs are reported: the test sees what the mask hides.
+  const open = await diffScreen(cap('ta', []), cap('tb', []), load)
+  assert.equal(open.tree.length, 2)
+  // A change outside the mask is still reported next to a masked one.
+  const out = await diffScreen(cap('tb', mask('tb')), cap('tc', mask('tc')), load)
+  assert.deepEqual(out.sentences, ['"Inbox" became "Outbox" (text)'])
+})

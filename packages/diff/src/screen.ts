@@ -123,10 +123,12 @@ export async function diffScreen(
   const masks = [...a.masks, ...b.masks, ...bars]
   const pixels = await diffImages(imageA, imageB, { masks })
   const placed = diffTreesPlaced(treeA, treeB, phone)
-  // A node under a mask (v4's chat time) says nothing either: its text changes on every run.
+  // A node under a mask (v4's chat time) says nothing either: its text changes on every run. A
+  // node without bounds (a web text run beside an element) is where its nearest ancestor with
+  // bounds is: under a mask when that ancestor is.
   const inside = (r: Rect) => masks.some((m) => intersection(m, r) >= r[2] * r[3] * 0.9)
   placed.changes = placed.changes.filter((c) => {
-    const rects = [...px(c.a, scaleA), ...px(c.b, scaleB)]
+    const rects = [...px(c.a ?? c.inA, scaleA), ...px(c.b ?? c.inB, scaleB)]
     return rects.length === 0 || !rects.every(inside)
   })
 
