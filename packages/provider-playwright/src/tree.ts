@@ -37,12 +37,18 @@ function walkDocument(): ElementNode | null {
     return 'group'
   }
   const walk = (el: Element): ElementNode | null => {
-    if (!el.checkVisibility({ visibilityProperty: true })) return null
+    // `display: contents` draws no box of its own, so `checkVisibility` calls it hidden; its
+    // children are laid out in its place (React Native for Web wraps whole apps in one). Walk
+    // through it, without bounds; each child checks its own visibility.
+    const box = getComputedStyle(el).display !== 'contents'
+    if (box && !el.checkVisibility({ visibilityProperty: true })) return null
     const node: ElementNode = { role: roleOf(el), children: [] }
     const id = el.getAttribute('data-testid')
     if (id) node.id = id
-    const r = el.getBoundingClientRect()
-    node.bounds = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
+    if (box) {
+      const r = el.getBoundingClientRect()
+      node.bounds = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
+    }
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       const text = squash(el.value || el.placeholder || '')
       if (text && el.type !== 'checkbox' && el.type !== 'radio') node.text = text
