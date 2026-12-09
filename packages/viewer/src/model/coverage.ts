@@ -4,17 +4,20 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-const PAGE = /\.(tsx|ts|jsx|js)$/
+// A platform file (`home.web.tsx`, `index.native.tsx`) serves the same route as the plain one.
+const PAGE = /(\.(web|ios|android|native))?\.(tsx|ts|jsx|js)$/
 
 /**
  * A route file's path under `app/` as the route it serves: groups such as `(tabs)` dropped,
- * `index` dropped, `[id]` kept as a parameter. `undefined` for a file that is no screen: a
- * `_layout`, or a `+` file such as `+not-found` or `+html`.
+ * `index` dropped, `[id]` kept as a parameter, a platform suffix (`.web`, `.ios`) dropped.
+ * `undefined` for a file that is no screen: a `_layout`, a `+` file such as `+not-found` or
+ * `+html`, or an API route (`hello+api.ts`).
  */
 export function routeOf(file: string): string | undefined {
   const parts = file.replace(PAGE, '').split('/').filter(Boolean)
   const last = parts.at(-1)
-  if (last === undefined || last.startsWith('_') || last.startsWith('+')) return undefined
+  if (last === undefined || last.startsWith('_') || last.startsWith('+') || last.endsWith('+api'))
+    return undefined
   const segments = parts.filter((p) => !/^\(.*\)$/.test(p))
   if (segments.at(-1) === 'index') segments.pop()
   return `/${segments.join('/')}`

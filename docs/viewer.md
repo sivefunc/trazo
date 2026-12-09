@@ -132,7 +132,7 @@ targets:
 ```
 
 The model reads the folder's route files when it is built (groups like `(tabs)` and `index`
-dropped, `[id]` kept as a parameter, `_layout` and `+not-found` skipped). A route is reached on a
+dropped, `[id]` kept as a parameter, `.web` or `.ios` suffixes dropped, `_layout`, `+not-found` and `+api` files skipped). A route is reached on a
 profile once a passed step matched it: its URL on the web build, or, on a phone, a flow step that
 names the screen with `route:`:
 

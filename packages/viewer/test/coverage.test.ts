@@ -20,6 +20,14 @@ test('a route with a parameter matches one segment there, and nothing shorter or
   assert.equal(routeMatches('/docs/[...rest]', '/docs'), false)
 })
 
+// Silent if wrong: a route drawn gray forever, since no URL is `/home.web` or `/api/hello+api`.
+test('a platform file is its plain route, and an API route is none', () => {
+  assert.equal(routeOf('(tabs)/home.web.tsx'), '/home')
+  assert.equal(routeOf('(tabs)/home.ios.tsx'), '/home')
+  assert.equal(routeOf('index.native.tsx'), '/')
+  assert.equal(routeOf('api/hello+api.ts'), undefined)
+})
+
 test('the reader drops groups and index, keeps parameters, and skips layouts and + files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-routes-'))
   try {
