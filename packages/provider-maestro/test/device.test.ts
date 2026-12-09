@@ -1,12 +1,19 @@
 // The Android prep against a fake `adb` on the PATH: it logs each call and answers `settings get`
-// from a file, so no device is needed.
+// and `cmd locale get-app-locales`, so no device is needed.
 
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { driversFor, prepare, restore, type Saved, stopDriver } from '../src/device.ts'
+import {
+  appLocalesOf,
+  driversFor,
+  prepare,
+  restore,
+  type Saved,
+  stopDriver,
+} from '../src/device.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'trazo-adb-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -22,6 +29,13 @@ if [ "$4" = settings ] && [ "$5" = get ]; then
   esac
 fi
 if [ "$4" = pidof ] && [ -f "${dir}/driver-up" ]; then echo 8676; fi
+if [ "$4" = cmd ] && [ "$6" = get-app-locales ]; then
+  case "$7" in
+    com.google.android.photopicker) echo "Locales for $7 for user 0 are []" ;;
+    com.google.android.providers.media.module) echo "Locales for $7 for user 0 are [es-ES,en-US]" ;;
+    *) echo "Unknown package $7 for userId 0" ;;
+  esac
+fi
 `,
 )
 chmodSync(join(dir, 'adb'), 0o755)
@@ -31,10 +45,24 @@ test('Android prep hides error dialogs, and restore puts every setting back (S8,
   writeFileSync(calls, '')
   const saved: Saved = {}
   await prepare('android', 'emulator-5554', saved)
-  assert.deepEqual(saved, { sysui_demo_allowed: '0', hide_error_dialogs: null })
+  assert.deepEqual(saved, {
+    sysui_demo_allowed: '0',
+    hide_error_dialogs: null,
+    pickerLocales: {
+      'com.google.android.photopicker': '',
+      'com.google.android.providers.media.module': 'es-ES,en-US',
+    },
+  })
   const prepared = readFileSync(calls, 'utf8').trim().split('\n')
   assert.ok(prepared.includes('-s emulator-5554 shell settings put global hide_error_dialogs 1'))
   assert.ok(prepared.includes('-s emulator-5554 shell settings put global sysui_demo_allowed 1'))
+  // The photo picker alone goes to English, so `upload` finds its labels in any device language;
+  // an app that is not installed is left alone.
+  const english = prepared.filter((c) => c.includes('set-app-locales'))
+  assert.deepEqual(english, [
+    '-s emulator-5554 shell cmd locale set-app-locales com.google.android.photopicker --locales en-US',
+    '-s emulator-5554 shell cmd locale set-app-locales com.google.android.providers.media.module --locales en-US',
+  ])
 
   writeFileSync(calls, '')
   await restore('android', 'emulator-5554', saved)
@@ -42,7 +70,16 @@ test('Android prep hides error dialogs, and restore puts every setting back (S8,
     '-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit',
     '-s emulator-5554 shell settings put global sysui_demo_allowed 0',
     '-s emulator-5554 shell settings delete global hide_error_dialogs',
+    '-s emulator-5554 shell cmd locale set-app-locales com.google.android.photopicker',
+    '-s emulator-5554 shell cmd locale set-app-locales com.google.android.providers.media.module --locales es-ES,en-US',
   ])
+})
+
+test("reads an app's own languages, and nothing when the device has none", () => {
+  assert.equal(appLocalesOf('Locales for p for user 0 are [es-ES, en-US]\n'), 'es-ES,en-US')
+  assert.equal(appLocalesOf('Locales for p for user 0 are []'), '')
+  assert.equal(appLocalesOf('Unknown package p for userId 0'), undefined)
+  assert.equal(appLocalesOf("cmd: Can't find service: locale"), undefined)
 })
 
 test('finds the Maestro iOS drivers left for one simulator, and only those', () => {

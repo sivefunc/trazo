@@ -148,8 +148,9 @@ function expectation(e: Expect, n: number): Piece {
  * - iOS opens the picker with no permission prompt; its grid cells have the id
  *   `PXGGridLayout-Info`, newest first, and tapping one picks it and returns to the app.
  * - Android opens a bottom sheet whose photos read "Photo taken on <date>", newest first; tapping
- *   one selects it, and "Done" returns to the app, even for one photo. The labels are the device
- *   language's: Trazo looks for the English ones.
+ *   one selects it, and "Done" returns to the app, even for one photo. These are labels, with no
+ *   ids, in the picker's language: the device prep sets the picker alone to English (Android 13
+ *   and later), so they read the same whatever the device's language (`PICKER_APPS`).
  */
 export const PICK_NEWEST: Record<PhonePlatform, { commands: Command[]; hint: string }> = {
   ios: {
@@ -158,7 +159,7 @@ export const PICK_NEWEST: Record<PhonePlatform, { commands: Command[]; hint: str
   },
   android: {
     commands: [{ tapOn: { text: 'Photo taken on .*', index: 0 } }, { tapOn: 'Done' }],
-    hint: 'The system photo picker\'s labels ("Photo taken on …", "Done") were not found; they are English, so the device language must be English.',
+    hint: 'The system photo picker\'s English labels ("Photo taken on …", "Done") were not found. Trazo sets the picker to English for the run; on Android 12 or older it cannot, and the device language must be English.',
   },
 }
 

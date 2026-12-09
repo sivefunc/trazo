@@ -1,6 +1,6 @@
 // The device itself, outside Maestro: is it there, its profile name, its prep (spec 6.4: a frozen
-// status bar; on Android, no error dialogs), and screenshots. Only the device named by `--device`
-// is ever touched, and `restore` puts back every setting `prepare` changed.
+// status bar; on Android, no error dialogs and an English photo picker), and screenshots. Only the
+// device named by `--device` is ever touched, and `restore` puts back every setting `prepare` changed.
 
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -77,13 +77,36 @@ const demo = (device: string, command: string, extra: string[] = []) => [
  */
 const ANDROID_SETTINGS = ['sysui_demo_allowed', 'hide_error_dialogs'] as const
 
+/**
+ * The apps that show Android's system photo picker (which one depends on the Android version).
+ * `upload` finds the picker's photos and its "Done" button by their English labels, so `prepare`
+ * sets the language of these apps alone to English, through Android's per-app languages (Android
+ * 13 and later). The device's language, and the app under test's, stay as they are.
+ */
+export const PICKER_APPS = [
+  'com.google.android.photopicker',
+  'com.google.android.providers.media.module',
+  'com.android.providers.media.module',
+] as const
+
 /** What `prepare` found before it changed a setting (null: it was not set), to put back. */
-export type Saved = Partial<Record<(typeof ANDROID_SETTINGS)[number], string | null>>
+export type Saved = Partial<Record<(typeof ANDROID_SETTINGS)[number], string | null>> & {
+  /** Each picker app's own languages before `prepare` ('': none, it follows the device's). */
+  pickerLocales?: Record<string, string>
+}
+
+/**
+ * An app's own languages from `cmd locale get-app-locales` ("… are [es-ES,en-US]"); undefined
+ * when the app is not installed or the device has no per-app languages (Android 12 or older).
+ */
+export function appLocalesOf(output: string): string | undefined {
+  return /\bare \[([^\]]*)\]\s*$/.exec(output.trim())?.[1]?.replace(/\s+/g, '')
+}
 
 /**
  * Freezes the status bar: 9:41, full battery and signal, no notifications. On Android it also
- * hides error dialogs. Each Android setting's earlier value goes into `saved` before it changes,
- * so `restore` can put it back even when a later command fails.
+ * hides error dialogs and sets the photo picker to English. Each Android setting's earlier value
+ * goes into `saved` before it changes, so `restore` can put it back even when a later command fails.
  */
 export async function prepare(
   platform: PhonePlatform,
@@ -113,6 +136,27 @@ export async function prepare(
     const now = (await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])).trim()
     saved[key] = now === 'null' || now === '' ? null : now
     await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, '1'])
+  }
+  saved.pickerLocales ??= {}
+  for (const app of PICKER_APPS) {
+    const was = appLocalesOf(
+      await out('adb', ['-s', device, 'shell', 'cmd', 'locale', 'get-app-locales', app]).catch(
+        () => '',
+      ),
+    )
+    if (was === undefined) continue
+    saved.pickerLocales[app] = was
+    await out('adb', [
+      '-s',
+      device,
+      'shell',
+      'cmd',
+      'locale',
+      'set-app-locales',
+      app,
+      '--locales',
+      'en-US',
+    ])
   }
   for (const args of [
     demo(device, 'enter'),
@@ -145,6 +189,13 @@ export async function restore(
         ? ['-s', device, 'shell', 'settings', 'delete', 'global', key]
         : ['-s', device, 'shell', 'settings', 'put', 'global', key, was]
     await out('adb', args).catch((e: unknown) => errors.push(String(e)))
+  }
+  for (const [app, was] of Object.entries(saved.pickerLocales ?? {})) {
+    // With no `--locales`, the app goes back to no languages of its own.
+    const args = ['-s', device, 'shell', 'cmd', 'locale', 'set-app-locales', app]
+    await out('adb', was ? [...args, '--locales', was] : args).catch((e: unknown) =>
+      errors.push(String(e)),
+    )
   }
   if (errors.length > 0) throw new Error(errors.join('; '))
 }

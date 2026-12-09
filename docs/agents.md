@@ -62,8 +62,10 @@ of leaving it to guess.
 
 `upload: { into, file }` picks a photo on every platform (`file` is relative to the config): on web
 it sets the file input; on iOS and Android it adds a fresh copy of the file to the photo library,
-taps `into`, and picks the newest photo in the system picker. The Android picker's labels must be
-English, so the emulator's language must be English.
+taps `into`, and picks the newest photo in the system picker. It works in any device language:
+the iOS picker is found by an id, and for the run Trazo sets the Android picker alone to English
+(Android 13 and later), then puts its language back. On Android 12 or older the device language
+must be English.
 
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support

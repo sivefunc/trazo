@@ -1,6 +1,6 @@
 # Photos: `upload` runs on every platform. On web it sets the file input's file; on iOS and
-# Android it adds the file to the photo library and picks the newest photo in the system picker
-# (the Android picker's labels are English, so the emulator's language must be English).
+# Android it adds the file to the photo library and picks the newest photo in the system picker,
+# whatever the device's language.
 name: new-request
 title: Person sends a request with photos
 description: Ana asks for a repair, adds two photos, checks and sends the request, and sees it under My requests.
