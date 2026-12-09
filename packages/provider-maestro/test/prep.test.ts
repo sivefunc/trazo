@@ -86,3 +86,33 @@ test('before a capture, a lost status bar override is set again and said once', 
   assert.equal(preps, 3)
   assert.equal(lines.length, 1)
 })
+
+// Silent if wrong: Ctrl-C during a relaunch's prep, `stop` restores the device, and
+// the prep still in flight sets its values again after the restore.
+test('closing waits for the prep in flight, and no prep runs after it', async () => {
+  const events: string[] = []
+  let finish = () => {}
+  let calls = 0
+  const prep = new DevicePrep({
+    async prepare() {
+      calls++
+      events.push('prep start')
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      events.push('prep end')
+    },
+    log: () => {},
+    now: () => calls * 2000, // never the same second
+  })
+  const inFlight = prep.again()
+  const closed = prep.close().then(() => events.push('closed'))
+  await new Promise((r) => setTimeout(r, 10))
+  assert.deepEqual(events, ['prep start'])
+  finish()
+  await Promise.all([inFlight, closed])
+  assert.deepEqual(events, ['prep start', 'prep end', 'closed'])
+  await prep.again()
+  await prep.beforeCapture()
+  assert.equal(calls, 1)
+})

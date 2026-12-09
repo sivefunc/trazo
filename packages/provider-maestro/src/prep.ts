@@ -16,6 +16,8 @@ export class DevicePrep {
   count = 0
   private last: number | undefined // the second of the last prep
   private told = false
+  private closed = false
+  private running: Promise<void> | undefined // the prep in flight
   private deps: PrepDeps
 
   constructor(deps: PrepDeps) {
@@ -26,17 +28,31 @@ export class DevicePrep {
     return Math.floor((this.deps.now ?? Date.now)() / 1000)
   }
 
-  /** Runs the prep, unless it already ran this second. A failure is logged, not thrown. */
+  /**
+   * Runs the prep, unless it already ran this second or the prep is closed. A failure is logged,
+   * not thrown.
+   */
   async again(): Promise<void> {
     const now = this.second()
-    if (this.last === now) return
+    if (this.closed || this.last === now) return
     this.last = now
     this.count++
-    await this.deps.prepare().catch((e: unknown) => {
+    const run = this.deps.prepare().catch((e: unknown) => {
       this.deps.log(
         `The device could not be prepared: ${e instanceof Error ? e.message : String(e)}`,
       )
     })
+    this.running = run
+    await run
+  }
+
+  /**
+   * No prep from now on, and the one in flight finished: `stop` calls it before it restores the
+   * device, so a prep a cut run left going cannot set the values again after the restore.
+   */
+  async close(): Promise<void> {
+    this.closed = true
+    await this.running
   }
 
   /** Before a capture (iOS): when the frozen status bar is gone, the prep runs again, said once. */

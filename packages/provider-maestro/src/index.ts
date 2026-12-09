@@ -322,6 +322,8 @@ export class PhoneSession implements Session {
       .catch((e: unknown) =>
         this.setup.log(`Maestro's driver could not be checked: ${firstLine(e)}`),
       )
+    // A prep still under way (Ctrl-C during a relaunch) ends first, and none starts after.
+    await this.setup.prep.close()
     await restore(this.setup.platform, this.setup.device, this.setup.saved).catch((e: unknown) => {
       this.setup.log(`The device could not be restored: ${firstLine(e)}`)
     })
