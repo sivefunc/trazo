@@ -79,6 +79,73 @@ test("a site's header clock and a nav link about batteries are content, not a st
   assert.deepEqual(phone.sentences, [])
 })
 
+test("the iOS status bar row is the system's, island and all, between its items too", async () => {
+  // A 402×874 phone screen at 1×: the status bar row holds the clock and the battery; one
+  // screenshot shows the Dynamic Island between them, the other does not.
+  const phoneTree = new TextEncoder().encode(
+    JSON.stringify({
+      role: 'group',
+      bounds: [0, 0, 402, 874],
+      children: [
+        {
+          role: 'group',
+          bounds: [0, 0, 402, 54],
+          children: [
+            { role: 'text', text: '9:41', bounds: [62, 21, 39, 22], children: [] },
+            { role: 'text', text: '100% battery power', bounds: [333, 25, 29, 14], children: [] },
+          ],
+        },
+        { role: 'text', id: 'title', text: 'Code', bounds: [16, 80, 200, 30], children: [] },
+      ],
+    }),
+  )
+  const plain = await white(402, 874)
+  const island = await sharp(plain)
+    .composite([
+      {
+        input: { create: { width: 95, height: 37, channels: 4, background: '#000000' } },
+        left: 153,
+        top: 13,
+      },
+    ])
+    .png()
+    .toBuffer()
+    .then((b) => new Uint8Array(b))
+  const objects = new Map<string, Uint8Array>([
+    ['plain', plain],
+    ['island', island],
+    ['t', phoneTree],
+  ])
+  const load = async (h: string) => objects.get(h) as Uint8Array
+  const cap = (image: string, platform: string) => ({
+    target: 'mobile',
+    screen: 'code',
+    image,
+    tree: 't',
+    masks: [],
+    replaces: [],
+    platform,
+  })
+  const ios = await diffScreen(cap('island', 'ios'), cap('plain', 'ios'), load)
+  assert.deepEqual(ios.pixels.changed, [])
+  assert.deepEqual(ios.sentences, [])
+  // Below the row it is the app's: the same black box over the title is a change.
+  const overTitle = await sharp(plain)
+    .composite([
+      {
+        input: { create: { width: 95, height: 37, channels: 4, background: '#000000' } },
+        left: 16,
+        top: 80,
+      },
+    ])
+    .png()
+    .toBuffer()
+    .then((b) => new Uint8Array(b))
+  objects.set('over-title', overTitle)
+  const app = await diffScreen(cap('over-title', 'ios'), cap('plain', 'ios'), load)
+  assert.notDeepEqual(app.pixels.changed, [])
+})
+
 test('a masked id on every list row: no row reports its text change (every match is masked)', async () => {
   // Three article rows, each with a date that changes from run to run.
   const list = (dates: string[]) =>

@@ -93,13 +93,28 @@ function isSystemBar(n: ElementNode, band: number): boolean {
   return n.bounds[1] + n.bounds[3] <= band && STATUS_TEXT.test(n.text.trim())
 }
 
+/**
+ * The row that holds the status bar: the screen's whole width, inside the band, with nothing in it
+ * but status bar items. Its pixels are the system's too, between the items: the iOS simulator
+ * draws the Dynamic Island there in some screenshots and not in others.
+ */
+function isStatusRow(n: ElementNode, band: number, screen: Rect): boolean {
+  if (!n.bounds || n.children.length === 0) return false
+  const [x, y, w, h] = n.bounds
+  if (x !== screen[0] || w !== screen[2] || y + h > band) return false
+  const barsOnly = (c: ElementNode): boolean =>
+    isSystemBar(c, band) || (!has(c.text) && c.children.length > 0 && c.children.every(barsOnly))
+  return !has(n.text) && n.children.every(barsOnly)
+}
+
 /** The status bar's rectangles, in tree units: masked in the pixel diff. None off a phone. */
 export function systemBars(tree: ElementNode, phone: boolean): Rect[] {
   if (!phone) return []
   const band = statusBand(tree)
+  const screen = firstBounds(tree)
   const out: Rect[] = []
   const walk = (n: ElementNode) => {
-    if (isSystemBar(n, band)) {
+    if (isSystemBar(n, band) || (screen && isStatusRow(n, band, screen))) {
       if (n.bounds && n.bounds[2] > 0 && n.bounds[3] > 0) out.push(n.bounds)
       return
     }
