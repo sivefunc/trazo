@@ -101,3 +101,20 @@ test('eraseCount: what the field shows, its hint or its text, inside it too; non
   assert.equal(eraseCount(hint, 'Your name'), undefined)
   assert.equal(eraseCount(hint, { id: 'other', text: 'Your name' }), undefined)
 })
+
+test('ios: a labeled element is text whether or not it holds an empty child', () => {
+  const role = (c: unknown[]) =>
+    findBy(
+      normalize(
+        JSON.stringify({
+          ui_schema: { platform: 'ios' },
+          elements: [{ a11y: 'Next', b: '[185,527][368,575]', c }],
+        }),
+      ),
+      'Next',
+    )?.role
+  assert.equal(role([]), 'text')
+  assert.equal(role([{ b: '[190,530][200,540]' }]), 'text')
+  // A child that says something keeps it a group.
+  assert.equal(role([{ a11y: 'Arrow' }]), 'group')
+})

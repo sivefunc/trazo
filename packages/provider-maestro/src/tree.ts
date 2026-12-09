@@ -42,6 +42,9 @@ export function parseBounds(b: string | undefined): ElementNode['bounds'] {
   return [x1, y1, x2 - x1, y2 - y1]
 }
 
+const named = (n: ElementNode): boolean =>
+  n.text !== undefined || n.id !== undefined || n.children.some(named)
+
 function node(raw: Raw, android: boolean): ElementNode {
   const children = (raw.c ?? []).map((c) => node(c, android))
   // On iOS a control's `txt` can be its state, repeated from `val` ("radio button, unchecked"), while
@@ -54,7 +57,9 @@ function node(raw: Raw, android: boolean): ElementNode {
     nonEmpty(raw.val)
   let role = 'group'
   if (android) role = roles[raw.cls?.split('.').pop() ?? ''] ?? 'group'
-  else if (text !== undefined && children.length === 0) role = 'text'
+  // A child with no text and no id anywhere in it is dropped by `collapse`: it does not make the
+  // node a group, or the same button reads `text` in one capture and `group` in the next.
+  else if (text !== undefined && !children.some(named)) role = 'text'
   const out: ElementNode = { role, children }
   if (text !== undefined) out.text = text
   const id = nonEmpty(raw.rid)
