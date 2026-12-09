@@ -11,16 +11,19 @@ const node = (text?: string, id?: string): ElementNode => ({
 })
 const screen = (...children: ElementNode[]): ElementNode => ({ role: 'group', children })
 
-// Silent if wrong: a screen with a spinner and an error banner read as the wrong status, or as ok.
-test('the first status the config lists with an element on the screen wins', () => {
+// Silent if wrong: a screen with a spinner and an error banner read as the wrong status, or as ok;
+// a list loading over "No requests yet" read as empty-state, which can be a baseline.
+test('error, then loading, then auth-wall, then empty-state wins, whatever the config order', () => {
   const tree = screen(node('Something went wrong'), node(undefined, 'spinner'), node('Home'))
+  for (const statuses of [
+    { loading: [{ id: 'spinner' }], error: ['Something went wrong'] },
+    { error: ['Something went wrong'], loading: [{ id: 'spinner' }] },
+  ])
+    assert.deepEqual(statusOf(tree, statuses), { status: 'error', by: 'Something went wrong' })
+  const listing = screen(node('No requests yet'), node(undefined, 'spinner'))
   assert.deepEqual(
-    statusOf(tree, { loading: [{ id: 'spinner' }], error: ['Something went wrong'] }),
+    statusOf(listing, { 'empty-state': ['No requests yet'], loading: [{ id: 'spinner' }] }),
     { status: 'loading', by: { id: 'spinner' } },
-  )
-  assert.deepEqual(
-    statusOf(tree, { error: ['Something went wrong'], loading: [{ id: 'spinner' }] }),
-    { status: 'error', by: 'Something went wrong' },
   )
   // Within one status, any of its matchers; text is the whole text, ignoring case.
   assert.equal(statusOf(tree, { 'auth-wall': ['Sign in', 'home'] }).status, 'auth-wall')

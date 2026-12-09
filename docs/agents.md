@@ -66,7 +66,8 @@ When a screen is renamed on purpose, `replaces: [old-name]` on the step tells th
 of leaving it to guess.
 
 A target's `statuses:` in the config lists the elements that mark a capture as `loading`,
-`error`, `auth-wall` or `empty-state` (checked in that listed order; none matching is `ok`).
+`error`, `auth-wall` or `empty-state` (checked in the order error, loading, auth-wall,
+empty-state, whatever the config's order; none matching is `ok`).
 Every capture's status is stored, and `diff`, `history` and `why` name it when it is not `ok`. A
 `loading`, `error` or `not-found` capture is never compared as a design change. A step fails for a status only
 when it says so:
