@@ -362,3 +362,28 @@ test('an accepted row keeps its landmarks; a row from before the column has none
   ])
   store.close()
 })
+
+// Silent if wrong (review nit 12): a screen accepted before landmarks were kept never gets any
+// when the same capture is accepted again, and its runs check nothing.
+test('accepting the same capture again gives a row with no landmarks the new ones, in place', () => {
+  const store = openStore(join(dir, 'reaccept-landmarks'))
+  const row = {
+    target: 'mobile',
+    screen: 'home',
+    profile: 'web-390',
+    image: 'i',
+    tree: 't',
+    acceptedBy: 'person',
+    at: '2026-12-08T00:00:00.000Z',
+    note: null,
+    run: 'r1',
+  }
+  store.accept(row)
+  store.accept({ ...row, at: '2026-12-09T00:00:00.000Z', landmarks: [{ id: 'a' }, 'B'] })
+  const now = store.accepted('mobile', 'home', 'web-390')
+  assert.deepEqual([now?.at, now?.landmarks], ['2026-12-08T00:00:00.000Z', [{ id: 'a' }, 'B']])
+  // Landmarks a person's accept already kept are not replaced.
+  store.accept({ ...row, landmarks: [{ id: 'c' }, 'D'] })
+  assert.deepEqual(store.accepted('mobile', 'home', 'web-390')?.landmarks, [{ id: 'a' }, 'B'])
+  store.close()
+})

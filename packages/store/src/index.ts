@@ -163,8 +163,13 @@ export class Store {
     this.db.exec(schema)
     for (const [table, column, type] of added) {
       const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-      if (!cols.some((c) => c.name === column))
+      if (cols.some((c) => c.name === column)) continue
+      try {
         this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+      } catch (e) {
+        // Another process opening the same old store added it between the check and here.
+        if (!(e instanceof Error && e.message.includes('duplicate column name'))) throw e
+      }
     }
   }
 
@@ -341,7 +346,8 @@ export class Store {
   /**
    * Accepts every row, or none: one transaction, so a possible split is never half accepted. A
    * row whose image and run already are its screen's accepted capture is skipped, so accepting
-   * again after an earlier partial write completes it instead of doubling a row.
+   * again after an earlier partial write completes it instead of doubling a row; when that row
+   * has no landmarks (accepted before they were kept), it gets this row's, in place.
    */
   acceptAll(rows: AcceptedRow[]): void {
     this.transaction(() => {
@@ -349,9 +355,19 @@ export class Store {
         `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note, run, landmarks)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
+      const fill = this.db.prepare(
+        `UPDATE accepted SET landmarks = ?
+         WHERE landmarks IS NULL AND rowid = (
+           SELECT rowid FROM accepted WHERE target = ? AND screen = ? AND profile = ?
+           ORDER BY at DESC, rowid DESC LIMIT 1)`,
+      )
       for (const a of rows) {
         const now = this.accepted(a.target, a.screen, a.profile)
-        if (now?.image === a.image && (now.run ?? null) === (a.run ?? null)) continue
+        if (now?.image === a.image && (now.run ?? null) === (a.run ?? null)) {
+          if (!now.landmarks && a.landmarks?.length)
+            fill.run(JSON.stringify(a.landmarks), a.target, a.screen, a.profile)
+          continue
+        }
         insert.run(
           a.target,
           a.screen,
