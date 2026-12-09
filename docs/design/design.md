@@ -185,6 +185,20 @@ The check's results, 2026-12-08 (`node examples/requests/history/check.ts`, exit
 | 7 | possible split 1 → 2; Android-only regression | possible-split mobile/contact → mobile/phone, mobile/email<br>android: failed at step 32 mobile/appointment: The step: Failed to run flow: Element not found: Id matching regex: location-continue.<br>web case-happy-path v7: ok | yes |
 | 8 | web-only change at a second web profile; accessibility regression on iOS | home at 1280: changed: Added group (home-requests-pane); Moved group "My requests" up 127 and right 65; Moved group "No requests yet" up 192 and right 632 (home-empty); Moved group "New request" left 316; Added group "My requests"; Moved group "Profile" left 316<br>home at 390: same<br>ios request: changed: 5 elements shifted up 13 together; looks different: group "Request #1001" (10 places); moved up 10 px: group "Request #1001" (3 places); moved up 10 px and left 5 px: group "Request #1001" | yes |
 
+### 5.4 A full app (2026-12-09)
+
+One client app built for iOS, Android and the web, with a staff site, ran 16 flows twice on each platform, against a backend on a local test database that each flow resets first (`call`). The numbers come from the store (`runs`, `flow_runs`, `steps`).
+
+| | Web (headless Chromium) | iOS (simulator) | Android (emulator) |
+|---|---|---|---|
+| Time per run | 6.0 and 6.1 min | 25.0 and 24.8 min | 22.3 and 22.2 min |
+| Mean time per step | 1.6 s | 6.4 s | 6.1 s |
+
+- Typing used to erase a fixed 500 characters before each text; on the phones that was most of the run. Typing now erases what the field shows: iOS went from 39.1 and 37.6 min (10.1 and 9.7 s per step) to 25.0 and 24.8 min, and Android from 49.1 min (13.5 s per step) to 22.3 and 22.2 min, with the same steps.
+- The still-screen wait reads the tree, so it does not see a change that leaves the tree as it is: a keyboard that moves between the tree read and the screenshot, or a progress bar in the middle of its animation. On the web, CSS animations run to their end before the screenshot; the phones have no equivalent yet.
+- What Trazo does since these runs, each with its test: a `call` may set its own timeout; the iOS status bar row is masked whole, Dynamic Island included, and its Cellular item is the system's too; iOS Live Text over an image is left out of the tree diff; on iOS an empty child does not make a labeled element a group; and on the web an element at opacity 0 is left out of the tree, except a form field (a transparent PIN field over drawn boxes).
+- On iOS the simulator's notification service does not answer for about 5 minutes right after it boots, and not at all while the Mac's screen is locked. An app that waits for the notification permission's status shows nothing until it does.
+
 ## 6. Design
 
 ### 6.1 Concepts
