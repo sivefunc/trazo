@@ -1,0 +1,8 @@
+name: pause
+title: Waits for a selector, then pauses
+steps:
+  - on: mobile
+    screen: home
+    do:
+      - wait: { for: { id: home-title }, timeout: 5000 }
+      - wait: { ms: 31000 }

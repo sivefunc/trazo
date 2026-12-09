@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResolvedStep } from '@trazo/format'
 import { parse } from 'yaml'
-import { commandsYaml, compileStep, escapeRegExp, type Piece } from '../src/compile.ts'
+import { commandsYaml, compileStep, escapeRegExp, PAUSE_ID, type Piece } from '../src/compile.ts'
 import { replayFlow } from '../src/replay.ts'
 
 const at = { file: 'x.flow.yaml', line: 1, col: 1 }
@@ -210,5 +210,12 @@ test('the replay adds the media and picks it; on iOS it says how to rerun it by 
   assert.deepEqual(parse(androidYaml.split('---\n')[1] ?? '').slice(-2), [
     { tapOn: { text: 'Photo taken on .*', index: 0 } },
     { tapOn: 'Done' },
+  ])
+})
+
+test('a pause waits, optionally, for an id no screen has', () => {
+  const cmds = commands(compileStep(step({ do: [{ wait: { ms: 31000 } }] }), ios))
+  assert.deepEqual(cmds, [
+    { extendedWaitUntil: { visible: { id: PAUSE_ID }, timeout: 31000, optional: true } },
   ])
 })

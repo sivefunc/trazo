@@ -52,10 +52,22 @@ const action = {
       additionalProperties: false,
     },
     wait: {
-      type: 'object',
-      properties: { for: selector, timeout },
-      required: ['for'],
-      additionalProperties: false,
+      description:
+        '`for`: a selector to wait for (and `timeout`); or `ms`: a plain pause, only for a product that waits on a clock',
+      oneOf: [
+        {
+          type: 'object',
+          properties: { for: selector, timeout },
+          required: ['for'],
+          additionalProperties: false,
+        },
+        {
+          type: 'object',
+          properties: { ms: { type: 'integer', minimum: 1, maximum: 120000 } },
+          required: ['ms'],
+          additionalProperties: false,
+        },
+      ],
     },
   },
   additionalProperties: false,

@@ -29,3 +29,15 @@ test('the category is the folder under the flows folder, empty at the top', () =
   assert.match(flow?.hash ?? '', /^[0-9a-f]{64}$/)
   assert.equal(parseFlow(join(flowsDir, 'top.flow.yaml'), flowsDir).flow?.category, '')
 })
+
+test('a wait is for a selector or a pause in ms, never both', () => {
+  const ok = parseFlow(join(flowsDir, 'wait/pause.flow.yaml'), flowsDir)
+  assert.deepEqual(ok.diagnostics, [])
+  assert.deepEqual(ok.flow?.steps[0]?.do, [
+    { wait: { for: { id: 'home-title' }, timeout: 5000 } },
+    { wait: { ms: 31000 } },
+  ])
+  const both = parseFlow(join(flowsDir, 'wait/both.flow.yaml'), flowsDir)
+  assert.equal(both.flow, undefined)
+  assert.equal(both.diagnostics.length, 1)
+})

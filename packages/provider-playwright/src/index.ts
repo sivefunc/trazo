@@ -299,6 +299,8 @@ class WebSession implements Session {
         page.waitForEvent('filechooser').then((c) => c.setFiles(file)),
         into.click(),
       ]).catch(fail(`upload into ${label(a.upload.into)}`))
+    } else if ('wait' in a && 'ms' in a.wait) {
+      await page.waitForTimeout(a.wait.ms)
     } else if ('wait' in a) {
       const loc = await locate(page, a.wait.for)
       await loc

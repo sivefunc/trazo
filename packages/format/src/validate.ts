@@ -361,7 +361,7 @@ function selectorsOf(step: Step): Selector[] {
     else if ('click' in a) out.push(a.click)
     else if ('type' in a) out.push(a.type.into)
     else if ('upload' in a) out.push(a.upload.into)
-    else if ('wait' in a) out.push(a.wait.for)
+    else if ('wait' in a && 'for' in a.wait) out.push(a.wait.for)
     else if ('scroll' in a && typeof a.scroll === 'object') out.push(a.scroll.to)
   }
   for (const e of step.expect ?? []) {

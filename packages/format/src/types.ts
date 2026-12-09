@@ -15,7 +15,9 @@ export type Action =
   | { back: true }
   | 'back'
   | { upload: { into: Selector; file: string } } // path relative to the config file
-  | { wait: { for: Selector; timeout?: number } } // ms, default 15000
+  // `for` waits for a selector (timeout in ms, default 15000); `ms` is a plain pause, for a product
+  // that waits on a clock (a cache that only refetches after so many seconds): prefer `for`.
+  | { wait: { for: Selector; timeout?: number } | { ms: number } }
 
 export type ActionKind =
   'tap' | 'click' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'

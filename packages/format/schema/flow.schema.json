@@ -186,32 +186,49 @@
                   "additionalProperties": false
                 },
                 "wait": {
-                  "type": "object",
-                  "properties": {
-                    "for": {
-                      "description": "a selector is visible text, or an object with `id`, `text`, or both",
-                      "type": ["string", "object"],
-                      "minLength": 1,
+                  "description": "`for`: a selector to wait for (and `timeout`); or `ms`: a plain pause, only for a product that waits on a clock",
+                  "oneOf": [
+                    {
+                      "type": "object",
                       "properties": {
-                        "id": {
-                          "type": "string",
-                          "minLength": 1
+                        "for": {
+                          "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                          "type": ["string", "object"],
+                          "minLength": 1,
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "additionalProperties": false,
+                          "minProperties": 1
                         },
-                        "text": {
-                          "type": "string",
-                          "minLength": 1
+                        "timeout": {
+                          "type": "integer",
+                          "minimum": 0
                         }
                       },
-                      "additionalProperties": false,
-                      "minProperties": 1
+                      "required": ["for"],
+                      "additionalProperties": false
                     },
-                    "timeout": {
-                      "type": "integer",
-                      "minimum": 0
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ms": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120000
+                        }
+                      },
+                      "required": ["ms"],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": ["for"],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "additionalProperties": false,

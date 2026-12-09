@@ -70,6 +70,9 @@ export function literal(text: string): string[] {
   return text.split(/(?<=\$)(?=\{)/)
 }
 
+/** An id no screen has: `wait: { ms }` waits for it, optionally, as Maestro's pause. */
+export const PAUSE_ID = 'trazo-pause-no-element-has-this-id'
+
 function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
   const s = (sel: Selector) => selector(sel, useText)
   if (a === 'back' || 'back' in a) {
@@ -90,12 +93,19 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
     return a.scroll === 'down' ? ['scroll'] : [{ swipe: { direction: 'DOWN' } }]
   }
   if ('swipe' in a) return [{ swipe: { direction: a.swipe.toUpperCase() } }]
-  if ('wait' in a)
+  if ('wait' in a) {
+    // Maestro has no plain pause: waiting for an id no screen has, marked optional, times out after
+    // `ms` and goes on.
+    if ('ms' in a.wait)
+      return [
+        { extendedWaitUntil: { visible: { id: PAUSE_ID }, timeout: a.wait.ms, optional: true } },
+      ]
     return [
       {
         extendedWaitUntil: { visible: s(a.wait.for), timeout: a.wait.timeout ?? DEFAULT_TIMEOUT },
       },
     ]
+  }
   throw new Error(`\`${Object.keys(a)[0]}\` is not supported on ${ctx.platform}.`)
 }
 
@@ -105,7 +115,7 @@ function actionSelector(a: Action): Selector | undefined {
   if ('click' in a) return a.click
   if ('type' in a) return a.type.into
   if ('upload' in a) return a.upload.into
-  if ('wait' in a) return a.wait.for
+  if ('wait' in a) return 'for' in a.wait ? a.wait.for : undefined
   if ('scroll' in a) return typeof a.scroll === 'object' ? a.scroll.to : undefined
   return undefined
 }
