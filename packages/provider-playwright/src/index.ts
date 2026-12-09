@@ -215,19 +215,25 @@ class WebSession implements Session {
       // First the page as the last step (or `relaunch`) left it: a password field it focused on
       // load (an `autofocus`) is caught here, before an action moves the focus elsewhere.
       await this.guard('Before the step')
-      if (s.localStorage !== undefined) {
-        // The page is on the target's origin: `relaunch` loaded its base.
-        await this.p.evaluate(writeStorage, s.localStorage).catch((e: unknown) => {
-          throw new Error(`Could not write localStorage: ${firstLine(e)}`)
-        })
-        if (s.open === undefined) await this.p.reload()
+      if (s.open !== undefined || s.localStorage !== undefined) {
+        // The pairs go into the page the step opens (or reloads) as it starts, before its own scripts. Written
+        // into the page that is there now, they could be gone before it leaves: a login guard that found no
+        // session clears the stored one on its way to the login page, and so can a `pagehide` handler.
+        const once =
+          s.localStorage === undefined
+            ? undefined
+            : await this.p.addInitScript(writeStorage, s.localStorage)
+        try {
+          if (s.open === undefined) await this.p.reload()
+          else
+            await this.p.goto(this.urlFor(s.open)).catch((e: unknown) => {
+              throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
+            })
+        } finally {
+          await once?.dispose()
+        }
+        await this.guard('Opening the page')
       }
-      if (s.open !== undefined) {
-        await this.p.goto(this.urlFor(s.open)).catch((e: unknown) => {
-          throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
-        })
-      }
-      if (s.open !== undefined || s.localStorage !== undefined) await this.guard('Opening the page')
       for (const [i, a] of (s.do ?? []).entries()) {
         await this.act(a, i + 1)
         await this.guard(`Action ${i + 1}`)
@@ -299,13 +305,15 @@ class WebSession implements Session {
         page.waitForEvent('filechooser').then((c) => c.setFiles(file)),
         into.click(),
       ]).catch(fail(`upload into ${label(a.upload.into)}`))
-    } else if ('wait' in a && 'ms' in a.wait) {
-      await page.waitForTimeout(a.wait.ms)
     } else if ('wait' in a) {
-      const loc = await locate(page, a.wait.for)
-      await loc
-        .waitFor({ state: 'visible', timeout: a.wait.timeout ?? DEFAULT_TIMEOUT })
-        .catch(fail(`wait for ${label(a.wait.for)}`))
+      const w = a.wait
+      if ('ms' in w) await page.waitForTimeout(w.ms)
+      else
+        await (
+          await locate(page, w.for)
+        )
+          .waitFor({ state: 'visible', timeout: w.timeout ?? DEFAULT_TIMEOUT })
+          .catch(fail(`wait for ${label(w.for)}`))
     } else {
       throw new Error(`Action ${n}: \`${Object.keys(a)[0]}\` is not supported on the web.`)
     }

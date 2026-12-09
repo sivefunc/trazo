@@ -54,9 +54,10 @@ function action(a: Action, configDir: string, height: number): string {
     const file = resolvePath(configDir, a.upload.file)
     return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into)})])`
   }
-  if ('wait' in a && 'ms' in a.wait) return `await page.waitForTimeout(${a.wait.ms})`
   if ('wait' in a) {
-    return `await ${loc(a.wait.for)}.waitFor({ state: 'visible', timeout: ${a.wait.timeout ?? 15000} })`
+    const w = a.wait
+    if ('ms' in w) return `await page.waitForTimeout(${w.ms})`
+    return `await ${loc(w.for)}.waitFor({ state: 'visible', timeout: ${w.timeout ?? 15000} })`
   }
   return `throw new Error(${j(`Not supported on the web: ${Object.keys(a)[0]}.`)})`
 }
@@ -116,13 +117,20 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
     body.push(`await guard('Before the step')`)
-    if (step.localStorage !== undefined) {
-      body.push(`await page.evaluate(writeStorage, ${j(step.localStorage)})`)
-      if (step.open === undefined) body.push('await page.reload()')
-    }
-    if (step.open !== undefined) body.push(`await page.goto(${j(join(step.open))})`)
-    if (step.open !== undefined || step.localStorage !== undefined)
+    if (step.open !== undefined || step.localStorage !== undefined) {
+      // As the provider: the pairs go into the opened page as it starts, once.
+      const go =
+        step.open === undefined ? 'await page.reload()' : `await page.goto(${j(join(step.open))})`
+      if (step.localStorage === undefined) body.push(go)
+      else
+        body.push(
+          '{',
+          `  const once = await page.addInitScript(writeStorage, ${j(step.localStorage)})`,
+          `  try { ${go} } finally { await once.dispose() }`,
+          '}',
+        )
       body.push(`await guard('Opening the page')`)
+    }
     for (const [i, a] of (step.do ?? []).entries()) {
       body.push(action(a, setup.configDir, setup.viewport.height))
       body.push(`await guard(${j(`Action ${i + 1}`)})`)

@@ -133,7 +133,8 @@ export function blurPassword(): string {
   return el.id || el.name || 'a password field'
 }
 
-/** In the page: writes the pairs into the page's localStorage. */
+/** In the page, as it starts (an init script): writes the pairs into its localStorage. Frames inside are left alone. */
 export function writeStorage(pairs: Record<string, string>): void {
+  if (window !== window.top) return
   for (const [key, value] of Object.entries(pairs)) localStorage.setItem(key, value)
 }

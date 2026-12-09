@@ -197,6 +197,12 @@ test('the replay file types and taps only through the helpers, and writes localS
   assert.match(body, /tapOn\(byText\("Add photo"\)\)\]\)/)
   assert.match(body, /await guard\("Action 5"\)/)
   const lines = body.split('\n').map((l) => l.trim())
-  const write = lines.indexOf('await page.evaluate(writeStorage, {"app.token":"abc"})')
-  assert.ok(write > 0 && lines[write + 1] === 'await page.goto("http://127.0.0.1:4010/login")')
+  const write = lines.indexOf(
+    'const once = await page.addInitScript(writeStorage, {"app.token":"abc"})',
+  )
+  assert.ok(
+    write > 0 &&
+      lines[write + 1] ===
+        'try { await page.goto("http://127.0.0.1:4010/login") } finally { await once.dispose() }',
+  )
 })
