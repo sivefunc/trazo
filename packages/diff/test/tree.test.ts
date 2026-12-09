@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ElementNode } from '@trazo/provider-api'
-import { diffTrees, diffTreesPlaced, sentence, type TreeChange } from '../src/tree.ts'
+import { diffTrees, diffTreesPlaced, flatten, sentence, type TreeChange } from '../src/tree.ts'
 
 type Opts = { id?: string; text?: string; at?: [number, number, number, number] }
 const n = (role: string, o: Opts, children: ElementNode[] = []): ElementNode => {
@@ -260,4 +260,53 @@ test('a node that keeps its id but changes role says so', () => {
   assert.equal(sentence(changes[0] as TreeChange), 'button "Send" became text (review-send)')
   // group and text are both "no role": the iOS tree flips an id between them from run to run.
   assert.deepEqual(diffTrees(node('group'), node('text'), true), [])
+})
+
+test("the iOS Live Text layer over an image is the system's: left out, with its untagged notes", () => {
+  const t = (text: string, bounds: [number, number, number, number], id?: string): ElementNode => ({
+    role: 'text',
+    text,
+    bounds,
+    children: [],
+    ...(id ? { id } : {}),
+  })
+  const liveText: ElementNode = {
+    role: 'group',
+    bounds: [23, 117, 355, 637],
+    children: [
+      {
+        role: 'group',
+        text: 'ACME\nTOOLS',
+        bounds: [23, 117, 355, 637],
+        children: [
+          t('ACME', [23, 345, 316, 127], 'com.apple.visionkit.textElement'),
+          t('TOOLS', [62, 473, 267, 27], 'com.apple.visionkit.textElement'),
+        ],
+      },
+      t('A subject can be lifted from the background', [23, 117, 355, 637]),
+      t('Live Text', [335, 711, 35, 35], 'com.apple.visionkit.liveTextButton'),
+    ],
+  }
+  const video = (layer: boolean): ElementNode => ({
+    role: 'group',
+    bounds: [0, 0, 402, 874],
+    children: [
+      {
+        role: 'group',
+        id: 'video-view',
+        bounds: [0, 117, 402, 637],
+        children: [
+          {
+            role: 'group',
+            bounds: [0, 117, 402, 637],
+            children: [t('Video', [0, 117, 402, 637]), ...(layer ? [liveText] : [])],
+          },
+        ],
+      },
+      t('Continue', [16, 766, 370, 54], 'continue'),
+    ],
+  })
+  assert.deepEqual(flatten(video(true), true), flatten(video(false), true))
+  // Off a phone nothing is left out.
+  assert.notDeepEqual(flatten(video(true), false), flatten(video(false), false))
 })

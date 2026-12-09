@@ -60,6 +60,34 @@ const KEYBOARD = /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/(inputArea
 // On iOS the keyboard sits inside the app's own window, so only its own nodes are left out.
 const IOS_KEYBOARD = /^(inputView|dictation)$|^UIKeyboardLayout/
 
+// iOS Live Text (VisionKit) analyses an image on screen when it gets to it, and lays its own
+// layer over it: the text it read, a "Live Text" button, a note that a subject can be lifted.
+// Only some of its nodes carry this id prefix, so the layer is the lowest node that holds all of
+// them, when nothing in it has another id (`liveTextLayer`).
+const VISION_KIT = 'com.apple.visionkit.'
+const isVisionKit = (n: ElementNode) => n.id?.startsWith(VISION_KIT) === true
+
+/**
+ * The node that holds every VisionKit node of the tree and no id of anyone else, or undefined
+ * when there is none or the lowest common holder has other ids in it (then only the VisionKit
+ * nodes themselves are left out).
+ */
+function liveTextLayer(tree: ElementNode): ElementNode | undefined {
+  const count = (n: ElementNode): number =>
+    (isVisionKit(n) ? 1 : 0) + n.children.reduce((s, c) => s + count(c), 0)
+  const total = count(tree)
+  if (total === 0) return undefined
+  let at = tree
+  for (;;) {
+    const next = at.children.find((c) => count(c) === total)
+    if (!next) break
+    at = next
+  }
+  const otherIds = (n: ElementNode): boolean =>
+    (has(n.id) && !isVisionKit(n)) || n.children.some(otherIds)
+  return otherIds(at) || at === tree ? undefined : at
+}
+
 /** The status bar rules are for phones: a site's header clock or "Battery" link is content. */
 export const isPhone = (platform: string): boolean => platform === 'ios' || platform === 'android'
 
@@ -128,13 +156,15 @@ export function systemBars(tree: ElementNode, phone: boolean): Rect[] {
  * Nodes with text or an id, in reading order (top to bottom, then left to right, by bounds). A
  * node without an id whose text repeats its nearest kept ancestor's text adds nothing and is left
  * out, so one changed label is one change. The keyboard is left out, and on a phone (`phone`) the
- * status bar too.
+ * status bar and the Live Text layer too.
  */
 export function flatten(tree: ElementNode, phone: boolean): Flat[] {
   const out: Omit<Flat, 'order'>[] = []
   const band = phone ? statusBand(tree) : 0
+  const liveText = phone ? liveTextLayer(tree) : undefined
   const walk = (n: ElementNode, parentText: string | undefined, box: Rect | undefined) => {
     if ((phone && isSystemBar(n, band)) || isKeyboard(n)) return
+    if (phone && (n === liveText || isVisionKit(n))) return
     if (n !== tree && tree.children.includes(n) && holdsKeyboard(n) && !holdsApp(n)) return
     let text = parentText
     if (has(n.text) || has(n.id)) {
