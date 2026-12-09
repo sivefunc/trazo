@@ -6,7 +6,9 @@ repos: { sample: ../.. }
 servers:
   - name: api
     command: node api/src/server.ts
-    ready: http://127.0.0.1:4010/api/health
+    # Something else on port 4010 (another program, or this API from another checkout) stops
+    # the run instead of being used.
+    ready: { url: http://127.0.0.1:4010/api/health, status: 200, contains: '"ok":true' }
   - name: web
     # The app's web build, served from its export. Exporting takes a while.
     command: cd mobile && bunx expo export -p web && bunx expo serve --port 8081

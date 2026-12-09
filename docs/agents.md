@@ -86,6 +86,13 @@ line names the pid and folder of the process that answered: check it is the one 
 one app session for the whole run, and stores a screenshot and an element tree after
 every step, each step as soon as it ends.
 
+A server's `ready` is a URL (any answer below 500 means it is up) or
+`{ url, status, contains }`: then the answer's status must equal `status` and its body (the
+first 64 KB) must contain `contains` as plain text. The runner waits for that answer from a server
+it starts. When something already answers at `url` with another answer, the run stops before any
+flow, naming the pid and folder of what answered, what it answered and what the config expects:
+stop that process or change the port.
+
 A run stopped with Ctrl-C or SIGTERM marks itself and its current flow `interrupted`, keeps the
 steps it did, stops its sessions and servers, and exits 130 (Ctrl-C) or 143 (SIGTERM). A run killed
 with no chance to clean up (kill -9, a crash) also reads `interrupted` in `trazo runs`, `trazo diff`
