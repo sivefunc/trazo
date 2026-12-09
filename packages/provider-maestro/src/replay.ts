@@ -7,7 +7,9 @@ import {
   type Command,
   type CompileContext,
   compileStep,
+  ERASE_CHARACTERS,
   escapeRegExp,
+  eraseText,
   flowYaml,
   launchApp,
 } from './compile.ts'
@@ -40,6 +42,8 @@ export function replayFlow(
           commands.push(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
         // Waiting for the photo in the picker needs the photo library, which Maestro cannot read.
         else if (p.kind === 'picker') continue
+        // The run erased what the tree showed in the field; a file run by hand cannot read it.
+        else if (p.kind === 'erase') commands.push(eraseText(ERASE_CHARACTERS))
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
           commands.push({

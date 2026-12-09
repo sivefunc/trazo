@@ -21,21 +21,29 @@ export type Command = string | Record<string, unknown>
  * A piece of a step. `run`: commands for one `run` call; `fallback` is the same piece with the
  * text of an `{ id, text }` selector, tried once when the id is not found. `read`: an
  * `expect.text`, which the provider checks by reading the tree. `picker`: on Android, waiting until
- * the open photo picker shows the photo just added as its newest (`picker.ts`).
+ * the open photo picker shows the photo just added as its newest (`picker.ts`). `erase`: emptying
+ * the field `type` just tapped, by as many characters as the tree shows in it (`eraseCount`).
  */
 export type Piece =
   | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[]; hint?: string }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
+  | { kind: 'erase'; what: string; of: Selector }
 
 export const DEFAULT_TIMEOUT = 15000
 /**
- * How many characters `type` erases before it types. Maestro's `eraseText` erases 50 when it is
- * not told a count, which leaves the end of a longer text in the field; Maestro has no command
- * that empties a field whatever its length, so the count is set well above any field the flows
- * type into.
+ * How many characters `type` erases when it cannot read the field. Maestro's `eraseText` erases 50
+ * when it is not told a count, which leaves the end of a longer text in the field, and Maestro has
+ * no command that empties a field whatever its length. Each character is one key event: on an
+ * Android emulator 500 took 30 s to 2 min, so the provider erases what the tree shows in the field
+ * (`eraseCount`) and uses this count only when the field is not found by its id, and in the replay
+ * file, which cannot read the screen.
  */
 export const ERASE_CHARACTERS = 500
+
+export function eraseText(count: number): Command {
+  return { eraseText: { charactersToErase: count } }
+}
 
 /**
  * Maestro matches `text:` and `id:` as a regular expression on the whole value, ignoring case.
@@ -81,12 +89,7 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
   }
   if ('tap' in a) return [{ tapOn: s(a.tap) }]
   if ('click' in a) return [{ tapOn: s(a.click) }]
-  if ('type' in a)
-    return [
-      { tapOn: s(a.type.into) },
-      { eraseText: { charactersToErase: ERASE_CHARACTERS } },
-      ...literal(a.type.text).map((t) => ({ inputText: t })),
-    ]
+  if ('type' in a) return [{ tapOn: s(a.type.into) }] // then `erase`, then the text (compileStep)
   if ('scroll' in a) {
     if (typeof a.scroll === 'object')
       return [{ scrollUntilVisible: { element: s(a.scroll.to), direction: 'DOWN' } }]
@@ -252,6 +255,11 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
     const piece: Piece = { kind: 'run', what, commands }
     if (sel !== undefined && hasFallback(sel)) piece.fallback = action(a, ctx, true)
     pieces.push(piece)
+    if (typeof a === 'object' && 'type' in a)
+      pieces.push(
+        { kind: 'erase', what, of: a.type.into },
+        { kind: 'run', what, commands: literal(a.type.text).map((t) => ({ inputText: t })) },
+      )
   }
   // `status` is the runner's, checked on the capture.
   for (const [i, e] of (step.expect ?? []).entries())

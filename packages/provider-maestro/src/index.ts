@@ -20,6 +20,8 @@ import {
   type CompileContext,
   compileStep,
   DEFAULT_TIMEOUT,
+  ERASE_CHARACTERS,
+  eraseText,
   flowYaml,
   label,
   launchApp,
@@ -43,7 +45,7 @@ import { freshCopies } from './media.ts'
 import { NO_LABELS, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { normalize } from './tree.ts'
+import { eraseCount, normalize } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -233,6 +235,20 @@ export class PhoneSession implements Session {
           used.add(i)
           this.usedText.set(step, used)
         }
+      } else if (p.kind === 'erase') {
+        // As many characters as the field shows (`eraseCount`), none for an empty field: each one
+        // is a key event, slow on Android. The fixed count only when the field cannot be read.
+        const shown = await this.m
+          .inspect()
+          .then((tree) => eraseCount(tree, p.of))
+          .catch(() => undefined)
+        const count = shown ?? ERASE_CHARACTERS
+        if (count > 0)
+          try {
+            await this.run([eraseText(count)])
+          } catch (e) {
+            return done(`${capital(p.what)}: ${firstLine(e)}`)
+          }
       } else if (p.kind === 'picker') {
         const why = await waitForPhoto({
           name: basename(p.file),

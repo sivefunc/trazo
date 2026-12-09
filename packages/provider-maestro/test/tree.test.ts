@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { type ElementNode, findBy, textOf } from '@trazo/provider-api'
-import { normalize, parseBounds } from '../src/tree.ts'
+import { eraseCount, normalize, parseBounds } from '../src/tree.ts'
 
 const dir = new URL('fixtures/', import.meta.url)
 const read = (name: string) => readFileSync(new URL(name, dir), 'utf8')
@@ -74,4 +74,30 @@ test('android: roles come from the class; bounds become x, y, width, height', ()
   assert.equal(findBy(tree, { id: 'sent-id' })?.role, 'text')
   assert.deepEqual(findBy(tree, { id: 'sent-id' })?.bounds, [63, 581, 954, 51])
   assert.deepEqual(parseBounds('[0,0][402,874]'), [0, 0, 402, 874])
+})
+
+test('eraseCount: what the field shows, its hint or its text, inside it too; none without an id', () => {
+  const answer = (platform: string, elements: unknown) =>
+    JSON.stringify({ ui_schema: { platform }, elements })
+  // Android shows an empty field's hint in `txt`: erasing it is harmless.
+  const hint = answer('android', [
+    { rid: 'name', cls: 'android.widget.EditText', txt: 'Your name' },
+  ])
+  assert.equal(eraseCount(hint, { id: 'name' }), 9)
+  // iOS: the label in `a11y`, the typed text in `val`; the longer one counts.
+  const typed = answer('ios', [{ rid: 'note', a11y: 'Note', val: 'A long note typed before' }])
+  assert.equal(eraseCount(typed, { id: 'note' }), 24)
+  // A code field: boxes with one digit each, the hidden input with the whole code inside.
+  const code = answer('android', [
+    {
+      rid: 'code',
+      c: [{ txt: '1' }, { txt: '2' }, { cls: 'android.widget.EditText', txt: '1234' }],
+    },
+  ])
+  assert.equal(eraseCount(code, { id: 'code' }), 4)
+  assert.equal(eraseCount(answer('ios', [{ rid: 'empty' }]), { id: 'empty' }), 0)
+  // Not found by id, or named by text: the caller erases its fixed count.
+  assert.equal(eraseCount(hint, { id: 'other' }), undefined)
+  assert.equal(eraseCount(hint, 'Your name'), undefined)
+  assert.equal(eraseCount(hint, { id: 'other', text: 'Your name' }), undefined)
 })

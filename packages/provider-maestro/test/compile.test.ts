@@ -44,12 +44,29 @@ test('text with regex characters matches only itself, as Maestro reads it', () =
   ])
 })
 
-test('type taps the field, erases it, then types', () => {
-  const cmds = commands(
-    compileStep(step({ do: [{ type: { into: { id: 'login-name' }, text: 'Ana' } }] }), android),
+test('type taps the field, erases what it shows, then types', () => {
+  const pieces = compileStep(
+    step({ do: [{ type: { into: { id: 'login-name' }, text: 'Ana' } }] }),
+    android,
   )
-  // eraseText is given a count: alone it erases only 50 characters.
-  assert.deepEqual(cmds, [
+  // The erase is its own piece: the provider counts what the field shows before it erases.
+  assert.deepEqual(
+    pieces.map((p) => p.kind),
+    ['run', 'erase', 'run'],
+  )
+  assert.deepEqual(pieces[1], {
+    kind: 'erase',
+    what: 'action 1, type #login-name',
+    of: { id: 'login-name' },
+  })
+  assert.deepEqual(commands(pieces), [{ tapOn: { id: 'login-name' } }, { inputText: 'Ana' }])
+  // A replay file cannot read the screen: it erases the fixed count (alone, eraseText erases 50).
+  const yaml = replayFlow(
+    'dev.example',
+    [[step({ do: [{ type: { into: { id: 'login-name' }, text: 'Ana' } }] })]],
+    android,
+  )
+  assert.deepEqual(parse(yaml.split('---\n')[1] ?? '').slice(1), [
     { tapOn: { id: 'login-name' } },
     { eraseText: { charactersToErase: 500 } },
     { inputText: 'Ana' },
@@ -151,21 +168,22 @@ test('the replay writes a piece in its text form when the run needed the text', 
 })
 
 test('typed text with ${ is cut so Maestro does not run it as JavaScript', () => {
-  const [piece] = compileStep(
+  const pieces = compileStep(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the text a person types holds ${ on purpose.
     step({ index: 1, do: [{ type: { into: { id: 'note' }, text: 'Total ${1+1} and ${x}' } }] }),
     android,
   )
-  assert.deepEqual(piece?.kind === 'run' ? piece.commands.slice(2) : [], [
+  assert.deepEqual(commands(pieces), [
+    { tapOn: { id: 'note' } },
     { inputText: 'Total $' },
     { inputText: '{1+1} and $' },
     { inputText: '{x}' },
   ])
-  const [plain] = compileStep(
+  const plain = compileStep(
     step({ index: 1, do: [{ type: { into: 'Name', text: 'Ana $5' } }] }),
     android,
   )
-  assert.deepEqual(plain?.kind === 'run' ? plain.commands.slice(2) : [], [{ inputText: 'Ana $5' }])
+  assert.deepEqual(commands(plain), [{ tapOn: 'Name' }, { inputText: 'Ana $5' }])
 })
 
 test('upload on iOS: add a fresh copy, open the picker, tap the newest photo', () => {

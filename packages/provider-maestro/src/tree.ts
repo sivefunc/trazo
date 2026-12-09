@@ -5,6 +5,7 @@
 // `a11y`, else `val`, except an iOS control whose `txt` is only its state (below).
 // A key left out has its default, which for text is ''.
 
+import type { Selector } from '@trazo/format'
 import { collapse, type ElementNode } from '@trazo/provider-api'
 
 interface Raw {
@@ -63,8 +64,7 @@ function node(raw: Raw, android: boolean): ElementNode {
   return out
 }
 
-/** Parses and normalizes one `inspect_screen` answer, then collapses it. */
-export function normalize(payload: string | Payload): ElementNode {
+function parse(payload: string | Payload): { android: boolean; elements: Raw[] } {
   const data: Payload = typeof payload === 'string' ? (JSON.parse(payload) as Payload) : payload
   const android = data.ui_schema?.platform === 'android'
   const elements = Array.isArray(data.elements)
@@ -72,5 +72,40 @@ export function normalize(payload: string | Payload): ElementNode {
     : data.elements
       ? [data.elements]
       : []
+  return { android, elements }
+}
+
+/** Parses and normalizes one `inspect_screen` answer, then collapses it. */
+export function normalize(payload: string | Payload): ElementNode {
+  const { android, elements } = parse(payload)
   return collapse({ role: 'group', children: elements.map((e) => node(e, android)) })
+}
+
+/**
+ * How many characters empty the field a `type` names: the longest text the field, or anything
+ * inside it, shows in `txt`, `a11y` or `val`, read from the raw answer, before any choice of one
+ * of them. An empty field that shows a hint counts the hint: erasing past the start is harmless,
+ * erasing too few leaves text behind. Only an id finds the field; with none, or an id on no
+ * element, the answer is undefined and the caller erases its fixed count.
+ */
+export function eraseCount(payload: string | Payload, sel: Selector): number | undefined {
+  if (typeof sel !== 'object' || !('id' in sel)) return undefined
+  const find = (raws: Raw[]): Raw | undefined => {
+    for (const r of raws) {
+      if (r.rid?.trim() === sel.id) return r
+      const inner = find(r.c ?? [])
+      if (inner) return inner
+    }
+    return undefined
+  }
+  const field = find(parse(payload).elements)
+  if (!field) return undefined
+  const longest = (r: Raw): number =>
+    Math.max(
+      r.txt?.length ?? 0,
+      r.a11y?.length ?? 0,
+      r.val?.length ?? 0,
+      ...(r.c ?? []).map(longest),
+    )
+  return longest(field)
 }
