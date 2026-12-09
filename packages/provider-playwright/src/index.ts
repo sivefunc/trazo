@@ -149,7 +149,7 @@ class WebSession implements Session {
     return this.page
   }
 
-  private url(path: string): string {
+  private urlFor(path: string): string {
     return `${this.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   }
 
@@ -185,7 +185,7 @@ class WebSession implements Session {
         if (s.open === undefined) await this.p.reload()
       }
       if (s.open !== undefined) {
-        await this.p.goto(this.url(s.open)).catch((e: unknown) => {
+        await this.p.goto(this.urlFor(s.open)).catch((e: unknown) => {
           throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
         })
       }
@@ -304,6 +304,11 @@ class WebSession implements Session {
 
   async tree(): Promise<ElementNode> {
     return await domTree(this.p)
+  }
+
+  /** The address now: a client-side navigation a tap started has landed once the screen settled. */
+  url(): string {
+    return this.p.url()
   }
 
   async read(selector: Selector, timeout = DEFAULT_TIMEOUT): Promise<string> {

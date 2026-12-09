@@ -513,7 +513,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 )
               }
               tree ??= await session.tree()
-              if (capture) tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log)
+              if (capture) {
+                tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log)
+                // The address once the screen is still: a tap's client-side navigation
+                // lands after the step returns. A site's screen name stays on the step's own URL.
+                if (session.url) record.url = hide(session.url())
+              }
               // What the capture shows (spec 6.5): the first `statuses:` match, else ok.
               const shown = statusOf(tree, target.statuses)
               if (shown.status !== 'ok') {

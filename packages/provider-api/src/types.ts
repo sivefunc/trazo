@@ -46,6 +46,11 @@ export interface Session {
   read(selector: Selector): Promise<string>
   /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */
   replay(flows: ResolvedStep[][]): ReplayFile | undefined
+  /**
+   * The page's address now (web), read by the runner after the still-screen wait: the step's
+   * `url` can predate a navigation its last tap started. Phones have none.
+   */
+  url?(): string
   stop(): Promise<void>
 }
 

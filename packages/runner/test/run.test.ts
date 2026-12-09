@@ -518,3 +518,33 @@ test("a step with no landmarks checks the accepted capture's; the flow's own win
   })
   assert.deepEqual(brief(second.steps), ['1 done ok'])
 })
+
+// Silent if wrong: a tap's client-side navigation lands after the step returns, so the
+// step's URL names the page before and the route reads "Not visited".
+test('the stored URL is read once the screen is still, not when the step returned', async () => {
+  const config = project({ f: [step('sent')] })
+  const base = fakeProvider().playwright
+  const provider: Provider = {
+    info: () => base.info(),
+    async start(...a: Parameters<Provider['start']>) {
+      const s = await base.start(...a)
+      return {
+        ...s,
+        async step(st: ResolvedStep, v: Record<string, string>) {
+          return { ...(await s.step(st, v)), url: 'http://127.0.0.1:1/requests/new/review' }
+        },
+        url: () => 'http://127.0.0.1:1/requests/1001/sent',
+      }
+    },
+  }
+  const { store, steps } = fakeStore()
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: { playwright: provider },
+    store,
+  })
+  assert.equal(r.result, 'ok')
+  assert.equal(steps.at(-1)?.url, 'http://127.0.0.1:1/requests/1001/sent')
+})
