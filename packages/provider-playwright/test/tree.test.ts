@@ -19,6 +19,8 @@ test('an element inside `display: contents` is in the tree; a hidden or transpar
   <div style="display: contents; visibility: hidden"><p data-testid="hidden-child">Not seen</p></div>
   <p data-testid="gone" style="display: none">Gone</p>
   <div style="position: absolute; top: 8px; opacity: 0"><p data-testid="faded">23 de octubre</p></div>
+  <div style="position: relative"><span>1</span><span>2</span>
+    <input data-testid="pin" inputmode="numeric" style="position: absolute; inset: 0; opacity: 0"></div>
 </div></div></div>`)
     const tree = await domTree(page)
     const inside = findBy(tree, { id: 'inside' }) as ElementNode | undefined
@@ -30,6 +32,8 @@ test('an element inside `display: contents` is in the tree; a hidden or transpar
     // A date pill that fades out after a scroll stays in the page at opacity 0: nobody sees it, and
     // it is there in one capture and not in the next.
     assert.equal(findBy(tree, { id: 'faded' }), undefined, 'opacity 0 is inherited')
+    // A PIN field is transparent over the boxes it fills: a person types there.
+    assert.ok(findBy(tree, { id: 'pin' }), 'a transparent form field stays')
   } finally {
     await browser.close()
   }

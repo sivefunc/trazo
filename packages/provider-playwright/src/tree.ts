@@ -40,10 +40,16 @@ function walkDocument(): ElementNode | null {
     // `display: contents` draws no box of its own, so `checkVisibility` calls it hidden; its
     // children are laid out in its place (React Native for Web wraps whole apps in one). Walk
     // through it, without bounds; each child checks its own visibility. Opacity 0 (its own or an
-    // ancestor's) is hidden too: a label that fades out stays in the page, as on iOS, where a view
-    // at alpha 0 leaves the accessibility tree.
+    // ancestor's) is hidden too: a label that fades out stays in the page. Not for a form field: a
+    // transparent field over boxes drawn apart is where a person types a PIN. The iOS trees of
+    // a full app (spec 5.4) had neither the faded label nor that field.
     const box = getComputedStyle(el).display !== 'contents'
-    if (box && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null
+    const field =
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLSelectElement
+    if (box && !el.checkVisibility({ visibilityProperty: true, opacityProperty: !field }))
+      return null
     const node: ElementNode = { role: roleOf(el), children: [] }
     const id = el.getAttribute('data-testid')
     if (id) node.id = id
