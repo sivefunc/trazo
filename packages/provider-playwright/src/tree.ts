@@ -47,6 +47,9 @@ function walkDocument(): ElementNode | null {
     if (id) node.id = id
     if (box) {
       const r = el.getBoundingClientRect()
+      // Beside the window (a pager's other pages): nobody sees it, as `onScreen` in locate.ts.
+      // Above or below it is kept: scrolling brings it in.
+      if ((r.width > 0 && r.right <= 0) || r.left >= window.innerWidth) return null
       node.bounds = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
     }
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {

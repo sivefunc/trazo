@@ -4,7 +4,14 @@
 
 import { resolve as resolvePath } from 'node:path'
 import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
-import { blurPassword, isPassword, typeSecret, writeStorage } from './locate.ts'
+import {
+  blurPassword,
+  isPassword,
+  ON_SCREEN,
+  onScreen,
+  typeSecret,
+  writeStorage,
+} from './locate.ts'
 
 export interface ReplaySetup {
   target: string
@@ -130,16 +137,19 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
     : ''
   return `// Replays the "${setup.target}" steps of a Trazo run. Run with: node <this file>
 // Needs the playwright package next to it, and the same servers running.
-${secrets}import { chromium } from 'playwright'
+${secrets}import { chromium, selectors } from 'playwright'
 
 const base = ${j(setup.base)}
+// Only what a person can see across the window: a pager's other pages are mounted beside it.
+await selectors.register(${j(ON_SCREEN)}, ${source(onScreen)})
 const browser = await chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })
 let context
 let page
 
 const pattern = (t) => new RegExp('^' + t.replace(/[.*+?^\${}()|[\\]\\\\/]/g, '\\\\$&') + '$', 'i')
-const byId = (id) => page.getByTestId(id).filter({ visible: true }).first()
-const byText = (t) => page.getByText(pattern(t)).filter({ visible: true }).first()
+const seen = (l) => l.and(page.locator(${j(`${ON_SCREEN}=*`)})).filter({ visible: true }).first()
+const byId = (id) => seen(page.getByTestId(id))
+const byText = (t) => seen(page.getByText(pattern(t)))
 async function either(id, t) {
   try {
     await byId(id).waitFor({ state: 'visible', timeout: 2000 })
@@ -148,8 +158,7 @@ async function either(id, t) {
     return byText(t)
   }
 }
-const anyOf = (id, t) =>
-  page.getByTestId(id).or(page.getByText(pattern(t))).filter({ visible: true }).first()
+const anyOf = (id, t) => seen(page.getByTestId(id).or(page.getByText(pattern(t))))
 async function textEquals(locator, want, timeout) {
   const until = Date.now() + timeout
   for (;;) {

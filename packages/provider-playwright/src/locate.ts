@@ -1,6 +1,6 @@
 // Selectors to Playwright locators. Every locator matches visible elements only: Expo Router
 // keeps earlier stack screens mounted and hidden on the web build, so one testID can exist
-// several times.
+// several times. And only elements on the screen across (`onScreen`).
 
 import type { Selector } from '@trazo/format'
 import type { Locator, Page } from 'playwright'
@@ -15,12 +15,41 @@ export function textPattern(text: string): RegExp {
   return new RegExp(`^${escapeRegExp(text)}$`, 'i')
 }
 
+/** The selector engine that keeps the elements a person can see across the window (`onScreen`). */
+export const ON_SCREEN = 'trazo-on-screen'
+
+/**
+ * In the page, as a Playwright selector engine: the elements under `root` that overlap the window
+ * across. A pager or a carousel keeps its other pages mounted beside the screen (a form with one
+ * question per page): Playwright calls their buttons visible, but nobody sees them, and the first
+ * match was the button of a page already left behind. Above or below the window still counts: a
+ * click scrolls the element in. Self-contained: the replay file writes its source.
+ */
+export function onScreen() {
+  const across = (el: Element) => {
+    const r = el.getBoundingClientRect()
+    return !(r.width > 0 && r.right <= 0) && r.left < window.innerWidth
+  }
+  return {
+    query: (root: Element | Document) => [...root.querySelectorAll('*')].find(across) ?? null,
+    queryAll: (root: Element | Document) => [...root.querySelectorAll('*')].filter(across),
+  }
+}
+
+/** Only what a person can see: visible to Playwright and on the screen across (`onScreen`). */
+function seen(page: Page, locator: Locator): Locator {
+  return locator
+    .and(page.locator(`${ON_SCREEN}=*`))
+    .filter({ visible: true })
+    .first()
+}
+
 export function byId(page: Page, id: string): Locator {
-  return page.getByTestId(id).filter({ visible: true }).first()
+  return seen(page, page.getByTestId(id))
 }
 
 export function byText(page: Page, text: string): Locator {
-  return page.getByText(textPattern(text)).filter({ visible: true }).first()
+  return seen(page, page.getByText(textPattern(text)))
 }
 
 /** `{ id, text }`: the id if it shows up within 2 s, else the text. */
@@ -42,11 +71,7 @@ export function either(page: Page, selector: Selector): Locator {
   if (typeof selector === 'string') return byText(page, selector)
   if (!('id' in selector)) return byText(page, selector.text)
   if (selector.text === undefined) return byId(page, selector.id)
-  return page
-    .getByTestId(selector.id)
-    .or(page.getByText(textPattern(selector.text)))
-    .filter({ visible: true })
-    .first()
+  return seen(page, page.getByTestId(selector.id).or(page.getByText(textPattern(selector.text))))
 }
 
 export function label(selector: Selector): string {

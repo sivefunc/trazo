@@ -19,11 +19,20 @@ import type {
   StartOptions,
   StepResult,
 } from '@trazo/provider-api'
-import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type Locator,
+  type Page,
+  selectors,
+} from 'playwright'
 import {
   blurPassword,
   either,
   isPassword,
+  ON_SCREEN,
+  onScreen,
   label,
   locate,
   typeSecret,
@@ -34,6 +43,8 @@ import { domTree } from './tree.ts'
 
 const version: string = createRequire(import.meta.url)('playwright/package.json').version
 const DEFAULT_TIMEOUT = 15000
+// The `onScreen` engine, registered once per process: Playwright refuses a second one of the same name.
+let engines: Promise<void> | undefined
 
 export function playwrightProvider(): Provider {
   let browser: Promise<Browser> | undefined
@@ -73,6 +84,9 @@ export function playwrightProvider(): Provider {
           `The target \`${target.name}\` has no ${target.kind === 'app' ? '`web`' : '`url`'} in the config.`,
         )
       }
+      // Before any context: the engine applies to the pages created after it is registered.
+      engines ??= selectors.register(ON_SCREEN, onScreen)
+      await engines
       // The runner owns Ctrl-C and SIGTERM: it marks the run interrupted, then stops the sessions.
       browser ??= chromium.launch({
         headless: process.env.TRAZO_HEADED !== '1',
