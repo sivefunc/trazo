@@ -347,7 +347,10 @@ class WebSession implements Session {
   }
 
   async screenshot(): Promise<Uint8Array> {
-    return await this.p.screenshot({ type: 'png' })
+    // The still-screen wait reads the tree, and a fade (React Native Reanimated's entering
+    // animations are CSS animations on the web) leaves the tree as it is: CSS animations and
+    // transitions are run to their end first, an endless one back to its start.
+    return await this.p.screenshot({ type: 'png', animations: 'disabled' })
   }
 
   async tree(): Promise<ElementNode> {
