@@ -3,6 +3,7 @@ export {
   applyEnvironment,
   ConfigError,
   expandHome,
+  expandVars,
   loadConfig,
   SECRET_MIN,
   type Selected,

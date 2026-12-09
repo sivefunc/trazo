@@ -40,6 +40,24 @@ export function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
 }
 
+/**
+ * `${NAME}` and `${NAME:-default}` in a `repos:` folder, read as a shell reads them: a repo the
+ * servers take from a variable (another checkout of it) records that checkout's commit. An unset
+ * or empty variable takes the default, or nothing.
+ */
+export function expandVars(
+  value: string,
+  getenv: (key: string) => string | undefined = (k) => process.env[k],
+): string {
+  return value.replace(
+    /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g,
+    (_, name: string, fallback: string | undefined) => {
+      const v = getenv(name)
+      return v !== undefined && v !== '' ? v : (fallback ?? '')
+    },
+  )
+}
+
 /** A `network.allow` entry as a URL's hostname reads it: lower case, the port left out. */
 export function hostOnly(entry: string): string {
   return entry.toLowerCase().replace(/:\d+$/, '')
@@ -160,7 +178,8 @@ export function loadConfig(file: string): Config {
       targets[name].screens = { expoRouter: resolve(dir, expandHome(t.screens.expoRouter)) }
   }
   const repos: Record<string, string> = {}
-  for (const [name, folder] of Object.entries(raw.repos ?? {})) repos[name] = expandHome(folder)
+  for (const [name, folder] of Object.entries(raw.repos ?? {}))
+    repos[name] = expandHome(expandVars(folder))
   const config: Config = {
     file: path,
     dir,

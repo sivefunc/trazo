@@ -7,6 +7,7 @@ import {
   applyEnvironment,
   ConfigError,
   type Diagnostic,
+  expandVars,
   loadConfig,
   selectEnvironment,
 } from '../src/index.ts'
@@ -210,6 +211,18 @@ targets:
     ios: join(homedir(), 'builds/App.app'),
     android: join(dir, 'out/app.apk'),
   })
+})
+
+test('a repos folder may name a variable, with a default, as a shell reads it', () => {
+  // biome-ignore-start lint/suspicious/noTemplateCurlyInString: a repos folder writes ${NAME} in a plain string.
+  const env = (vars: Record<string, string>) => (k: string) => vars[k]
+  const folder = '${OTHER_DIR:-~/code/other}'
+  assert.equal(expandVars(folder, env({ OTHER_DIR: '/work/other-copy' })), '/work/other-copy')
+  assert.equal(expandVars(folder, env({})), '~/code/other')
+  assert.equal(expandVars(folder, env({ OTHER_DIR: '' })), '~/code/other')
+  assert.equal(expandVars('${A}/x/${B:-b}', env({ A: '/a' })), '/a/x/b')
+  assert.equal(expandVars('/plain/$HOME/path', env({ HOME: '/h' })), '/plain/$HOME/path')
+  // biome-ignore-end lint/suspicious/noTemplateCurlyInString: until here.
 })
 
 test('environment errors the schema cannot see, each on its line', () => {
