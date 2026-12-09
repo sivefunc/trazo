@@ -26,8 +26,11 @@ export interface Model {
     name: string
     title: string
     profiles: string[]
-    /** the landmarks a flow step lists for it (the first that lists any), and that flow */
-    landmarks?: { items: Landmark[]; flow: string }
+    /**
+     * the landmarks a flow step lists for it (the first that lists any), that flow, and how many
+     * other flows list some for it
+     */
+    landmarks?: { items: Landmark[]; flow: string; others: number }
   }[]
   captures: Capture[]
   visits: Visit[] // the order each flow visited screens, per run

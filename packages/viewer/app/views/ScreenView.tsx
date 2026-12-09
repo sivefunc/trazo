@@ -403,22 +403,40 @@ export function ScreenView() {
                 </span>
               </div>
               <div style={{ padding: '10px 16px 14px', fontSize: 13 }}>
-                {marks ? (
+                {marks?.flow && (
                   <>
                     <div className="faint" style={{ marginBottom: 6 }}>
-                      {marks.from === 'flow'
-                        ? `Listed in flow ${marks.flow}.`
-                        : `Taken from the capture accepted${marks.run ? ` in run ${marks.run}` : ''} on ${profWord(pkn)}.`}
+                      Listed in flow {marks.flow.flow}
+                      {marks.flow.others > 0
+                        ? ` (and ${marks.flow.others} other flow${marks.flow.others === 1 ? '' : 's'})`
+                        : ''}
+                      .
+                    </div>
+                    <ul style={{ margin: '0 0 10px', paddingLeft: 18 }}>
+                      {marks.flow.items.map((l) => (
+                        <li key={landmarkText(l)}>{landmarkText(l)}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {marks?.accepted ? (
+                  <>
+                    <div className="faint" style={{ marginBottom: 6 }}>
+                      {marks.flow ? 'Steps that list none use those of' : 'Taken from'} the capture
+                      accepted{marks.accepted.run ? ` in run ${marks.accepted.run}` : ''} on{' '}
+                      {profWord(pkn)}.
                     </div>
                     <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {marks.items.map((l) => (
+                      {marks.accepted.items.map((l) => (
                         <li key={landmarkText(l)}>{landmarkText(l)}</li>
                       ))}
                     </ul>
                   </>
                 ) : (
                   <span className="faint">
-                    None: no flow lists any, and no accepted capture on {profWord(pkn)} keeps any.
+                    {marks?.flow
+                      ? `Steps that list none use none: no accepted capture on ${profWord(pkn)} keeps any.`
+                      : `None: no flow lists any, and no accepted capture on ${profWord(pkn)} keeps any.`}
                   </span>
                 )}
               </div>

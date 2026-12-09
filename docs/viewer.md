@@ -59,8 +59,9 @@ accepts (spec 6.8).
   texts, none inside the step's masks or an element the target's `statuses:` names, only what
   the run's other `ok` visits of the screen also show, and nothing on half or more of the
   target's other screens). A run checks that it landed on the screen with them when
-  the flow step lists no `landmarks:` of its own. The screen page's "Landmarks" panel shows the
-  ones in use on the shown profile and where they come from.
+  the flow step lists no `landmarks:` of its own. The screen page's "Landmarks" panel shows both
+  lists on the shown profile: the one a flow lists (and how many other flows list some), and the
+  one the steps that list none use, from the accepted capture.
 - **Undo accept** (in the "⋯" menu) removes those rows, all in one transaction; each screen goes
   back to the capture accepted before it.
 - **Label as bug / intended** asks for a reason and writes a row to `labels`, by `person`. Labels

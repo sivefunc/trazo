@@ -518,21 +518,25 @@ export const acceptedFrom = (screen: string, profile: string, image: string): nu
   ),
 ]
 /**
- * The landmarks the arrival check uses for a screen on a profile, and where they come from
- * (spec 6.4): a flow step's own list wins; else the list kept with the latest accepted capture.
+ * The landmarks the arrival check uses for a screen on a profile (spec 6.4): a step that lists
+ * some uses its own (`flow`: the first flow's list, and how many other flows list some); a step
+ * that lists none uses those kept with the latest accepted capture (`accepted`), or none.
  */
 export function landmarksFor(
   screen: string,
   profile: string,
-):
-  | { from: 'flow'; flow: string; items: Landmark[] }
-  | { from: 'accepted'; run: number; items: Landmark[] }
-  | null {
+): {
+  flow?: { flow: string; others: number; items: Landmark[] }
+  accepted?: { run: number; items: Landmark[] }
+} {
   const own = M.screens.find((x) => x.key === screen)?.landmarks
-  if (own) return { from: 'flow', flow: own.flow, items: own.items }
   const last = M.accepted.filter((a) => a.screen === screen && a.profile === profile).at(-1)
-  if (!last?.landmarks?.length) return null
-  return { from: 'accepted', run: last.run ? runNo(last.run) : 0, items: last.landmarks }
+  return {
+    ...(own ? { flow: { flow: own.flow, others: own.others ?? 0, items: own.items } } : {}),
+    ...(last?.landmarks?.length
+      ? { accepted: { run: last.run ? runNo(last.run) : 0, items: last.landmarks } }
+      : {}),
+  }
 }
 /** A landmark as one line of text. */
 export const landmarkText = (l: Landmark): string =>

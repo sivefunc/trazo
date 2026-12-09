@@ -320,15 +320,20 @@ async function fromDb(
 
   const coverage = coverageOf(config, loaded, steps)
   // The landmarks the flow files list per screen: they win over an accepted capture's (spec 6.4).
-  const flowLandmarks = new Map<string, { items: Landmark[]; flow: string }>()
+  // The first flow's list is shown, with how many other flows list some for the screen.
+  const flowLandmarks = new Map<string, { items: Landmark[]; flow: string; others: number }>()
+  const listing = new Map<string, Set<string>>()
   for (const f of loaded.values())
-    for (const st of f.steps)
-      if (
-        st.screen !== undefined &&
-        st.landmarks?.length &&
-        !flowLandmarks.has(`${st.on}/${st.screen}`)
-      )
-        flowLandmarks.set(`${st.on}/${st.screen}`, { items: st.landmarks, flow: f.name })
+    for (const st of f.steps) {
+      if (st.screen === undefined || !st.landmarks?.length) continue
+      const key = `${st.on}/${st.screen}`
+      const flows = listing.get(key) ?? new Set()
+      flows.add(f.name)
+      listing.set(key, flows)
+      if (!flowLandmarks.has(key))
+        flowLandmarks.set(key, { items: st.landmarks, flow: f.name, others: 0 })
+    }
+  for (const [key, lm] of flowLandmarks) lm.others = (listing.get(key)?.size ?? 1) - 1
 
   const model: Model = {
     readOnly: opts.readOnly,

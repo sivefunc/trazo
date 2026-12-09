@@ -16,6 +16,11 @@ test('the model carries the landmarks a flow lists and those kept with an accept
       join(dir, 'flows', 'two.flow.yaml'),
       'name: two\ntitle: Two screens\nsteps:\n  - on: mobile\n    screen: a\n    landmarks: [Welcome, { id: start }]\n  - on: mobile\n    screen: b\n',
     )
+    // Another flow lists some for the same screen: the page says so (review question b).
+    writeFileSync(
+      join(dir, 'flows', 'welcome.flow.yaml'),
+      'name: welcome\ntitle: Welcome\nsteps:\n  - on: mobile\n    screen: a\n    landmarks: [Hello]\n',
+    )
     const store = openStore(join(dir, '.trazo'))
     const last = runs.at(-1) as string
     const shot = (await buildModel({ config, readOnly: false })).captures.find(
@@ -40,6 +45,7 @@ test('the model carries the landmarks a flow lists and those kept with an accept
     assert.deepEqual(model.screens.find((s) => s.key === 'mobile/a')?.landmarks, {
       items: ['Welcome', { id: 'start' }],
       flow: 'two',
+      others: 1,
     })
     assert.equal(model.screens.find((s) => s.key === 'mobile/b')?.landmarks, undefined)
     const acc = model.accepted.find((a) => a.screen === 'mobile/b')
