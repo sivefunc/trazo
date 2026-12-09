@@ -39,9 +39,11 @@ function walkDocument(): ElementNode | null {
   const walk = (el: Element): ElementNode | null => {
     // `display: contents` draws no box of its own, so `checkVisibility` calls it hidden; its
     // children are laid out in its place (React Native for Web wraps whole apps in one). Walk
-    // through it, without bounds; each child checks its own visibility.
+    // through it, without bounds; each child checks its own visibility. Opacity 0 (its own or an
+    // ancestor's) is hidden too: a label that fades out stays in the page, as on iOS, where a view
+    // at alpha 0 leaves the accessibility tree.
     const box = getComputedStyle(el).display !== 'contents'
-    if (box && !el.checkVisibility({ visibilityProperty: true })) return null
+    if (box && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null
     const node: ElementNode = { role: roleOf(el), children: [] }
     const id = el.getAttribute('data-testid')
     if (id) node.id = id

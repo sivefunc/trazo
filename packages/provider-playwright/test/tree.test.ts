@@ -7,7 +7,7 @@ import { type ElementNode, findBy } from '@trazo/provider-api'
 import { chromium } from 'playwright'
 import { domTree } from '../src/tree.ts'
 
-test('an element inside `display: contents` is in the tree; a hidden one is not', async () => {
+test('an element inside `display: contents` is in the tree; a hidden or transparent one is not', async () => {
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
@@ -18,6 +18,7 @@ test('an element inside `display: contents` is in the tree; a hidden one is not'
   <div style="display: contents"><p data-testid="nested">Twice wrapped</p></div>
   <div style="display: contents; visibility: hidden"><p data-testid="hidden-child">Not seen</p></div>
   <p data-testid="gone" style="display: none">Gone</p>
+  <div style="position: absolute; top: 8px; opacity: 0"><p data-testid="faded">23 de octubre</p></div>
 </div></div></div>`)
     const tree = await domTree(page)
     const inside = findBy(tree, { id: 'inside' }) as ElementNode | undefined
@@ -26,6 +27,9 @@ test('an element inside `display: contents` is in the tree; a hidden one is not'
     assert.ok(findBy(tree, { id: 'nested' }), 'two wrappers deep')
     assert.equal(findBy(tree, { id: 'hidden-child' }), undefined, 'visibility: hidden is inherited')
     assert.equal(findBy(tree, { id: 'gone' }), undefined, 'display: none')
+    // A date pill that fades out after a scroll stays in the page at opacity 0: nobody sees it, and
+    // it is there in one capture and not in the next.
+    assert.equal(findBy(tree, { id: 'faded' }), undefined, 'opacity 0 is inherited')
   } finally {
     await browser.close()
   }
