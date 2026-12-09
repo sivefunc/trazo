@@ -61,7 +61,8 @@ Phones (spec 6.3, 6.4):
   Trazo waits for two equal tree reads in a row, up to 3 s, before the screenshot.
 - Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the
   Android driver app). `stop` now stops it; check `pgrep -fl maestro` after a cut run.
-- Device prep changes device settings and `stop` puts them back. A run killed with `kill -9`
+- Device prep changes device settings and `stop` puts them back; it runs again after every
+  relaunch and keeps the values from before its first run. A run killed with `kill -9`
   cannot: check `settings get global sysui_demo_allowed` and `hide_error_dialogs` on Android, and
   `xcrun simctl status_bar <udid> clear` on iOS.
 - Maestro's `take_screenshot` answers a JPEG scaled to 2000 px; Trazo takes screenshots from the

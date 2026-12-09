@@ -166,9 +166,15 @@ export async function prepare(
     ])
     return
   }
+  // Run again (after a relaunch), it changes the settings again but keeps the values from before
+  // the first run: those are what `restore` puts back.
   for (const key of ANDROID_SETTINGS) {
-    const now = (await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])).trim()
-    saved[key] = now === 'null' || now === '' ? null : now
+    if (!(key in saved)) {
+      const now = (
+        await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])
+      ).trim()
+      saved[key] = now === 'null' || now === '' ? null : now
+    }
     await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, '1'])
   }
   saved.pickerLocales ??= {}
@@ -179,7 +185,7 @@ export async function prepare(
       ),
     )
     if (was === undefined) continue
-    saved.pickerLocales[app] = was
+    if (!(app in saved.pickerLocales)) saved.pickerLocales[app] = was
     await out('adb', [
       '-s',
       device,
@@ -201,6 +207,14 @@ export async function prepare(
     demo(device, 'notifications', ['-e', 'visible', 'false']),
   ])
     await out('adb', args)
+}
+
+/**
+ * Whether the iOS simulator's status bar still shows the frozen 9:41, read from
+ * `simctl status_bar <udid> list` (the element tree reads the live clock, spec 6.6).
+ */
+export async function iosStatusBarHolds(udid: string): Promise<boolean> {
+  return /\b9:41\b/.test(await out('xcrun', ['simctl', 'status_bar', udid, 'list']))
 }
 
 /** Undoes `prepare`: the status bar, and each Android setting back to what `saved` holds. */

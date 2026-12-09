@@ -24,6 +24,9 @@ writeFileSync(
   join(dir, 'adb'),
   `#!/bin/sh
 echo "$*" >> "${calls}"
+# After a first prep, the device reads as prepared.
+if [ -f "${dir}/prepared" ] && [ "$4" = settings ] && [ "$5" = get ]; then echo 1; exit 0; fi
+if [ -f "${dir}/prepared" ] && [ "$6" = get-app-locales ] && [ "$7" != com.android.providers.media.module ]; then echo "Locales for $7 for user 0 are [en-US]"; exit 0; fi
 if [ "$4" = settings ] && [ "$5" = get ]; then
   case "$7" in
     sysui_demo_allowed) echo 0 ;;
@@ -78,6 +81,21 @@ test('Android prep hides error dialogs, and restore puts every setting back (S8,
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.photopicker',
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.providers.media.module --locales es-ES,en-US',
   ])
+})
+
+// Silent if wrong: a second prep (after a relaunch) saves its own values, and the device is
+// left in demo mode with an English picker after the run.
+test('a second prep keeps the settings from before the first, so restore still puts them back', async () => {
+  const saved: Saved = {}
+  await prepare('android', 'emulator-5554', saved)
+  const first = structuredClone(saved)
+  writeFileSync(join(dir, 'prepared'), '')
+  try {
+    await prepare('android', 'emulator-5554', saved)
+  } finally {
+    rmSync(join(dir, 'prepared'))
+  }
+  assert.deepEqual(saved, first)
 })
 
 test("reads an app's own languages, and nothing when the device has none", () => {

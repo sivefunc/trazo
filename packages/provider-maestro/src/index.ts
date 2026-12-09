@@ -30,6 +30,7 @@ import {
   adbShell,
   checkDevice,
   install,
+  iosStatusBarHolds,
   prepare,
   resetKeychain,
   restore,
@@ -40,6 +41,7 @@ import {
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
 import { NO_LABELS, waitForPhoto } from './picker.ts'
+import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
 import { normalize } from './tree.ts'
 
@@ -92,9 +94,15 @@ export function maestroProvider(): Provider {
           `resetKeychain wipes every keychain item on ${opts.device}, not only the app's, before each flow; use a simulator kept for test runs`,
         )
       const saved: Saved = {}
-      await prepare(platform, opts.device, saved).catch((e: unknown) => {
-        opts.log(`The device could not be prepared: ${firstLine(e)}`)
+      const device = opts.device
+      // Prepared now, and again after every relaunch (`clearState`) and when the iOS status bar
+      // lost its override before a capture (spec 6.4).
+      const prep = new DevicePrep({
+        prepare: () => prepare(platform, device, saved),
+        ...(platform === 'ios' ? { holds: () => iosStatusBarHolds(device) } : {}),
+        log: opts.log,
       })
+      await prep.again()
       let maestro: Maestro
       try {
         maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
@@ -113,12 +121,13 @@ export function maestroProvider(): Provider {
         configDir: opts.configDir,
         runDir: opts.runDir,
         keychain,
+        prep,
       })
     },
   }
 }
 
-interface Setup {
+export interface Setup {
   platform: PhonePlatform
   device: string
   appId: string
@@ -129,13 +138,15 @@ interface Setup {
   configDir: string // `upload` files are relative to it
   runDir: string // the fresh copies of uploaded files go in its `media/` folder
   keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
+  prep: DevicePrep // run again after each relaunch, and before a capture when it was lost
 }
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
 const notFound = (message: string) =>
   /not found|no visible|not visible|Assertion is false/i.test(message)
 
-class PhoneSession implements Session {
+/** Exported for tests, which give it a fake Maestro. */
+export class PhoneSession implements Session {
   profile: string
   private maestro: Maestro | undefined
   private setup: Setup
@@ -166,6 +177,8 @@ class PhoneSession implements Session {
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
     if (this.setup.keychain) await resetKeychain(this.setup.device)
     await this.run([launchApp(this.setup.appId)])
+    // `clearState` relaunches the app, which can bring the live status bar back.
+    await this.setup.prep.again()
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -264,6 +277,7 @@ class PhoneSession implements Session {
   }
 
   async screenshot(): Promise<Uint8Array> {
+    await this.setup.prep.beforeCapture()
     return await screenshot(this.setup.platform, this.setup.device)
   }
 
