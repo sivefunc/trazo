@@ -214,13 +214,27 @@ function upload(
   return pieces
 }
 
+/**
+ * iOS asks «Open in "<app>"?» when a link to the app's scheme comes from outside it, as Maestro's
+ * `openLink` does on the simulator, and the alert stays over the app, and over the flows after it,
+ * until someone answers. When it shows, «Open»; the simulator's language picks the words.
+ */
+export const ANSWER_OPEN_IN: Command = {
+  runFlow: {
+    when: { visible: 'Open in .+\\?|¿Abrir en .+\\?' },
+    commands: [{ tapOn: 'Open|Abrir' }],
+  },
+}
+
 /** The step's `open`, `do` and `expect`, in order, as pieces. Values must already be filled in. */
 export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   const pieces: Piece[] = []
   if (step.open !== undefined) {
     if (!ctx.scheme) throw new Error('`open:` needs the app target to have a `scheme`.')
     const link = `${ctx.scheme}://${step.open.replace(/^\//, '')}`
-    pieces.push({ kind: 'run', what: `open ${step.open}`, commands: [{ openLink: link }] })
+    const commands: Command[] = [{ openLink: link }]
+    if (ctx.platform === 'ios') commands.push(ANSWER_OPEN_IN)
+    pieces.push({ kind: 'run', what: `open ${step.open}`, commands })
   }
   for (const [i, a] of (step.do ?? []).entries()) {
     const what = `action ${i + 1}, ${actionName(a)}`

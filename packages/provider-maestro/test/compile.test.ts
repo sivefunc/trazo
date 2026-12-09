@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResolvedStep } from '@trazo/format'
 import { parse } from 'yaml'
-import { commandsYaml, compileStep, escapeRegExp, PAUSE_ID, type Piece } from '../src/compile.ts'
+import {
+  ANSWER_OPEN_IN,
+  commandsYaml,
+  compileStep,
+  escapeRegExp,
+  PAUSE_ID,
+  type Piece,
+} from '../src/compile.ts'
 import { replayFlow } from '../src/replay.ts'
 
 const at = { file: 'x.flow.yaml', line: 1, col: 1 }
@@ -83,8 +90,25 @@ test('open drops the leading slash; expect.text is read, not compiled', () => {
     step({ open: '/requests/1001', expect: [{ text: { of: { id: 'sent-id' }, equals: '1001' } }] }),
     ios,
   )
-  assert.deepEqual(commands(pieces), [{ openLink: 'example://requests/1001' }])
+  assert.deepEqual(commands(pieces), [{ openLink: 'example://requests/1001' }, ANSWER_OPEN_IN])
   assert.equal(pieces[1]?.kind, 'read')
+})
+
+test('open on iOS answers «Open in …?» when it shows; Android has no such alert', () => {
+  const cmds = commands(compileStep(step({ open: '/requests/1001' }), ios))
+  const answer = cmds[1]
+  assert.ok(
+    typeof answer === 'object' && 'runFlow' in answer,
+    'the answer runs only when the alert shows',
+  )
+  const when = (answer.runFlow as { when: { visible: string } }).when.visible
+  const alert = new RegExp(`^(?:${when})$`, 'i')
+  assert.ok(alert.test('Open in “Example”?'))
+  assert.ok(alert.test('¿Abrir en “Example”?'))
+  assert.equal(alert.test('Open'), false)
+  assert.deepEqual(commands(compileStep(step({ open: '/requests/1001' }), android)), [
+    { openLink: 'example://requests/1001' },
+  ])
 })
 
 test('the replay file relaunches the app at the start of each flow', () => {
