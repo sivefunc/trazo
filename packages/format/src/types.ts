@@ -45,6 +45,7 @@ export interface Step {
   replaces?: string[] // stored
   use?: string // run another flow inline; a `use:` step has no other key but `only:`
   localStorage?: Record<string, string> // web only: written to the page's storage before `open`
+  route?: string // app: the route this screen is, such as `/requests/[id]` (phones record no URL)
   at: { file: string; line: number; col: number } // filled by the parser
 }
 
@@ -72,6 +73,7 @@ export interface TargetConfig {
   viewport?: { width: number; height: number } // web only; app default 390x844, site default 1440x900
   build?: { ios?: string; android?: string } // app only: the .app and .apk installed when a session starts
   resetKeychain?: boolean // app only: wipe the iOS simulator's whole keychain before each flow
+  screens?: { expoRouter: string } // app only: where its routes are listed (an Expo Router `app/` folder)
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */

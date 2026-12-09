@@ -77,6 +77,18 @@
           },
           "resetKeychain": {
             "type": "boolean"
+          },
+          "screens": {
+            "description": "`screens` says where the app lists its routes: `{ expoRouter: <folder> }`",
+            "type": "object",
+            "properties": {
+              "expoRouter": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["expoRouter"],
+            "additionalProperties": false
           }
         },
         "required": ["kind"],

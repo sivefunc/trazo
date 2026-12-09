@@ -3861,3 +3861,11 @@ ol.steps {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* a listed route no step reached (coverage): a gray placeholder */
+.node.unv {
+  cursor: default;
+}
+.node.unv .ghostbox {
+  word-break: break-all;
+}

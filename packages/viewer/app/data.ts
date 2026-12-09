@@ -305,6 +305,23 @@ export function sizeOf(n: string, prof: ProfKey): [number, number] {
   return PROFILES[profFor(n, prof)]?.size ?? [390, 844]
 }
 
+/* ---------- coverage: routes no step reached ---------- */
+export interface Unvisited {
+  id: string // the map node's id
+  target: Target
+  route: string
+}
+/** The listed routes that no step of the runs up to run n reached on this app profile. */
+export function unvisitedAt(run: number, prof: ProfKey): Unvisited[] {
+  const out: Unvisited[] = []
+  for (const c of M.coverage ?? [])
+    for (const r of c.routes) {
+      const seen = r.reached.some((x) => x.profile === prof && runNo(x.run) <= run)
+      if (!seen) out.push({ id: `route:${c.target}${r.route}`, target: c.target, route: r.route })
+    }
+  return out
+}
+
 /* ---------- flows ---------- */
 export type Step = [string, string | null]
 function visit(id: string, run: number, prof: ProfKey): Visit | undefined {

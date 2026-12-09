@@ -5,11 +5,13 @@ from: register-for-me@home
 steps:
   - on: mobile
     screen: home
+    route: /home # phones record no URL: this says which route the screen is
     expect:
       - text: { of: { id: home-empty }, equals: No requests yet }
 
   - on: mobile
     screen: my-requests
+    route: /requests
     do:
       - tap: { id: home-my-requests }
     expect:

@@ -444,6 +444,11 @@
               "type": "string"
             },
             "minProperties": 1
+          },
+          "route": {
+            "description": "a route is a path that starts with `/`, such as `/requests/[id]`",
+            "type": "string",
+            "pattern": "^/"
           }
         },
         "additionalProperties": false,

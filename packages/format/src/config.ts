@@ -80,19 +80,19 @@ export function loadConfig(file: string): Config {
       key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
     errors.push({ file: path, ...pos, severity: 'error', code, message })
   }
-  /** `build:` and `resetKeychain:` are for app targets only. */
+  /** `build:`, `resetKeychain:` and `screens:` are for app targets only. */
   const appOnly = (
     at: string[],
     name: string,
     t: Partial<TargetConfig>,
     kind: TargetConfig['kind'],
   ) => {
-    for (const key of ['build', 'resetKeychain'] as const)
+    for (const key of ['build', 'resetKeychain', 'screens'] as const)
       if (t[key] !== undefined && kind !== 'app')
         add(
           at,
           key,
-          `${key === 'build' ? 'build' : 'keychain'}-kind`,
+          `${key === 'resetKeychain' ? 'keychain' : key}-kind`,
           `\`${key}:\` is for app targets, and \`${name}\` is ${kind === 'site' ? 'a site' : 'a backend'}.`,
         )
   }
@@ -150,6 +150,8 @@ export function loadConfig(file: string): Config {
   for (const [name, t] of Object.entries(raw.targets)) {
     targets[name] = { name, ...t }
     if (t.build) targets[name].build = builds(t.build, dir)
+    if (t.screens)
+      targets[name].screens = { expoRouter: resolve(dir, expandHome(t.screens.expoRouter)) }
   }
   const repos: Record<string, string> = {}
   for (const [name, folder] of Object.entries(raw.repos ?? {})) repos[name] = expandHome(folder)

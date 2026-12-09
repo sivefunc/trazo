@@ -68,7 +68,7 @@ export function valuesUsed(step: Step): string[] {
   return [...names]
 }
 
-const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask', 'localStorage'] as const
+const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask', 'localStorage', 'route'] as const
 const backendOnly = ['call', 'run'] as const
 
 /**
@@ -267,6 +267,20 @@ function checkStep(
         `The value \`${name}\` reads \`json:\`, which needs a backend step; an app or site step saves with \`textOf:\`.`,
       )
   }
+  if (step.route !== undefined && target.kind !== 'app')
+    add(
+      keyAt(step.at, ['route']),
+      'error',
+      'route-kind',
+      `\`route:\` is for app steps; a site's steps record their URL, and \`${step.on}\` is a site.`,
+    )
+  else if (step.route !== undefined && step.screen === undefined)
+    add(
+      keyAt(step.at, ['route']),
+      'error',
+      'route-screen',
+      '`route:` says which route a screen is, so the step needs a `screen:` too.',
+    )
   if (target.kind === 'app' && step.screen === undefined && step.only === undefined) {
     add(
       step.at,

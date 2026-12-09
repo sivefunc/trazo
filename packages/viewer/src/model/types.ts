@@ -47,6 +47,20 @@ export interface Model {
   }[]
   /** the commits between the commits the runs recorded, per repo, from `git log` at build time */
   log: RepoLog[]
+  /**
+   * The routes of each app target that lists them (`screens:` in the config), and where each was
+   * first reached per profile. A route with no entry for a profile is drawn as a gray placeholder.
+   */
+  coverage?: Coverage[]
+}
+
+export interface Coverage {
+  target: string
+  routes: {
+    route: string // `/requests/[id]`
+    /** per profile, the first run whose step reached it, and that step's screen (`target/name`) */
+    reached: { profile: string; run: string; screen?: string }[]
+  }[]
 }
 
 export interface RepoLog {

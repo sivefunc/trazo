@@ -148,6 +148,11 @@ const stepKeys = {
     additionalProperties: { type: 'string' },
     minProperties: 1,
   },
+  route: {
+    description: 'a route is a path that starts with `/`, such as `/requests/[id]`',
+    type: 'string',
+    pattern: '^/',
+  },
 } as const
 
 const step = {
@@ -231,7 +236,17 @@ const targetKeys = {
 
 const target = {
   type: 'object',
-  properties: { kind: { enum: ['app', 'site', 'backend'] }, ...targetKeys },
+  properties: {
+    kind: { enum: ['app', 'site', 'backend'] },
+    ...targetKeys,
+    screens: {
+      description: '`screens` says where the app lists its routes: `{ expoRouter: <folder> }`',
+      type: 'object',
+      properties: { expoRouter: { type: 'string', minLength: 1 } },
+      required: ['expoRouter'],
+      additionalProperties: false,
+    },
+  },
   required: ['kind'],
   additionalProperties: false,
   if: { type: 'object', properties: { kind: { enum: ['site', 'backend'] } } },

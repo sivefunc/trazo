@@ -23,6 +23,8 @@ targets:
     android: dev.trazo.example
     scheme: trazoexample
     web: http://127.0.0.1:8081
+    # The viewer draws the routes in this folder that no step reached as gray placeholders.
+    screens: { expoRouter: mobile/app }
   backoffice:
     kind: site
     url: http://127.0.0.1:4010/backoffice

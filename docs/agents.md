@@ -60,6 +60,10 @@ pixel diff ignores, such as a clock:
 When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
 of leaving it to guess.
 
+`route: /requests/[id]` on an app step with `screen:` says which route of the app that screen is.
+Phones record no URL, so without it the viewer cannot tell that a phone run reached the route
+(the viewer draws routes no step reached in gray when the config lists them, `screens:`).
+
 `upload: { into, file }` picks a photo on every platform (`file` is relative to the config): on web
 it sets the file input; on iOS and Android it adds a fresh copy of the file to the photo library,
 taps `into`, and picks the newest photo in the system picker (on Android after waiting until the

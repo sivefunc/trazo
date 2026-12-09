@@ -187,6 +187,32 @@ const HeadNode = memo(function HeadNode({ data: d }: NodeProps<Node<HeadData>>) 
     </div>
   )
 })
+interface RouteNodeData extends Record<string, unknown> {
+  route: string
+  tw: number
+  th: number
+  w: number
+  frame: Frame
+}
+/* a listed route that no step reached: a gray placeholder with its route (spec 6.9, coverage) */
+const RouteNode = memo(function RouteNode({ data: d }: NodeProps<Node<RouteNodeData>>) {
+  return (
+    <div className="node unv" style={{ width: d.w }} data-route={d.route}>
+      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <div className={`fr fr-${d.frame}`}>
+        <div className="frin">
+          <div className="ghostbox mono" style={{ width: d.tw, height: d.th }}>
+            {d.route}
+          </div>
+        </div>
+      </div>
+      <div className="cap">
+        <span>Not visited</span>
+      </div>
+    </div>
+  )
+})
 type EMark = Mark & { x: number; y: number }
 interface RouteData extends Record<string, unknown> {
   d: string
@@ -220,7 +246,7 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
     </>
   )
 }
-const nodeTypes = { screen: ScreenNode, head: HeadNode }
+const nodeTypes = { screen: ScreenNode, head: HeadNode, route: RouteNode }
 const edgeTypes = { route: RouteEdge }
 
 type Fit =
@@ -328,6 +354,15 @@ function MapInner() {
           style: { width: sn.w, height: sn.h },
           data: { ...sn.head!, multi: cFlows.length > 1 } as HeadData,
         }
+      if (sn.kind === 'route') {
+        const r = sn.route!
+        return {
+          ...base,
+          type: 'route',
+          ariaLabel: `${r.route}: not visited by any flow up to run ${to}.`,
+          data: { route: r.route, tw: r.tw, th: r.th, w: sn.w, frame: r.frame } as RouteNodeData,
+        }
+      }
       const n = sn.n!,
         ghost = !!sn.ghost,
         x = st[n],
@@ -736,6 +771,30 @@ function MapInner() {
             <span className="t1">Whole map</span>
             <span className="cnt">{nScreens} screens</span>
           </button>
+          {whole && model.unvisited.length > 0 && (
+            <div className="unvl">
+              <div className="cath" aria-hidden="true">
+                <span className="cn">Not visited</span>
+                <span className="cc">{model.unvisited.length}</span>
+              </div>
+              <ol className="steps">
+                {model.unvisited.map((u) => (
+                  <li key={u.id}>
+                    <button
+                      type="button"
+                      className="stp"
+                      title={`${u.target}: no step reached ${u.route} up to run ${to}`}
+                      onClick={() =>
+                        rf.fitView({ nodes: [{ id: u.id }], duration: 300, maxZoom: 1 })
+                      }
+                    >
+                      <span className="sn mono">{u.route}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {CATEGORIES.map((c) => {
             const fl = flowsShown.filter((f) => f.cat === c)
             if (!fl.length) return null
@@ -909,6 +968,14 @@ function MapInner() {
                 if (h.multi) pickFlow(h.flow)
                 return
               }
+              if (n.type === 'route') {
+                const r = n.data as RouteNodeData
+                app.notify(
+                  `${r.route}: not visited`,
+                  `No step of the runs up to run ${to} reached this route on this profile.`,
+                )
+                return
+              }
               setPop(null)
               app.openScreen((n.data as ScreenData).n)
             }}
@@ -944,7 +1011,9 @@ function MapInner() {
                 nodeColor={(n) =>
                   n.type === 'head'
                     ? 'transparent'
-                    : KIND_COLOR[(n.data as ScreenData).cls || ''] || 'var(--border-2)'
+                    : n.type === 'route'
+                      ? 'var(--panel-3)'
+                      : KIND_COLOR[(n.data as ScreenData).cls || ''] || 'var(--border-2)'
                 }
               />
             )}

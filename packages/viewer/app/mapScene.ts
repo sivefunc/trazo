@@ -15,10 +15,14 @@ import {
   isSite,
   profFor,
   sizeOf,
+  unvisitedAt,
   type Change,
   type ProfKey,
+  type Unvisited,
 } from './data'
 import {
+  BAND_GAP,
+  PAD,
   runLayout,
   routeLink,
   forkLink,
@@ -79,7 +83,7 @@ export type Frame = 'phone' | 'web'
 /* a browser window for the sites and for the app on a desktop browser, a phone for the app everywhere else */
 export const frameOf = (n: string, pk: ProfKey): Frame =>
   isSite(n) || PROFILES[profFor(n, pk)]?.icon === 'desk' ? 'web' : 'phone'
-const FRAME: Record<Frame, { dw: number; dh: number }> = {
+export const FRAME: Record<Frame, { dw: number; dh: number }> = {
   phone: { dw: 10, dh: 10 },
   web: { dw: 2, dh: 20 },
 }
@@ -155,6 +159,8 @@ export interface Model {
   EF: ReturnType<typeof edgesAt>
   ghosts: Set<string>
   hooks: Map<string, Mark[]>
+  /* the app's listed routes that no step reached up to `to`: gray placeholders on the whole map */
+  unvisited: Unvisited[]
 }
 export function mapModel(from: number, to: number, pk: ProfKey, cmp: boolean): Model {
   const st = cmp ? mapStates(from, to, pk) : {}
@@ -182,13 +188,14 @@ export function mapModel(from: number, to: number, pk: ProfKey, cmp: boolean): M
     EF: edgesAt(from, pk),
     ghosts: new Set(want.filter((w) => w.ghost).map((w) => w.n)),
     hooks: hooksAt(to, pk),
+    unvisited: unvisitedAt(to, pk),
   }
 }
 
 /* ---------- the scene ---------- */
 export interface SNode {
   id: string
-  kind: 'screen' | 'head'
+  kind: 'screen' | 'head' | 'route'
   x: number
   y: number
   w: number
@@ -203,6 +210,7 @@ export interface SNode {
   si?: number
   ord?: number /* position along the strip */
   head?: { flow: string; title: string; n: number }
+  route?: Unvisited & { tw: number; th: number; frame: Frame }
 }
 export interface SEdge {
   id: string
@@ -296,7 +304,36 @@ export async function buildWhole(m: Model, dir: Dir): Promise<Scene> {
     },
     dir,
   )
-  return sceneFrom(m, L, edges)
+  const scene = sceneFrom(m, L, edges)
+  placeUnvisited(m, L, scene)
+  return scene
+}
+
+/* The routes no step reached, as gray placeholders in rows under the map, the size of the
+   profile's screens. */
+function placeUnvisited(m: Model, L: LayoutOut, scene: Scene) {
+  if (!m.unvisited.length) return
+  const [sw, sh] = PROFILES[m.pk]?.size ?? [390, 844]
+  const frame: Frame = PROFILES[m.pk]?.icon === 'desk' ? 'web' : 'phone'
+  const tw = sw > sh ? 300 : 114,
+    th = Math.round((tw * sh) / sw),
+    w = tw + FRAME[frame].dw,
+    h = th + FRAME[frame].dh + CAP_H,
+    gap = 40
+  const width = Math.max(L.W - PAD.left - PAD.right, 6 * (w + gap))
+  const perRow = Math.max(1, Math.floor((width + gap) / (w + gap)))
+  const top = scene.nodes.length ? L.H + BAND_GAP : PAD.top
+  m.unvisited.forEach((u, i) => {
+    scene.nodes.push({
+      id: u.id,
+      kind: 'route',
+      x: PAD.left + (i % perRow) * (w + gap),
+      y: top + Math.floor(i / perRow) * (h + gap),
+      w,
+      h,
+      route: { ...u, tw, th, frame },
+    })
+  })
 }
 
 /* ---------- the flow as one strip ---------- */

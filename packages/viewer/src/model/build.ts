@@ -7,7 +7,8 @@ import { type Config, loadFlows } from '@trazo/format'
 import { BUSY_MS, flowRunState, objectPath, runState } from '@trazo/store'
 import { computeChanges, type Shot, sinceAccepted } from './changes.ts'
 import { repoLogs } from './commits.ts'
-import type { Capture, Model, ModelChange, ModelRun, Visit } from './types.ts'
+import { expoRouterRoutes, pathUnder, routeMatches } from './coverage.ts'
+import type { Capture, Coverage, Model, ModelChange, ModelRun, Visit } from './types.ts'
 
 export interface BuildOptions {
   config: Config
@@ -314,6 +315,8 @@ async function fromDb(
   )
   const log = opts.gitLog === false ? [] : await repoLogs(runs, repos)
 
+  const coverage = coverageOf(config, loaded, steps)
+
   const model: Model = {
     readOnly: opts.readOnly,
     built: new Date().toISOString(),
@@ -342,8 +345,56 @@ async function fromDb(
     labels,
     accepted,
     log,
+    ...(coverage.length ? { coverage } : {}),
   }
   return { model, base: changes, input }
+}
+
+/**
+ * For each app target with `screens:`, its routes and the first run (per profile) that reached
+ * each: a passed step whose URL is under the route, or whose screen a flow step declares with
+ * `route:` (phones record no URL). Steps come in time order, so the first match is the first run.
+ */
+function coverageOf(
+  config: Config,
+  flows: ReturnType<typeof loadFlows>['flows'],
+  steps: StepRaw[],
+): Coverage[] {
+  const out: Coverage[] = []
+  for (const target of Object.values(config.targets)) {
+    if (target.kind !== 'app' || !target.screens) continue
+    const routes = expoRouterRoutes(target.screens.expoRouter)
+    const declared = new Map<string, string[]>() // screen name → its `route:`s
+    for (const f of flows.values())
+      for (const st of f.steps)
+        if (st.on === target.name && st.screen !== undefined && st.route !== undefined)
+          declared.set(st.screen, [...(declared.get(st.screen) ?? []), st.route])
+    const reached = new Map<string, Coverage['routes'][number]['reached']>()
+    for (const s of steps) {
+      if (s.target !== target.name || s.result !== 'ok' || !s.profile) continue
+      const paths = [
+        ...(s.url ? [pathUnder(s.url, target.web)] : []),
+        ...(s.screen ? (declared.get(s.screen) ?? []) : []),
+      ]
+      if (paths.length === 0) continue
+      for (const route of routes) {
+        if (!paths.some((p) => routeMatches(route, p))) continue
+        const list = reached.get(route) ?? []
+        if (list.some((r) => r.profile === s.profile)) continue
+        list.push({
+          profile: s.profile,
+          run: s.run,
+          ...(s.screen ? { screen: `${s.target}/${s.screen}` } : {}),
+        })
+        reached.set(route, list)
+      }
+    }
+    out.push({
+      target: target.name,
+      routes: routes.map((route) => ({ route, reached: reached.get(route) ?? [] })),
+    })
+  }
+  return out
 }
 
 /** The people's and agents' decisions: labels and accepted captures, oldest first. */

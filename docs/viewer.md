@@ -108,9 +108,34 @@ for them do nothing. Everything else works as it does locally: the map and its t
 screen page and its four diff modes, the review list and its filters, the runs. Decisions made
 locally show up in the next export.
 
+## Routes no flow reached
+
+An app target whose config lists its routes shows the gaps on the whole map:
+
+```yaml
+targets:
+  mobile:
+    kind: app
+    screens: { expoRouter: mobile/app } # an Expo Router `app/` folder, relative to the config
+```
+
+The model reads the folder's route files when it is built (groups like `(tabs)` and `index`
+dropped, `[id]` kept as a parameter, `_layout` and `+not-found` skipped). A route is reached on a
+profile once a passed step matched it: its URL on the web build, or, on a phone, a flow step that
+names the screen with `route:`:
+
+```yaml
+- on: mobile
+  screen: home
+  route: /home # phones record no URL
+```
+
+"Whole map" draws each route that no step of the runs up to the shown run reached, on the shown
+profile, as a gray placeholder under the map, and lists them as "Not visited" in the side list.
+Without `screens:` nothing changes.
+
 ## Not in the viewer yet
 
-- **Coverage placeholders**: grey screens for routes no flow reaches (spec 6.9).
 - **Shot mode**: rendering one view to a PNG for reports.
 - **Uploading**: `publish` writes a folder and stops.
 - The element tree of a capture is not shown on the screen page; `trazo screens` and
