@@ -106,6 +106,23 @@ on the step it cut off (`The run stopped here: …`) and in the last line. A ste
 not be read or saved fails too, so a ✓ always has its capture. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
 another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
 
+### Environments
+
+A config may name environments (`environments:` in `flows.config.yaml`): each one changes target
+URLs, picks the servers to start, gives values to every flow and has its own store. A run uses the
+default one unless `--env <name>` names another:
+
+```bash
+trazo run login --platform web --env other-api $C
+trazo runs --env other-api $C   # every reading command takes --env: each environment has its own store
+```
+
+A flow runs on the default environment, and on another only when its file lists it
+(`environments: [other-api]`); otherwise the run stops before anything starts, exit 2. **Agents
+never pass a protected environment** (one marked `protected: true`, production-like): only a
+person runs those. A value an environment reads from a variable (`{ fromEnv: NAME }`) is a
+secret: the run log, the replay files and the errors show `<secret NAME>`, never the value.
+
 ## 4. See what changed
 
 ```bash

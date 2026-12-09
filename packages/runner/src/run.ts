@@ -7,6 +7,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { maskRects, pngWidth } from '@trazo/diff/masks'
 import {
   type Config,
+  type Flow,
   loadFlows,
   type Platform,
   type ResolvedStep,
@@ -26,7 +27,7 @@ import { runBackend } from './backend.ts'
 import { type Commit, commits } from './commits.ts'
 import { siteScreen } from './screens.ts'
 import { createServers } from './servers.ts'
-import { asValue, atPath, fillStep, savers, ValueError } from './values.ts'
+import { asValue, atPath, fillStep, maskDeep, maskText, savers, ValueError } from './values.ts'
 
 export type StepPlatform = Platform | 'backend'
 export type StepOutcome = 'ok' | 'failed' | 'not-run'
@@ -105,6 +106,23 @@ export interface RunOptions {
   arrivalMs?: number
   /** How long a capture waits for the screen to stand still. Default 3000 ms. */
   settleMs?: number
+  /** The environment the config was applied for (`applyEnvironment`); undefined without environments. */
+  env?: string | undefined
+  /** The environment's values: every flow starts with them, as if saved. */
+  values?: Record<string, string>
+  /** Secret values -> their variable's name. The run log, replay files and errors show `<secret NAME>`. */
+  secrets?: ReadonlyMap<string, string>
+}
+
+/** A flow runs on the default environment, and on the others only when it lists them. */
+export function allowedOn(flow: Flow, env: string | undefined, config: Config): string | undefined {
+  if (env === undefined || !config.environments) return undefined
+  const e = config.environments[env]
+  if (!e) return `There is no environment named \`${env}\`.`
+  if (e.default && !e.protected) return undefined
+  if (flow.environments?.includes(env)) return undefined
+  const def = Object.values(config.environments).find((x) => x.default)?.name
+  return `The flow \`${flow.name}\` does not list \`${env}\` in \`environments:\`; it runs only on \`${def}\`${flow.environments?.length ? ` and ${flow.environments.map((x) => `\`${x}\``).join(', ')}` : ''}.`
 }
 
 const ARRIVAL_MS = 5000
@@ -134,18 +152,27 @@ export function newRunId(now = new Date()): string {
 
 export async function run(opts: RunOptions): Promise<RunResult> {
   const { config, platform, store } = opts
+  const secrets = opts.secrets ?? new Map<string, string>()
+  const hide = (text: string) => maskText(text, secrets)
   const runId = newRunId()
   const runDir = join(resolvePath(config.dir, config.store), 'runs', runId)
   mkdirSync(runDir, { recursive: true })
   const logFile = join(runDir, 'run.log')
-  const log = (line: string) => {
+  const log = (text: string) => {
+    const line = hide(text)
     appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`)
     opts.log?.(line)
   }
+  if (opts.env !== undefined) log(`environment ${opts.env}`)
 
   const { flows } = loadFlows(config)
-  for (const name of opts.flows)
-    if (!flows.has(name)) throw new Error(`There is no flow named \`${name}\`.`)
+  for (const name of opts.flows) {
+    const flow = flows.get(name)
+    if (!flow) throw new Error(`There is no flow named \`${name}\`.`)
+    // Before any server starts: a flow never reaches an environment it does not list.
+    const refused = allowedOn(flow, opts.env, config)
+    if (refused) throw new Error(refused)
+  }
   if ((opts.from !== undefined || opts.to !== undefined) && opts.flows.length !== 1)
     throw new Error('`--from` and `--to` work on one flow at a time.')
 
@@ -162,7 +189,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         try {
           const file = open.session.replay(open.ran)
           if (file) {
-            writeFileSync(join(runDir, file.file), file.content)
+            writeFileSync(join(runDir, file.file), hide(file.content))
             result.replay.push(join(runDir, file.file))
           }
         } catch (e) {
@@ -211,14 +238,14 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   /** Ends the run as failed on an error that was not a step's own failure. */
   const stopped = (error: string) => {
     result.result = 'failed'
-    result.error = error
+    result.error = hide(error)
     log(`the run stopped: ${error}`)
     if (flowNow) flowNow.result = 'failed'
     try {
       if (stepNow) {
         const { record, keep } = stepNow
         record.result = 'failed'
-        record.error = `The run stopped here: ${error}`
+        record.error = `The run stopped here: ${hide(error)}`
         keep(record)
       }
     } catch (e) {
@@ -290,7 +317,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       const from = opts.from ?? 1
       const to = opts.to ?? steps.length
       const saved = savers(steps)
-      const values: Record<string, string> = {}
+      const values: Record<string, string> = { ...opts.values }
       const relaunched = new Set<string>()
       const last = new Map<string, { screen?: string; text: string }>()
       const flowRunId = store.addFlowRun(runId, { name, hash: flow.hash })
@@ -332,7 +359,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         const started = Date.now()
         const fail = (error: string) => {
           record.result = 'failed'
-          record.error = error
+          record.error = hide(error)
           failed = true
         }
         let filled: ResolvedStep | undefined
@@ -366,18 +393,19 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 await session.relaunch()
                 open.ran.push([])
               }
-              open.ran.at(-1)?.push(filled)
+              // The replay file never sees a secret: the step as it ran, its secrets hidden.
+              open.ran.at(-1)?.push(maskDeep(filled, secrets))
               r = await session.step(filled, {})
             } catch (e) {
               r = { ok: false, error: message(e), ms: Date.now() - started }
             }
-            if (r.url) record.url = r.url
+            if (r.url) record.url = hide(r.url)
             if (!r.ok) {
               fail(r.error ?? 'The step failed.')
               if (r.log?.length) log(`last log lines:\n  ${r.log.join('\n  ')}`)
             }
             if (record.screen === undefined && target.kind === 'site' && r.url && target.url)
-              record.screen = siteScreen(r.url, target.url)
+              record.screen = siteScreen(hide(r.url), target.url)
             record.profile = session.profile
 
             for (const [key, src] of Object.entries(filled.save ?? {})) {
@@ -420,8 +448,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 record.image = store.put(png, 'png')
                 // Masks are kept in image pixels, scaled from the tree's units.
                 if (filled.mask?.length) record.masks = maskRects(tree, pngWidth(png), filled.mask)
+                // A field's value is in the tree: a typed secret is stored hidden.
                 record.tree = store.put(
-                  new TextEncoder().encode(`${JSON.stringify(tree, null, 1)}\n`),
+                  new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),
                   'json',
                 )
               }

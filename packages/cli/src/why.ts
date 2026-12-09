@@ -34,6 +34,7 @@ export interface WhyArgs {
   screen?: string
   profile?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -174,7 +175,7 @@ async function whyProfile(
 
 export async function whyCommand(args: WhyArgs): Promise<number> {
   const { target, screen } = screenName(args.screen)
-  const { config, store } = open(args.config, args.cwd)
+  const { config, store } = open(args.config, args.cwd, args.env)
   try {
     const all = visitsOf(store, target, screen, args.profile)
     if (all.length === 0)

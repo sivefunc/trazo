@@ -9,12 +9,13 @@ import { EXIT } from './output.ts'
 export interface ServeArgs {
   port?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   cwd: string
 }
 
 export async function serveCommand(args: ServeArgs): Promise<number> {
   const port = positiveInt(args.port, 'port') ?? 4300
-  const { config, store } = open(args.config, args.cwd)
+  const { config, store } = open(args.config, args.cwd, args.env)
   store.close()
   if (!existsSync(join(appDir, 'index.html')))
     console.error('The viewer app is not built yet: run `bun run --cwd packages/viewer build`.')

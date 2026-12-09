@@ -1,19 +1,22 @@
 // What the reading commands share: the config and store, screen names, and a screen's visits.
 
-import { resolve } from 'node:path'
 import type { ScreenCapture } from '@trazo/diff'
-import { type Config, ConfigError, loadConfig } from '@trazo/format'
+import { type Config, ConfigError, loadConfig, selectEnvironment } from '@trazo/format'
 import { type CaptureRow, openStore, type StepRow, type Store } from '@trazo/store'
 import { UsageError } from './output.ts'
 import { findConfig } from './validate.ts'
 
 export interface Opened {
-  config: Config
+  config: Config // as the environment sees it: its targets, and `store` its own folder
   store: Store
 }
 
-/** The config (from `--config` or found upward) and its store. */
-export function open(given: string | undefined, cwd: string): Opened {
+/**
+ * The config (from `--config` or found upward) and the store of one environment (`--env`, else
+ * the default): each environment has its own store folder, so a reading command takes `--env`
+ * too. Its values are not read: reading the store needs no secret.
+ */
+export function open(given: string | undefined, cwd: string, env?: string): Opened {
   const path = findConfig(given, cwd)
   let config: Config
   try {
@@ -22,7 +25,13 @@ export function open(given: string | undefined, cwd: string): Opened {
     if (e instanceof ConfigError) throw new UsageError(e.message)
     throw e
   }
-  return { config, store: openStore(resolve(config.dir, config.store)) }
+  let selected: ReturnType<typeof selectEnvironment>
+  try {
+    selected = selectEnvironment(config, env)
+  } catch (e) {
+    throw new UsageError((e as Error).message)
+  }
+  return { config: selected.config, store: openStore(selected.storeDir) }
 }
 
 /** `target/name` → its parts. */

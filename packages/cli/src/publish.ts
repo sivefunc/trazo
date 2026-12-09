@@ -9,6 +9,7 @@ import { EXIT, printJson, UsageError } from './output.ts'
 export interface PublishArgs {
   out?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -21,7 +22,7 @@ export async function publishCommand(args: PublishArgs): Promise<number> {
   } catch (e) {
     throw new UsageError((e as Error).message)
   }
-  const { config, store } = open(args.config, args.cwd)
+  const { config, store } = open(args.config, args.cwd, args.env)
   store.close()
   const done = await publish({
     config,

@@ -1,5 +1,6 @@
 export type { Commit } from './commits.ts'
 export {
+  allowedOn,
   type FlowResult,
   type RunOptions,
   type RunResult,
@@ -9,3 +10,4 @@ export {
   type StepRecord,
   type StoreWriter,
 } from './run.ts'
+export { maskText } from './values.ts'

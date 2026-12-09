@@ -32,3 +32,15 @@ targets:
   api:
     kind: backend
     url: http://127.0.0.1:4010/api
+
+# A run uses `local` unless `--env` names another, and each environment keeps its own store
+# (.trazo/local, .trazo/other-api). `other-api` shows the shape: the same app against an API on
+# another port, with no server started. Nothing serves 4011; a flow runs there only when it lists
+# `other-api` in `environments:` (account/login does).
+environments:
+  local:
+    default: true
+  other-api:
+    servers: []
+    targets:
+      api: { url: http://127.0.0.1:4011/api }

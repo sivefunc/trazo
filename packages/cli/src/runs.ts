@@ -7,6 +7,7 @@ export interface RunsArgs {
   platform?: string
   limit?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -17,7 +18,7 @@ export async function runsCommand(args: RunsArgs): Promise<number> {
   if (args.platform !== undefined && !platforms.includes(args.platform))
     throw new UsageError('--platform is ios, android or web.')
   const limit = positiveInt(args.limit, 'limit') ?? 20
-  const { store } = open(args.config, args.cwd)
+  const { store } = open(args.config, args.cwd, args.env)
   try {
     const runs = store
       .runs()

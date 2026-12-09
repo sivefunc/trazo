@@ -13,6 +13,7 @@ export interface DiffArgs {
   screen?: string
   profile?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -163,7 +164,7 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
   if (args.runs.length !== 2) throw new UsageError('Name two runs: `trazo diff <runA> <runB>`.')
   const [idA, idB] = args.runs as [string, string]
   const only = args.screen === undefined ? undefined : screenName(args.screen)
-  const { store } = open(args.config, args.cwd)
+  const { store } = open(args.config, args.cwd, args.env)
   try {
     const runA = store.run(idA)
     const runB = store.run(idB)

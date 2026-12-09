@@ -2,13 +2,13 @@
 // and two errors that used to pass.
 
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadConfig, type ResolvedStep } from '@trazo/format'
+import { applyEnvironment, loadConfig, type ResolvedStep } from '@trazo/format'
 import type { ElementNode, Provider, Session } from '@trazo/provider-api'
-import { type FlowOutcome, run, type StepRecord, type StoreWriter } from '../src/run.ts'
+import { allowedOn, type FlowOutcome, run, type StepRecord, type StoreWriter } from '../src/run.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'trazo-run-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -306,4 +306,138 @@ test('a capture waits for the screen to stand still, and gives up on one that ne
   })
   assert.equal(r2.result, 'ok')
   assert.ok(Date.now() - started < 3000, 'a screen that never stands still does not hold the run')
+})
+
+/** A project with environments: `local` (the default), `staging` and `live` (protected). */
+function envProject(flows: Record<string, string>) {
+  const dir = mkdtempSync(join(root, 'e-'))
+  writeFileSync(
+    join(dir, 'flows.config.yaml'),
+    `store: .trazo
+targets:
+  mobile: { kind: app, web: http://127.0.0.1:1 }
+environments:
+  local: { default: true }
+  staging: { values: { pin: { fromEnv: TRAZO_TEST_PIN } } }
+  live: { protected: true }
+`,
+  )
+  mkdirSync(join(dir, 'flows'))
+  for (const [name, yaml] of Object.entries(flows))
+    writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), yaml)
+  return loadConfig(join(dir, 'flows.config.yaml'))
+}
+
+const flowYaml = (name: string, envs: string, steps = step('start')) =>
+  `name: ${name}\ntitle: ${name}\n${envs}steps:\n${steps}`
+
+test('a flow runs on the default environment, and on another only when it lists it', () => {
+  const config = envProject({})
+  const flow = (environments?: string[]) =>
+    ({ name: 'f', environments }) as Parameters<typeof allowedOn>[0]
+  // No `environments:`: only the default.
+  assert.equal(allowedOn(flow(), 'local', config), undefined)
+  assert.equal(
+    allowedOn(flow(), 'staging', config),
+    'The flow `f` does not list `staging` in `environments:`; it runs only on `local`.',
+  )
+  assert.equal(allowedOn(flow(['staging']), 'staging', config), undefined)
+  // A protected one: only when the flow lists it (and the command line names it: it is never the default).
+  assert.match(allowedOn(flow(['staging']), 'live', config) ?? '', /does not list `live`/)
+  assert.equal(allowedOn(flow(['live']), 'live', config), undefined)
+  assert.equal(allowedOn(flow(), 'nowhere', config), 'There is no environment named `nowhere`.')
+  // A config without environments: nothing to check.
+  assert.equal(allowedOn(flow(), undefined, project({})), undefined)
+})
+
+test('a run on an environment the flow does not list stops before anything starts', async () => {
+  const config = envProject({ f: flowYaml('f', '') })
+  const { store, runs } = fakeStore()
+  await assert.rejects(
+    run({ ...quick, config, env: 'staging', flows: ['f'], providers: fakeProvider(), store }),
+    /does not list `staging`/,
+  )
+  assert.equal(runs.size, 0)
+})
+
+test('a secret leaves no trace in the run log, the replay file, errors or the stored tree', async () => {
+  const secret = 'pin-7d3f9a2c'
+  const config = envProject({
+    f: flowYaml(
+      'f',
+      'environments: [staging]\n',
+      `${step('start')}  - on: mobile\n    screen: pin\n    do:\n      - type: { into: PIN, text: "\${pin}" }\n`,
+    ),
+  })
+  const applied = applyEnvironment(config, 'staging', (k) =>
+    k === 'TRAZO_TEST_PIN' ? secret : undefined,
+  )
+  // A provider that shows what it typed in the tree, fails echoing it, and replays the steps as JSON.
+  const base = fakeProvider().playwright
+  const typed: string[] = []
+  const provider: Provider = {
+    info: () => base.info(),
+    async start(target, platform, o) {
+      const s = await base.start(target, platform, o)
+      return {
+        ...s,
+        profile: s.profile,
+        relaunch: () => s.relaunch(),
+        async step(st, values) {
+          const r = await s.step(st, values)
+          for (const a of st.do ?? [])
+            if (typeof a === 'object' && 'type' in a) typed.push(a.type.text)
+          if (st.index === 2) {
+            o.log(`typed ${typed.join(',')}`)
+            return {
+              ok: false,
+              error: `The field reads "${typed.join(',')}".`,
+              ms: 1,
+              url: `http://x/?p=${typed[0]}`,
+            }
+          }
+          return r
+        },
+        async tree() {
+          const t = await s.tree()
+          return {
+            ...t,
+            children: [...t.children, { role: 'textbox', text: typed.join(','), children: [] }],
+          }
+        },
+        screenshot: () => s.screenshot(),
+        read: (sel) => s.read(sel),
+        stop: () => s.stop(),
+        replay: (flows) => ({ file: 'replay.json', content: JSON.stringify(flows) }),
+      }
+    },
+  }
+  const { store, steps, puts } = fakeStore()
+  const r = await run({
+    ...quick,
+    config: applied.config,
+    env: applied.env,
+    values: applied.values,
+    secrets: applied.secrets,
+    flows: ['f'],
+    providers: { playwright: provider },
+    store,
+  })
+  assert.deepEqual(typed, [secret], 'the provider got the real value')
+  assert.equal(r.result, 'failed')
+  const runLog = readFileSync(join(r.runDir, 'run.log'), 'utf8')
+  const replay = readFileSync(join(r.runDir, 'replay.json'), 'utf8')
+  const json = JSON.stringify(steps)
+  const trees = puts.map((p) => new TextDecoder().decode(p)).join('\n')
+  for (const [what, text] of [
+    ['run.log', runLog],
+    ['replay', replay],
+    ['steps', json],
+    ['trees', trees],
+  ] as const) {
+    assert.ok(!text.includes(secret), `${what} holds the secret`)
+    assert.ok(text.includes('<secret TRAZO_TEST_PIN>'), `${what} names the hidden secret`)
+  }
+  assert.match(runLog.split('\n')[0] ?? '', /environment staging$/)
+  assert.equal(r.runDir.startsWith(join(config.dir, '.trazo', 'staging', 'runs')), true)
 })

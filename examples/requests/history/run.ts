@@ -34,7 +34,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const sample = dirname(here)
 const repo = dirname(dirname(sample))
 const config = join(sample, 'flows.config.yaml')
-const store = join(sample, '.trazo') // `store:` in flows.config.yaml
+// `store:` in flows.config.yaml, then the default environment's folder (`local`).
+const store = join(sample, '.trazo', 'local')
 const API = 'http://127.0.0.1:4010/api'
 
 export interface HistoryRun {

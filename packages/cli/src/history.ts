@@ -9,13 +9,14 @@ export interface HistoryArgs {
   screen?: string
   profile?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
 
 export async function historyCommand(args: HistoryArgs): Promise<number> {
   const { target, screen } = screenName(args.screen)
-  const { store } = open(args.config, args.cwd)
+  const { store } = open(args.config, args.cwd, args.env)
   try {
     const all = visitsOf(store, target, screen, args.profile)
     if (all.length === 0)

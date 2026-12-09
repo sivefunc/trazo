@@ -17,20 +17,23 @@ import { whyCommand } from './why.ts'
 
 const usage = `Usage:
   trazo validate [files…] [--flows dir] [--config path] [--json]
-  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--config path] [--json]
-  trazo runs [--platform p] [--limit n] [--config path] [--json]
-  trazo screens [--target t] [--profile p] [--config path] [--json]
-  trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p] [--config path] [--json]
-  trazo history <target/screen> [--profile p] [--config path] [--json]
-  trazo why <target/screen> [--profile p] [--config path] [--json]
-  trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--config path] [--json]
-  trazo serve [--port 4300] [--config path]
-  trazo publish --out <dir> [--config path] [--json]`
+  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--env name] [--config path] [--json]
+  trazo runs [--platform p] [--limit n] [--env name] [--config path] [--json]
+  trazo screens [--target t] [--profile p] [--env name] [--config path] [--json]
+  trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p] [--env name] [--config path] [--json]
+  trazo history <target/screen> [--profile p] [--env name] [--config path] [--json]
+  trazo why <target/screen> [--profile p] [--env name] [--config path] [--json]
+  trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--env name] [--config path] [--json]
+  trazo serve [--port 4300] [--env name] [--config path]
+  trazo publish --out <dir> [--env name] [--config path] [--json]`
 
 const common = {
   config: { type: 'string' },
   json: { type: 'boolean', default: false },
 } as const
+
+/** Every command but `validate` (which checks every environment) works on one environment. */
+const withEnv = { ...common, env: { type: 'string' } } as const
 
 /** Only the options that were given, so optional fields stay absent. */
 function given<T extends Record<string, unknown>>(
@@ -75,7 +78,7 @@ async function main(argv: string[]): Promise<number> {
           to: { type: 'string' },
           flows: { type: 'string' },
           viewport: { type: 'string' },
-          ...common,
+          ...withEnv,
         },
       })
       const { flows: flowsDir, ...others } = given(values)
@@ -90,14 +93,14 @@ async function main(argv: string[]): Promise<number> {
     if (command === 'runs') {
       const { values } = parseArgs({
         args: rest,
-        options: { platform: { type: 'string' }, limit: { type: 'string' }, ...common },
+        options: { platform: { type: 'string' }, limit: { type: 'string' }, ...withEnv },
       })
       return await runsCommand({ ...given(values), json: values.json, cwd })
     }
     if (command === 'screens') {
       const { values } = parseArgs({
         args: rest,
-        options: { target: { type: 'string' }, profile: { type: 'string' }, ...common },
+        options: { target: { type: 'string' }, profile: { type: 'string' }, ...withEnv },
       })
       return await screensCommand({ ...given(values), json: values.json, cwd })
     }
@@ -109,7 +112,7 @@ async function main(argv: string[]): Promise<number> {
           flow: { type: 'string' },
           screen: { type: 'string' },
           profile: { type: 'string' },
-          ...common,
+          ...withEnv,
         },
       })
       return await diffCommand({ ...given(values), runs: positionals, json: values.json, cwd })
@@ -118,7 +121,7 @@ async function main(argv: string[]): Promise<number> {
       const { values, positionals } = parseArgs({
         args: rest,
         allowPositionals: true,
-        options: { profile: { type: 'string' }, ...common },
+        options: { profile: { type: 'string' }, ...withEnv },
       })
       if (positionals.length !== 1)
         throw new UsageError(`Name one screen: \`trazo ${command} <target/screen>\`.`)
@@ -134,7 +137,7 @@ async function main(argv: string[]): Promise<number> {
           reason: { type: 'string' },
           by: { type: 'string' },
           profile: { type: 'string' },
-          ...common,
+          ...withEnv,
         },
       })
       if (positionals.length !== 2)
@@ -147,14 +150,14 @@ async function main(argv: string[]): Promise<number> {
     if (command === 'serve') {
       const { values } = parseArgs({
         args: rest,
-        options: { port: { type: 'string' }, config: { type: 'string' } },
+        options: { port: { type: 'string' }, config: { type: 'string' }, env: { type: 'string' } },
       })
       return await serveCommand({ ...given(values), cwd })
     }
     if (command === 'publish') {
       const { values } = parseArgs({
         args: rest,
-        options: { out: { type: 'string' }, ...common },
+        options: { out: { type: 'string' }, ...withEnv },
       })
       return await publishCommand({ ...given(values), json: values.json, cwd })
     }

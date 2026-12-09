@@ -2,6 +2,7 @@
 name: login
 title: Returning person logs in, first with a wrong PIN
 description: Ana is already registered (seed). A wrong PIN shows an error; the right one opens home.
+environments: [other-api]
 steps:
   - on: api
     call: { method: POST, path: /test/reset }

@@ -92,3 +92,28 @@ export function asValue(v: unknown): string | undefined {
   if (typeof v === 'number' || typeof v === 'boolean') return String(v)
   return JSON.stringify(v)
 }
+
+/**
+ * Hides every secret in a text: each value becomes `<secret NAME>`, NAME its variable. The
+ * longest goes first, so a secret that holds another is hidden whole. Also its JSON-escaped form,
+ * as a replay file writes it.
+ */
+export function maskText(text: string, secrets: ReadonlyMap<string, string>): string {
+  let out = text
+  for (const [value, name] of [...secrets].sort((a, b) => b[0].length - a[0].length)) {
+    const shown = `<secret ${name}>`
+    out = out.replaceAll(value, shown)
+    const escaped = JSON.stringify(value).slice(1, -1)
+    if (escaped !== value) out = out.replaceAll(escaped, shown)
+  }
+  return out
+}
+
+/** Every string in a value, deep, with its secrets hidden; the value itself when none is in it. */
+export function maskDeep<T>(value: T, secrets: ReadonlyMap<string, string>): T {
+  if (secrets.size === 0) return value
+  const masked = JSON.parse(
+    JSON.stringify(value, (_k, v: unknown) => (typeof v === 'string' ? maskText(v, secrets) : v)),
+  ) as T
+  return JSON.stringify(masked) === JSON.stringify(value) ? value : masked
+}

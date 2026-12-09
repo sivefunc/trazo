@@ -13,6 +13,7 @@ export interface LabelArgs {
   by?: string
   profile?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -29,7 +30,7 @@ export async function labelCommand(args: LabelArgs): Promise<number> {
   if (by !== 'agent' && by !== 'person') throw new UsageError('--by is `agent` or `person`.')
   const [runA, runB] = args.runs as [string, string]
 
-  const { store } = open(args.config, args.cwd)
+  const { store } = open(args.config, args.cwd, args.env)
   try {
     for (const id of [runA, runB])
       if (!store.run(id))

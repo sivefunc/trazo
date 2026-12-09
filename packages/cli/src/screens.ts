@@ -10,6 +10,7 @@ export interface ScreensArgs {
   target?: string
   profile?: string
   config?: string
+  env?: string // `--env`: the environment whose store is read
   json: boolean
   cwd: string
 }
@@ -21,7 +22,7 @@ interface Element {
 }
 
 export async function screensCommand(args: ScreensArgs): Promise<number> {
-  const { store } = open(args.config, args.cwd)
+  const { store } = open(args.config, args.cwd, args.env)
   try {
     const out = []
     for (const s of store.screens()) {

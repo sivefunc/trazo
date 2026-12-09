@@ -1,8 +1,12 @@
-// `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N]`.
+// `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--env name]`.
 
-import { resolve } from 'node:path'
-import { type Platform, resolve as resolveFlow } from '@trazo/format'
-import { run } from '@trazo/runner'
+import {
+  type Applied,
+  applyEnvironment,
+  type Platform,
+  resolve as resolveFlow,
+} from '@trazo/format'
+import { allowedOn, run } from '@trazo/runner'
 import { openStore } from '@trazo/store'
 import { diagnosticLine, EXIT, printJson, stepLine, UsageError } from './output.ts'
 import { check, findConfig } from './validate.ts'
@@ -16,6 +20,7 @@ export interface RunArgs {
   from?: string
   to?: string
   config?: string
+  env?: string // `--env`: the environment to run on; the default when left out
   flowsDir?: string // another flows folder (`--flows <dir>`)
   viewport?: string // WxH, for app targets on web
   json: boolean
@@ -88,11 +93,26 @@ export async function runCommand(args: RunArgs): Promise<number> {
         )
   }
 
-  const { config } = checked
+  // The environment: its targets, servers, values and store. A protected one is never the
+  // default, so it runs only when `--env` names it, and only flows that list it (allowedOn).
+  let applied: Applied
+  try {
+    applied = applyEnvironment(checked.config, args.env)
+  } catch (e) {
+    throw new UsageError((e as Error).message)
+  }
+  for (const name of args.flows) {
+    const flow = checked.flows.get(name)
+    const refused = flow && allowedOn(flow, applied.env, applied.config)
+    if (refused) throw new UsageError(refused)
+  }
+
+  const { config } = applied
   // The app's web build at another size: its profile becomes `web-<width>`.
   if (viewport)
-    for (const t of Object.values(config.targets)) if (t.kind === 'app') t.viewport = viewport
-  const store = openStore(resolve(config.dir, config.store))
+    for (const [name, t] of Object.entries(config.targets))
+      if (t.kind === 'app') config.targets[name] = { ...t, viewport }
+  const store = openStore(applied.storeDir)
   try {
     const result = await run({
       config,
@@ -103,6 +123,9 @@ export async function runCommand(args: RunArgs): Promise<number> {
       ...(to === undefined ? {} : { to }),
       providers: checked.providers,
       store,
+      env: applied.env,
+      values: applied.values,
+      secrets: applied.secrets,
       // Progress on stderr: servers and sessions. The run log in the run folder has everything.
       log: (line) => {
         if (!args.json && /^(server|session) /.test(line)) console.error(line)
