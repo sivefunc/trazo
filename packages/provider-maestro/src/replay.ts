@@ -35,6 +35,8 @@ export function replayFlow(
       for (const [i, p] of pieces.entries()) {
         if (p.kind === 'run')
           commands.push(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
+        // Waiting for the photo in the picker needs the photo library, which Maestro cannot read.
+        else if (p.kind === 'picker') continue
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
           commands.push({

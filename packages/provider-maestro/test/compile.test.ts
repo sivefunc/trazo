@@ -172,7 +172,7 @@ test('upload on iOS: add a fresh copy, open the picker, tap the newest photo', (
   )
 })
 
-test('upload on Android: the newest "Photo taken on" photo, then Done; the hint names the language', () => {
+test('upload on Android: waits for the photo in the picker, then the newest "Photo taken on" photo and Done', () => {
   const pieces = compileStep(
     step({ do: [{ upload: { into: { id: 'photos-add', text: 'Add photo' }, file: 'a.png' } }] }),
     { ...android, configDir: '/project' },
@@ -183,12 +183,17 @@ test('upload on Android: the newest "Photo taken on" photo, then Done; the hint 
   ])
   // The tap on `into` keeps its text fallback.
   assert.deepEqual(pieces[1]?.kind === 'run' && pieces[1].fallback, [{ tapOn: 'Add photo' }])
-  const pick = pieces[2]
+  // Then the wait for the new photo in the picker, by the copy's name.
+  const wait = pieces[2]
+  assert.equal(wait?.kind, 'picker')
+  assert.equal(wait?.kind === 'picker' && wait.file, '/project/a.png')
+  const pick = pieces[3]
   assert.deepEqual(pick?.kind === 'run' && pick.commands, [
     { tapOn: { text: 'Photo taken on .*', index: 0 } },
     { tapOn: 'Done' },
   ])
   assert.match(pick?.kind === 'run' ? (pick.hint ?? '') : '', /device language must be English/)
+  assert.equal(pieces.length, 4)
 })
 
 test('the replay adds the media and picks it; on iOS it says how to rerun it by hand', () => {

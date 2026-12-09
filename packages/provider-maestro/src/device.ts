@@ -17,6 +17,11 @@ async function out(cmd: string, args: string[]): Promise<string> {
   return stdout
 }
 
+/** Runs a command in the Android device's shell and returns what it printed. */
+export function adbShell(device: string, command: string): Promise<string> {
+  return out('adb', ['-s', device, 'shell', command])
+}
+
 const kebab = (s: string) =>
   s
     .toLowerCase()

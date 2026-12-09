@@ -2,7 +2,7 @@
 // approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
 // screenshot from the device itself.
 
-import { resolve as resolvePath } from 'node:path'
+import { basename, resolve as resolvePath } from 'node:path'
 import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
   type ElementNode,
@@ -26,9 +26,18 @@ import {
   type Piece,
   type PhonePlatform,
 } from './compile.ts'
-import { checkDevice, prepare, restore, type Saved, screenshot, stopDriver } from './device.ts'
+import {
+  adbShell,
+  checkDevice,
+  prepare,
+  restore,
+  type Saved,
+  screenshot,
+  stopDriver,
+} from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
+import { NO_LABELS, waitForPhoto } from './picker.ts'
 import { replayFlow } from './replay.ts'
 import { normalize } from './tree.ts'
 
@@ -196,6 +205,18 @@ class PhoneSession implements Session {
           used.add(i)
           this.usedText.set(step, used)
         }
+      } else if (p.kind === 'picker') {
+        const why = await waitForPhoto({
+          name: basename(p.file),
+          shell: (command) => adbShell(this.setup.device, command),
+          inspect: () => this.m.inspect(),
+          timeout: p.timeout,
+          log: this.setup.log,
+        })
+        if (why !== undefined)
+          return done(
+            `${capital(p.what)}: after ${p.timeout / 1000} s, ${why}.${why === NO_LABELS ? ` ${p.hint}` : ''}`,
+          )
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
         if (got !== p.equals)

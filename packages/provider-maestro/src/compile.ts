@@ -20,11 +20,13 @@ export type Command = string | Record<string, unknown>
 /**
  * A piece of a step. `run`: commands for one `run` call; `fallback` is the same piece with the
  * text of an `{ id, text }` selector, tried once when the id is not found. `read`: an
- * `expect.text`, which the provider checks by reading the tree.
+ * `expect.text`, which the provider checks by reading the tree. `picker`: on Android, waiting until
+ * the open photo picker shows the photo just added as its newest (`picker.ts`).
  */
 export type Piece =
   | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[]; hint?: string }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
+  | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
 
 export const DEFAULT_TIMEOUT = 15000
 /**
@@ -165,7 +167,8 @@ export const PICK_NEWEST: Record<PhonePlatform, { commands: Command[]; hint: str
 
 /**
  * `upload` on a phone: the file goes into the photo library (a fresh copy, so it is the newest
- * photo), `into` opens the system picker, and the picker takes the newest photo.
+ * photo), `into` opens the system picker, and the picker takes the newest photo. On Android the
+ * picker can lag behind the library, so the pick waits until it shows the new photo.
  */
 function upload(
   a: { upload: { into: Selector; file: string } },
@@ -180,11 +183,25 @@ function upload(
   }
   if (hasFallback(a.upload.into)) open.fallback = [{ tapOn: selector(a.upload.into, true) }]
   const pick = PICK_NEWEST[ctx.platform]
-  return [
+  const pieces: Piece[] = [
     { kind: 'run', what: `${what}, add the photo`, commands: [{ addMedia: [file] }] },
     open,
-    { kind: 'run', what: `${what}, pick the photo`, commands: pick.commands, hint: pick.hint },
   ]
+  if (ctx.platform === 'android')
+    pieces.push({
+      kind: 'picker',
+      what: `${what}, wait for the photo in the picker`,
+      file,
+      timeout: DEFAULT_TIMEOUT,
+      hint: pick.hint,
+    })
+  pieces.push({
+    kind: 'run',
+    what: `${what}, pick the photo`,
+    commands: pick.commands,
+    hint: pick.hint,
+  })
+  return pieces
 }
 
 /** The step's `open`, `do` and `expect`, in order, as pieces. Values must already be filled in. */
