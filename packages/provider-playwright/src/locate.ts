@@ -60,19 +60,39 @@ export function label(selector: Selector): string {
 // Chromium), which can block the window manager; so Trazo never focuses, clicks or presses keys
 // in one.
 
-/** In the page: true when the element, or the control of a `<label>`, is an `<input type="password">`. */
+/**
+ * In the page: true when the element resolves to an `<input type="password">`. It resolves as
+ * Playwright's `fill` and a click do: a `<label>` gives its control, and an element that is not
+ * itself a control gives the control of the `<label>` around it (a `<span>` inside the label).
+ */
 export function isPassword(el: Element): boolean {
-  const input = el instanceof HTMLLabelElement ? el.control : el
+  const controls =
+    'a, input, textarea, button, select, option, optgroup, [role=link], [role=button], [role=checkbox], [role=radio]'
+  const input =
+    el instanceof HTMLLabelElement
+      ? el.control
+      : el.matches(controls) || (el instanceof HTMLElement && el.isContentEditable)
+        ? el
+        : (el.closest('label')?.control ?? el)
   return input instanceof HTMLInputElement && input.type === 'password'
 }
 
 /**
- * In the page: when the element (or a label's control) is a password field, sets its value as
+ * In the page: when the element resolves to a password field (as in isPassword), sets its value as
  * typing would, with no focus, and answers true; any other element is left alone (false). The
  * native setter goes around React's value tracking; `input` and `change` tell the page.
  */
 export function typeSecret(el: Element, text: string): boolean {
-  const input = el instanceof HTMLLabelElement ? el.control : el
+  // The same resolution as isPassword (each in-page function stands alone: the replay file
+  // writes its source).
+  const controls =
+    'a, input, textarea, button, select, option, optgroup, [role=link], [role=button], [role=checkbox], [role=radio]'
+  const input =
+    el instanceof HTMLLabelElement
+      ? el.control
+      : el.matches(controls) || (el instanceof HTMLElement && el.isContentEditable)
+        ? el
+        : (el.closest('label')?.control ?? el)
   if (!(input instanceof HTMLInputElement) || input.type !== 'password') return false
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text)
   input.dispatchEvent(new Event('input', { bubbles: true }))

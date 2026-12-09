@@ -167,6 +167,9 @@ class WebSession implements Session {
     const s = fill(step, values)
     const started = Date.now()
     try {
+      // First the page as the last step (or `relaunch`) left it: a password field it focused on
+      // load (an `autofocus`) is caught here, before an action moves the focus elsewhere.
+      await this.guard('Before the step')
       if (s.localStorage !== undefined) {
         // The page is on the target's origin: `relaunch` loaded its base.
         await this.p.evaluate(writeStorage, s.localStorage).catch((e: unknown) => {

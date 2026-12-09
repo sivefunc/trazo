@@ -23,11 +23,22 @@ function loc(selector: Selector): string {
   return `(await either(${j(selector.id)}, ${j(selector.text)}))`
 }
 
+/** A secret reaches the replay hidden as `<secret NAME>`: the file reads it from the environment instead. */
+const SECRET = /<secret ([A-Za-z_][A-Za-z0-9_]*)>/g
+function typed(text: string): string {
+  const parts = text.split(SECRET) // odd indexes are names
+  if (parts.length === 1) return j(text)
+  return parts
+    .map((part, i) => (i % 2 ? `(process.env[${j(part)}] ?? '')` : j(part)))
+    .filter((part) => part !== '""')
+    .join(' + ')
+}
+
 function action(a: Action, configDir: string, height: number): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
   if ('tap' in a) return `await tapOn(${loc(a.tap)})`
   if ('click' in a) return `await tapOn(${loc(a.click)})`
-  if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${j(a.type.text)})`
+  if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${typed(a.type.text)})`
   if ('scroll' in a) {
     if (typeof a.scroll === 'object') return `await ${loc(a.scroll.to)}.scrollIntoViewIfNeeded()`
     return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.scroll === 'down' ? '' : '-'}${Math.round(height * 0.8)})`
@@ -96,6 +107,7 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
     if (step.first) body.push('', '// A new flow starts fresh.', 'await relaunch()')
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
+    body.push(`await guard('Before the step')`)
     if (step.localStorage !== undefined) {
       body.push(`await page.evaluate(writeStorage, ${j(step.localStorage)})`)
       if (step.open === undefined) body.push('await page.reload()')
@@ -110,9 +122,15 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
     for (const e of step.expect ?? []) body.push(expectation(e))
   }
 
+  const names = [
+    ...new Set([...body.join('\n').matchAll(/process\.env\["([^"]+)"\]/g)].map((m) => m[1])),
+  ]
+  const secrets = names.length
+    ? `// Typed secrets come from the environment, as in the run: set ${names.join(', ')} first.\n`
+    : ''
   return `// Replays the "${setup.target}" steps of a Trazo run. Run with: node <this file>
 // Needs the playwright package next to it, and the same servers running.
-import { chromium } from 'playwright'
+${secrets}import { chromium } from 'playwright'
 
 const base = ${j(setup.base)}
 const browser = await chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })

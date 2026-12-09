@@ -29,6 +29,9 @@ class FakeInput {
     touched.push(`${e.type}${e.bubbles ? ' bubbles' : ''}`)
     return true
   }
+  matches() {
+    return true // an input is a control
+  }
 }
 // The native setter the page function must use (React's value tracking sits on the instance).
 Object.defineProperty(FakeInput.prototype, 'value', {
@@ -43,9 +46,22 @@ Object.defineProperty(FakeInput.prototype, 'value', {
 class FakeLabel {
   control: FakeInput | null = null
 }
+// Text inside a label, not itself a control: `fill` and a click reach the label's control.
+class FakeSpan {
+  label: FakeLabel | null = null
+  isContentEditable = false
+  matches() {
+    return false
+  }
+  closest(selector: string) {
+    return selector === 'label' ? this.label : null
+  }
+}
+class FakeHTMLElement {}
 const g = globalThis as Record<string, unknown>
 g.HTMLInputElement = FakeInput
 g.HTMLLabelElement = FakeLabel
+g.HTMLElement = FakeHTMLElement
 const doc: { activeElement: unknown } = { activeElement: null }
 g.document = doc
 
@@ -65,6 +81,17 @@ test('a password field gets its value with no focus, click or key press', () => 
   assert.equal(isPassword(asEl(label)), true)
   assert.equal(typeSecret(asEl(label), 'x'), true)
   assert.deepEqual(touched, ['native value setter', 'input bubbles', 'change bubbles'])
+
+  // Text inside the label (a span around "Password"), as `fill` and a click resolve it.
+  touched.length = 0
+  const span = Object.assign(new FakeSpan(), {
+    label: Object.assign(new FakeLabel(), { control: input('password') }),
+  })
+  assert.equal(isPassword(asEl(span)), true)
+  assert.equal(typeSecret(asEl(span), 'x'), true)
+  assert.deepEqual(touched, ['native value setter', 'input bubbles', 'change bubbles'])
+  // A span outside any label is no password field.
+  assert.equal(isPassword(asEl(new FakeSpan())), false)
 
   // Any other field is left alone: the provider fills it.
   touched.length = 0
@@ -165,7 +192,7 @@ test('the replay file types and taps only through the helpers, and writes localS
   const body = script.slice(script.indexOf('\ntry {')) // the steps, after the helpers
   for (const call of ['.fill(', '.click(', '.focus(', '.press(', '.type('])
     assert.ok(!body.includes(call), `a step calls ${call} directly`)
-  assert.match(body, /await typeInto\(byId\("login-pin"\), "<secret APP_PIN>"\)/)
+  assert.match(body, /await typeInto\(byId\("login-pin"\), \(process\.env\["APP_PIN"\] \?\? ''\)\)/)
   assert.match(body, /await tapOn\(byId\("login-submit"\)\)/)
   assert.match(body, /tapOn\(byText\("Add photo"\)\)\]\)/)
   assert.match(body, /await guard\("Action 5"\)/)
