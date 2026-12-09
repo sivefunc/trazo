@@ -2,7 +2,8 @@
 //
 // The payload has `ui_schema` (abbreviations and defaults) and `elements` (the tree, children in
 // `c`). iOS puts a React Native `Text` in `a11y`, Android in `txt`, so the text is `txt`, else
-// `a11y`, else `val`. A key left out has its default, which for text is ''.
+// `a11y`, else `val`, except an iOS control whose `txt` is only its state (below).
+// A key left out has its default, which for text is ''.
 
 import { collapse, type ElementNode } from '@trazo/provider-api'
 
@@ -42,7 +43,14 @@ export function parseBounds(b: string | undefined): ElementNode['bounds'] {
 
 function node(raw: Raw, android: boolean): ElementNode {
   const children = (raw.c ?? []).map((c) => node(c, android))
-  const text = nonEmpty(raw.txt) ?? nonEmpty(raw.a11y) ?? nonEmpty(raw.val)
+  // On iOS a control's `txt` can be its state, repeated from `val` ("radio button, unchecked"), while
+  // its name is in `a11y`: then the name wins, or a radio row is never found by what it says.
+  const stateOnly = !android && raw.txt !== undefined && raw.txt === raw.val
+  const text =
+    (stateOnly ? nonEmpty(raw.a11y) : undefined) ??
+    nonEmpty(raw.txt) ??
+    nonEmpty(raw.a11y) ??
+    nonEmpty(raw.val)
   let role = 'group'
   if (android) role = roles[raw.cls?.split('.').pop() ?? ''] ?? 'group'
   else if (text !== undefined && children.length === 0) role = 'text'

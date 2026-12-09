@@ -65,6 +65,9 @@ Phones (spec 6.3, 6.4):
   relaunch and keeps the values from before its first run. A run killed with `kill -9`
   cannot: check `settings get global sysui_demo_allowed` and `hide_error_dialogs` on Android, and
   `xcrun simctl status_bar <udid> clear` on iOS.
+- On iOS, Maestro gives a control with a role (a radio, a switch) its state as `text` and `value`
+  ("radio button, unchecked") and its name as the accessibility text. The tree names it by the
+  accessibility text, so a landmark finds it by what it says.
 - Maestro's `take_screenshot` answers a JPEG scaled to 2000 px; Trazo takes screenshots from the
   device itself (`simctl io`, `adb exec-out screencap`) for lossless PNGs.
 - A blinking cursor in a focused field changes the pixels between runs. The sample masks the

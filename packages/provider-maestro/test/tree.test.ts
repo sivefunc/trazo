@@ -45,6 +45,29 @@ for (const platform of ['ios', 'android'] as const) {
   })
 }
 
+test('ios: a radio row whose txt is only its state is named by its label', () => {
+  // As Maestro answers for a React Native Pressable with role radio and an accessibility label.
+  const row = {
+    b: '[17,523][384,575]',
+    txt: 'radio button, unchecked',
+    val: 'radio button, unchecked',
+    a11y: 'Yes',
+    rid: 'choice',
+  }
+  const ios = findBy(normalize({ ui_schema: { platform: 'ios' }, elements: { c: [row] } }), {
+    id: 'choice',
+  })
+  assert.ok(ios)
+  assert.equal(textOf(ios), 'Yes')
+  // Android keeps txt first: there txt is what the screen shows.
+  const android = findBy(
+    normalize({ ui_schema: { platform: 'android' }, elements: { c: [row] } }),
+    { id: 'choice' },
+  )
+  assert.ok(android)
+  assert.equal(textOf(android), 'radio button, unchecked')
+})
+
 test('android: roles come from the class; bounds become x, y, width, height', () => {
   const tree = normalize(read('android-inspect-sent.json'))
   assert.equal(findBy(tree, { id: 'sent-my-requests' })?.role, 'button')
