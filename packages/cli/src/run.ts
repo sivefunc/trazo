@@ -101,9 +101,10 @@ export async function runCommand(args: RunArgs): Promise<number> {
   } catch (e) {
     throw new UsageError((e as Error).message)
   }
+  if (applied.notice) process.stderr.write(`${applied.notice}\n`)
   for (const name of args.flows) {
     const flow = checked.flows.get(name)
-    const refused = flow && allowedOn(flow, applied.env, applied.config)
+    const refused = flow && allowedOn(flow, applied.env, applied.config, checked.flows)
     if (refused) throw new UsageError(refused)
   }
 

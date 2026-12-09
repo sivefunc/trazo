@@ -114,15 +114,45 @@ export interface RunOptions {
   secrets?: ReadonlyMap<string, string>
 }
 
-/** A flow runs on the default environment, and on the others only when it lists them. */
-export function allowedOn(flow: Flow, env: string | undefined, config: Config): string | undefined {
+/**
+ * A flow runs on the default environment, and on the others only when it lists them. The flows it
+ * pulls in (`from:`, `use:`, and theirs) run too, so each of their files must list it as well:
+ * whoever reads a flow sees every environment its steps can reach.
+ */
+export function allowedOn(
+  flow: Flow,
+  env: string | undefined,
+  config: Config,
+  flows?: ReadonlyMap<string, Flow>,
+): string | undefined {
   if (env === undefined || !config.environments) return undefined
   const e = config.environments[env]
   if (!e) return `There is no environment named \`${env}\`.`
   if (e.default && !e.protected) return undefined
-  if (flow.environments?.includes(env)) return undefined
   const def = Object.values(config.environments).find((x) => x.default)?.name
-  return `The flow \`${flow.name}\` does not list \`${env}\` in \`environments:\`; it runs only on \`${def}\`${flow.environments?.length ? ` and ${flow.environments.map((x) => `\`${x}\``).join(', ')}` : ''}.`
+  const queue: { f: Flow; via?: string }[] = [{ f: flow }]
+  const seen = new Set<string>()
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i]
+    if (!item || seen.has(item.f.name)) continue
+    const { f, via } = item
+    seen.add(f.name)
+    if (!f.environments?.includes(env)) {
+      const lists = f.environments?.length
+        ? ` and ${f.environments.map((x) => `\`${x}\``).join(', ')}`
+        : ''
+      return `The flow \`${f.name}\`${via ? ` (pulled in by ${via})` : ''} does not list \`${env}\` in \`environments:\`; it runs only on \`${def}\`${lists}.`
+    }
+    const pulled: { name: string; how: string }[] = []
+    if (f.from) pulled.push({ name: f.from.flow, how: 'from:' })
+    for (const step of f.steps)
+      if (step.use !== undefined) pulled.push({ name: step.use, how: 'use:' })
+    for (const p of pulled) {
+      const next = flows?.get(p.name)
+      if (next) queue.push({ f: next, via: `\`${f.name}\` through \`${p.how}\`` })
+    }
+  }
+  return undefined
 }
 
 const ARRIVAL_MS = 5000
@@ -152,6 +182,11 @@ export function newRunId(now = new Date()): string {
 
 export async function run(opts: RunOptions): Promise<RunResult> {
   const { config, platform, store } = opts
+  // A config with environments runs only once one is applied (applyEnvironment): `env` names it.
+  if (config.environments && opts.env === undefined)
+    throw new Error(
+      'This config has environments: apply one first (applyEnvironment) and pass its name as `env`.',
+    )
   const secrets = opts.secrets ?? new Map<string, string>()
   const hide = (text: string) => maskText(text, secrets)
   const runId = newRunId()
@@ -170,7 +205,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     const flow = flows.get(name)
     if (!flow) throw new Error(`There is no flow named \`${name}\`.`)
     // Before any server starts: a flow never reaches an environment it does not list.
-    const refused = allowedOn(flow, opts.env, config)
+    const refused = allowedOn(flow, opts.env, config, flows)
     if (refused) throw new Error(refused)
   }
   if ((opts.from !== undefined || opts.to !== undefined) && opts.flows.length !== 1)

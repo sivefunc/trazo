@@ -146,6 +146,31 @@ export function validate(
           : `The config has no environments, so \`environments:\` names one that does not exist: \`${env}\`.`,
       )
     }
+    // A flow pulled in by `from:` or `use:` runs on this flow's environments too, so its file
+    // must list each one this flow lists beyond the default (the run refuses it otherwise).
+    const extra = (flow.environments ?? []).filter((name) => {
+      const env = config.environments?.[name]
+      return env !== undefined && !(env.default && !env.protected)
+    })
+    if (extra.length) {
+      const pulled: { name: string; at: { file: string; line: number; col: number } }[] = []
+      if (flow.from)
+        pulled.push({ name: flow.from.flow, at: { file: flow.file, ...(pos.from ?? pos.name) } })
+      for (const step of flow.steps)
+        if (step.use !== undefined) pulled.push({ name: step.use, at: keyAt(step.at, ['use']) })
+      for (const p of pulled) {
+        const other = flows.get(p.name)
+        if (!other) continue
+        const missing = extra.filter((name) => !other.environments?.includes(name))
+        if (missing.length)
+          add(
+            p.at,
+            'error',
+            'environment-pulled',
+            `The flow \`${p.name}\` runs inside this one on ${missing.map((m) => `\`${m}\``).join(', ')}, but its file does not list ${missing.length > 1 ? 'them' : 'it'} in \`environments:\`.`,
+          )
+      }
+    }
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     checkValues(flow, flows, add, givenValues(flow, config))
   }

@@ -334,7 +334,7 @@ const flowYaml = (name: string, envs: string, steps = step('start')) =>
 test('a flow runs on the default environment, and on another only when it lists it', () => {
   const config = envProject({})
   const flow = (environments?: string[]) =>
-    ({ name: 'f', environments }) as Parameters<typeof allowedOn>[0]
+    ({ name: 'f', environments, steps: [] }) as unknown as Parameters<typeof allowedOn>[0]
   // No `environments:`: only the default.
   assert.equal(allowedOn(flow(), 'local', config), undefined)
   assert.equal(
@@ -348,6 +348,36 @@ test('a flow runs on the default environment, and on another only when it lists 
   assert.equal(allowedOn(flow(), 'nowhere', config), 'There is no environment named `nowhere`.')
   // A config without environments: nothing to check.
   assert.equal(allowedOn(flow(), undefined, project({})), undefined)
+})
+
+test('a flow pulled in by `from:` or `use:` must list the environment too', () => {
+  const config = envProject({})
+  type F = Parameters<typeof allowedOn>[0]
+  const f = (name: string, environments: string[] | undefined, more: object = {}) =>
+    ({ name, environments, steps: [], ...more }) as unknown as F
+  const signin = f('signin', undefined)
+  const helper = f('helper', ['live'])
+  const flows = new Map<string, F>([
+    ['signin', signin],
+    ['helper', helper],
+  ])
+  // `x` lists `live` and starts where `signin` (which does not) ends: refused, naming `signin`.
+  const x = f('x', ['live'], { from: { flow: 'signin', screen: 'home' } })
+  assert.equal(
+    allowedOn(x, 'live', config, flows),
+    'The flow `signin` (pulled in by `x` through `from:`) does not list `live` in `environments:`; it runs only on `local`.',
+  )
+  // Through `use:`, and one level further down.
+  const y = f('y', ['live'], { steps: [{ use: 'helper' }] })
+  assert.equal(allowedOn(y, 'live', config, flows), undefined)
+  const deep = f('helper', ['live'], { steps: [{ use: 'signin' }] })
+  flows.set('helper', deep)
+  assert.match(
+    allowedOn(y, 'live', config, flows) ?? '',
+    /The flow `signin` \(pulled in by `helper` through `use:`\)/,
+  )
+  // On the default environment nothing is checked.
+  assert.equal(allowedOn(x, 'local', config, flows), undefined)
 })
 
 test('a run on an environment the flow does not list stops before anything starts', async () => {

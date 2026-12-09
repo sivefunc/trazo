@@ -201,6 +201,27 @@ test("a flow's environment that does not exist is an error on its line", () => {
   )
 })
 
+test('a flow pulled in by `use:` must list the environments of the flow that pulls it', () => {
+  const api = '  - on: api\n    run: "true"\n'
+  assert.deepEqual(
+    check(envConfig, {
+      helper: `name: helper\ntitle: H\nsteps:\n${api}`,
+      f: `name: f\ntitle: F\nenvironments: [staging]\nsteps:\n  - use: helper\n`,
+    }),
+    [
+      'f.flow.yaml:5 environment-pulled The flow `helper` runs inside this one on `staging`, but its file does not list it in `environments:`.',
+    ],
+  )
+  // Listed in both: nothing to say.
+  assert.deepEqual(
+    check(envConfig, {
+      helper: `name: helper\ntitle: H\nenvironments: [staging]\nsteps:\n${api}`,
+      f: `name: f\ntitle: F\nenvironments: [staging]\nsteps:\n  - use: helper\n`,
+    }),
+    [],
+  )
+})
+
 test('localStorage: on a site, on a web-only app step, and nowhere else', () => {
   const flow = (steps: string) => `name: f\ntitle: F\nsteps:\n${steps}`
   assert.deepEqual(
