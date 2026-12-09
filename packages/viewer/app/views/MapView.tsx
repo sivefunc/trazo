@@ -198,6 +198,12 @@ interface RouteNodeData extends Record<string, unknown> {
   w: number
   frame: Frame
 }
+/* a route that may wrap after any `/` but the first, never inside a segment */
+function breakAfterSlashes(route: string) {
+  return route
+    .split(/(?<=\/)/)
+    .flatMap((part, i) => (i > 1 ? [<wbr key={i} />, part] : [part]))
+}
 /* a listed route that no step reached: a gray placeholder with its route (spec 6.9, coverage) */
 const RouteNode = memo(function RouteNode({ data: d }: NodeProps<Node<RouteNodeData>>) {
   return (
@@ -207,7 +213,8 @@ const RouteNode = memo(function RouteNode({ data: d }: NodeProps<Node<RouteNodeD
       <div className={`fr fr-${d.frame}`}>
         <div className="frin">
           <div className="ghostbox mono" style={{ width: d.tw, height: d.th }}>
-            {d.route}
+            {/* one grid item: the box is a grid, and each <wbr> would be an item of its own */}
+            <span>{breakAfterSlashes(d.route)}</span>
           </div>
         </div>
       </div>

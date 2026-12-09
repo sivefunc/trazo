@@ -3867,7 +3867,12 @@ ol.steps {
   cursor: default;
 }
 .node.unv .ghostbox {
-  word-break: break-all;
+  /* wraps after a `/` (<wbr>); inside a segment only when one is wider than the box */
+  overflow-wrap: anywhere;
+}
+/* the "Not visited" list: the route alone, across the step row's grid (not in its 22 px column) */
+.unvl .stp .sn {
+  grid-column: 1 / -1;
 }
 
 /* a capture's status when not ok (spec 6.5): loading, error and not-found are never baselines */
