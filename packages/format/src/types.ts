@@ -48,7 +48,13 @@ export interface Step {
   only?: Platform[]
   open?: string // app: a route path; site: a URL path
   do?: Action[]
-  call?: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+  // `timeout`: ms the call may take before the step fails (default 60000)
+  call?: {
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+    path: string
+    body?: unknown
+    timeout?: number
+  }
   run?: string // backend only: a shell command, run from the config's folder
   expect?: Expect[]
   save?: Record<string, SaveSource>

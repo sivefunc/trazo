@@ -144,6 +144,7 @@ const stepKeys = {
       method: { enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
       path: { type: 'string', minLength: 1 },
       body: {},
+      timeout: { type: 'integer', minimum: 1, maximum: 600000 },
     },
     required: ['method', 'path'],
     additionalProperties: false,

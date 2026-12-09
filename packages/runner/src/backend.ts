@@ -1,6 +1,6 @@
 // Backend steps run in the runner, not in a provider: `call:` is an HTTP call, `run:` a shell
-// command in the config's folder. Both give up after a time: a call after 60 s, a command after
-// RUN_TIMEOUT_MS, when the command and everything it started are stopped.
+// command in the config's folder. Both give up after a time: a call after its `timeout` (60 s when
+// left out), a command after RUN_TIMEOUT_MS, when the command and everything it started are stopped.
 
 import { spawn } from 'node:child_process'
 import type { ResolvedStep, TargetConfig } from '@trazo/format'
@@ -24,7 +24,7 @@ export async function runBackend(
   const started = Date.now()
   const done = (r: Omit<BackendResult, 'ms'>): BackendResult => ({ ...r, ms: Date.now() - started })
   if (step.call) {
-    const { method, path, body } = step.call
+    const { method, path, body, timeout = CALL_TIMEOUT_MS } = step.call
     const url = `${(target.url ?? '').replace(/\/$/, '')}/${path.replace(/^\//, '')}`
     let res: Response
     try {
@@ -33,9 +33,14 @@ export async function runBackend(
         ...(body === undefined
           ? {}
           : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeout),
       })
     } catch (e) {
+      if ((e as { name?: unknown } | null)?.name === 'TimeoutError')
+        return done({
+          ok: false,
+          error: `${method} ${path} got no answer from ${url} within ${timeout / 1000} s (the call's \`timeout\`).`,
+        })
       const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : String(e)
       return done({ ok: false, error: `${method} ${path} got no answer from ${url}: ${cause}.` })
     }

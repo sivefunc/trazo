@@ -56,3 +56,28 @@ test('a run: command that does not end is stopped, with what it started', async 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a call gives up after its own timeout, and says so', async () => {
+  const { createServer } = await import('node:http')
+  const held: import('node:http').ServerResponse[] = []
+  const server = createServer((_req, res) => held.push(res)) // never answers
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    const port = (server.address() as import('node:net').AddressInfo).port
+    const api = { name: 'api', kind: 'backend', url: `http://127.0.0.1:${port}` } as TargetConfig
+    const step: ResolvedStep = {
+      on: 'api',
+      flow: 'f',
+      index: 1,
+      at,
+      call: { method: 'POST', path: '/reset', timeout: 200 },
+    }
+    const r = await runBackend(step, api, '.')
+    assert.equal(r.ok, false)
+    assert.match(r.error ?? '', /no answer from .*\/reset within 0\.2 s \(the call's `timeout`\)/)
+    assert.ok(r.ms < 5000, `gave up after ${r.ms} ms`)
+  } finally {
+    for (const res of held) res.destroy()
+    server.close()
+  }
+})
