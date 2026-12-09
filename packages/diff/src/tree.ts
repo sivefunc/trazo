@@ -50,7 +50,7 @@ const norm = (s: string) => squash(s).toLowerCase()
 // The phone's status bar is the system's, not the app's. The providers freeze it in the
 // screenshot, but the tree still reads the live clock, signal and battery.
 const SYSTEM_UI = 'com.android.systemui:' // Android: every status bar node has this id prefix
-const STATUS_TEXT = /^\d{1,2}:\d{2}(\s?[AP]M)?$|signal|\bbars?\b|battery|wi-?fi/i // iOS: by text
+const STATUS_TEXT = /^\d{1,2}:\d{2}(\s?[AP]M)?$|signal|cellular|\bbars?\b|battery|wi-?fi/i // iOS: by text
 const BAND = 0.08 // of the screen's height, from the top
 // The Android keyboard is the system's too. A capture can hold its nodes while the screenshot
 // shows it gone (taken as it closes), so they are left out of the tree diff: the keyboard's own

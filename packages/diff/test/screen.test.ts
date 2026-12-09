@@ -92,6 +92,7 @@ test("the iOS status bar row is the system's, island and all, between its items 
           bounds: [0, 0, 402, 54],
           children: [
             { role: 'text', text: '9:41', bounds: [62, 21, 39, 22], children: [] },
+            { role: 'text', text: 'Cellular', bounds: [277, 25, 20, 13], children: [] },
             { role: 'text', text: '100% battery power', bounds: [333, 25, 29, 14], children: [] },
           ],
         },
