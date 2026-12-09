@@ -243,6 +243,8 @@ class WebSession implements Session {
     } else if ('upload' in a) {
       const file = resolvePath(this.opts.configDir, a.upload.file)
       const into = await locate(page, a.upload.into)
+      if (await into.evaluate(isPassword).catch(fail(`upload into ${label(a.upload.into)}`)))
+        throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await Promise.all([
         page.waitForEvent('filechooser').then((c) => c.setFiles(file)),
         into.click(),

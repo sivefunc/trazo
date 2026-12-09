@@ -150,6 +150,7 @@ test('the replay file types and taps only through the helpers, and writes localS
         { type: { into: { id: 'login-pin' }, text: '<secret APP_PIN>' } },
         { click: { id: 'login-submit' } },
         { tap: 'Sign in' },
+        { upload: { into: 'Add photo', file: 'photo.jpg' } },
       ],
     },
   ]
@@ -166,7 +167,8 @@ test('the replay file types and taps only through the helpers, and writes localS
     assert.ok(!body.includes(call), `a step calls ${call} directly`)
   assert.match(body, /await typeInto\(byId\("login-pin"\), "<secret APP_PIN>"\)/)
   assert.match(body, /await tapOn\(byId\("login-submit"\)\)/)
-  assert.match(body, /await guard\("Action 4"\)/)
+  assert.match(body, /tapOn\(byText\("Add photo"\)\)\]\)/)
+  assert.match(body, /await guard\("Action 5"\)/)
   const lines = body.split('\n').map((l) => l.trim())
   const write = lines.indexOf('await page.evaluate(writeStorage, {"app.token":"abc"})')
   assert.ok(write > 0 && lines[write + 1] === 'await page.goto("http://127.0.0.1:4010/login")')

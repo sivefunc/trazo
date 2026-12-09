@@ -34,7 +34,7 @@ function action(a: Action, configDir: string, height: number): string {
   }
   if ('upload' in a) {
     const file = resolvePath(configDir, a.upload.file)
-    return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), ${loc(a.upload.into)}.click()])`
+    return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into)})])`
   }
   if ('wait' in a) {
     return `await ${loc(a.wait.for)}.waitFor({ state: 'visible', timeout: ${a.wait.timeout ?? 15000} })`
