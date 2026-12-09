@@ -70,10 +70,20 @@ export interface TargetConfig {
   viewport?: { width: number; height: number } // web only; app default 390x844, site default 1440x900
 }
 
+/**
+ * The answer that means a server is up. A plain URL: any answer below 500. With `status`, the
+ * status must equal it; with `contains`, the body must contain that text.
+ */
+export interface ReadyCheck {
+  url: string
+  status?: number
+  contains?: string
+}
+
 export interface ServerConfig {
   name: string
   command: string
-  ready: string
+  ready: string | ReadyCheck
   timeout?: number
   platforms?: Platform[] // only runs on these platforms need it; default all
 }

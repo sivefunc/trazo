@@ -169,6 +169,9 @@ function schemaDiagnostics(
       case 'minimum':
         message = `${subject} must be at least ${String(params.limit)}`
         break
+      case 'maximum':
+        message = `${subject} must be at most ${String(params.limit)}`
+        break
       case 'uniqueItems':
         message = `${subject} lists the same item twice`
         break

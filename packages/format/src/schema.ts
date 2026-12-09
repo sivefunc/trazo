@@ -245,7 +245,19 @@ export const configSchema = {
         properties: {
           name: { type: 'string', minLength: 1 },
           command: { type: 'string', minLength: 1 },
-          ready: { type: 'string', minLength: 1 },
+          ready: {
+            description:
+              'a `ready` is a URL, or `{ url, status, contains }` with the answer it expects',
+            type: ['string', 'object'],
+            minLength: 1,
+            properties: {
+              url: { type: 'string', minLength: 1 },
+              status: { type: 'integer', minimum: 100, maximum: 599 },
+              contains: { type: 'string', minLength: 1 },
+            },
+            required: ['url'],
+            additionalProperties: false,
+          },
           timeout: { type: 'integer', minimum: 1 },
           platforms: {
             type: 'array',

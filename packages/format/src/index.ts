@@ -12,6 +12,7 @@ export type {
   MaskItem,
   Platform,
   ProviderCaps,
+  ReadyCheck,
   ResolvedStep,
   SaveSource,
   Selector,
