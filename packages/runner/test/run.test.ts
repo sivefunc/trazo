@@ -548,3 +548,45 @@ test('the stored URL is read once the screen is still, not when the step returne
   assert.equal(r.result, 'ok')
   assert.equal(steps.at(-1)?.url, 'http://127.0.0.1:1/requests/1001/sent')
 })
+
+test('with `network.allow` the provider gets the list and the run sums what it blocked', async () => {
+  const config = project({ f: [step('next')] })
+  const plain = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider(),
+    store: fakeStore().store,
+  })
+  assert.equal(plain.blocked, undefined, 'without the key nothing changes')
+
+  config.network = { allow: ['127.0.0.1'] }
+  const base = fakeProvider().playwright
+  let given: unknown
+  const provider: Provider = {
+    info: () => base.info(),
+    async start(target, platform, o) {
+      given = o.network
+      const s = await base.start(target, platform, o)
+      return { ...s, blocked: () => ({ 'example.test': 2, 'cdn.example.test': 1 }) }
+    },
+  }
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: { playwright: provider },
+    store: fakeStore().store,
+  })
+  assert.deepEqual(given, { allow: ['127.0.0.1'] })
+  assert.deepEqual(r.blocked, { requests: 3, hosts: { 'example.test': 2, 'cdn.example.test': 1 } })
+  // Nothing blocked is still said.
+  const none = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider(),
+    store: fakeStore().store,
+  })
+  assert.deepEqual(none.blocked, { requests: 0, hosts: {} })
+})

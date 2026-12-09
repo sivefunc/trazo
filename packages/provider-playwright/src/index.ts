@@ -115,6 +115,7 @@ class WebSession implements Session {
   private context: BrowserContext | undefined
   private page: Page | undefined
   private console: string[] = []
+  private blockedHosts = new Map<string, number>()
 
   constructor(browser: Browser, target: TargetConfig, base: string, opts: StartOptions) {
     this.browser = browser
@@ -134,9 +135,40 @@ class WebSession implements Session {
       ...(this.mobile ? { deviceScaleFactor: 2, isMobile: true } : {}),
     })
     this.context.setDefaultTimeout(DEFAULT_TIMEOUT)
+    if (this.opts.network) await this.fence(this.context, this.opts.network.allow)
     this.page = await this.context.newPage()
     this.page.on('console', (m) => this.remember(`console.${m.type()}: ${m.text()}`))
     this.page.on('pageerror', (e) => this.remember(`page error: ${e.message}`))
+  }
+
+  /**
+   * `network.allow`: every request of the context (its pages, the popups they open, their
+   * WebSockets) to a host not on the list is aborted, and logged without its query or body,
+   * which can carry what a flow typed. Requests to allowed hosts are not intercepted at all.
+   */
+  private async fence(context: BrowserContext, allow: string[]): Promise<void> {
+    const hosts = new Set(allow)
+    const off = (url: URL) => !passes(url, hosts)
+    const note = (method: string, url: URL) => {
+      const line = `blocked: ${method} ${url.protocol}//${url.host}${url.pathname}`
+      this.remember(line)
+      this.opts.log(line)
+      this.blockedHosts.set(url.hostname, (this.blockedHosts.get(url.hostname) ?? 0) + 1)
+    }
+    await context.route(off, async (route) => {
+      note(route.request().method(), new URL(route.request().url()))
+      await route.abort('blockedbyclient').catch(() => {}) // the page may be gone already
+    })
+    // Not in every Playwright: WebSockets are then left as they are.
+    if (typeof context.routeWebSocket === 'function')
+      await context.routeWebSocket(off, async (ws) => {
+        note('GET', new URL(ws.url()))
+        await ws.close({ code: 1008, reason: 'blocked by network.allow' }).catch(() => {})
+      })
+  }
+
+  blocked(): Record<string, number> {
+    return Object.fromEntries(this.blockedHosts)
   }
 
   private remember(line: string): void {
@@ -347,6 +379,12 @@ class WebSession implements Session {
     await context?.close()
     await this.onStop()
   }
+}
+
+/** `data:`, `blob:` and `about:` reach no host; any other URL passes only to a listed host. */
+export function passes(url: URL, allow: Set<string>): boolean {
+  if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:') return true
+  return allow.has(url.hostname.toLowerCase())
 }
 
 /** `${name}` in every string of the step, from `values`; unknown names stay as they are. */

@@ -150,6 +150,15 @@ export async function runCommand(args: RunArgs): Promise<number> {
     } else {
       for (const f of result.flows)
         console.log(`${f.result === 'ok' ? '✓' : '✗'} flow ${f.name}: ${f.result}`)
+      if (result.blocked) {
+        const { requests, hosts } = result.blocked
+        const to = Object.entries(hosts)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([host, n]) => `${host} (${n})`)
+        console.log(
+          `Network: ${requests} ${requests === 1 ? 'request' : 'requests'} blocked${to.length ? `, to ${to.join(', ')}` : ''}; each is in run.log.`,
+        )
+      }
       console.log(
         `Run ${result.runId}: ${result.result}${result.signal ? ` (${result.signal}); the steps done so far are kept` : ''}${result.error ? `; it stopped early: ${result.error}` : ''}.`,
       )

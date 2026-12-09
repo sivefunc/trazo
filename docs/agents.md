@@ -150,6 +150,16 @@ never pass a protected environment** (one marked `protected: true`, production-l
 person runs those. A value an environment reads from a variable (`{ fromEnv: NAME }`) is a
 secret: the run log, the replay files and the errors show `<secret NAME>`, never the value.
 
+### Network
+
+`network: { allow: [127.0.0.1, localhost] }` at the top of the config keeps a web run off every
+other host: each request to a host not on the list is aborted, popups and WebSockets included
+(`data:`, `blob:` and `about:` pass; a port in the list is ignored). Each one is a line
+`blocked: GET https://host/path` in `run.log` and in a failed step's last log lines, with no query
+string or body; the run's last lines say how many were blocked and to which hosts (`blocked` in
+`--json`). A blocked request does not fail the step by itself. Web only: Maestro cannot block, so an
+iOS or Android run of the app is not covered.
+
 ## 4. See what changed
 
 ```bash

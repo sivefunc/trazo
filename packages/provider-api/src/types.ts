@@ -14,6 +14,8 @@ export interface StartOptions {
   log: (line: string) => void
   configDir: string // upload paths are relative to it
   physical?: 'allow' | 'refuse' // the config's `devices: { physical }`; `refuse`: an Android emulator only
+  /** The config's `network`: a web session aborts every request to a host not on `allow`. */
+  network?: { allow: string[] }
 }
 
 export interface Provider {
@@ -51,6 +53,8 @@ export interface Session {
    * `url` can predate a navigation its last tap started. Phones have none.
    */
   url?(): string
+  /** With `network.allow` (web): the requests aborted so far, by host. Phones have none. */
+  blocked?(): Record<string, number>
   stop(): Promise<void>
 }
 

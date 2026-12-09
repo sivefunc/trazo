@@ -73,6 +73,8 @@ export interface RunResult {
   error?: string
   flows: FlowResult[]
   replay: string[] // files in the run folder
+  /** With the config's `network.allow`: the requests web sessions aborted, by host. */
+  blocked?: { requests: number; hosts: Record<string, number> }
 }
 
 /**
@@ -228,6 +230,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const servers = createServers(config.dir, runDir, log)
   const sessions = new Map<string, Open>()
   const result: RunResult = { runId, runDir, result: 'ok', flows: [], replay: [] }
+  // With `network.allow` the run always says what it blocked, also when nothing.
+  if (config.network) result.blocked = { requests: 0, hosts: {} }
 
   // Ending: the replay files, then every session and server, once, on any way out.
   let ending: Promise<void> | undefined
@@ -235,6 +239,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     ending ??= (async () => {
       for (const [name, open] of sessions) {
         if (!open.session) continue
+        for (const [host, n] of Object.entries(open.session.blocked?.() ?? {})) {
+          result.blocked ??= { requests: 0, hosts: {} }
+          result.blocked.requests += n
+          result.blocked.hosts[host] = (result.blocked.hosts[host] ?? 0) + n
+        }
         try {
           const file = open.session.replay(open.ran)
           if (file) {
@@ -345,6 +354,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           log,
           configDir: config.dir,
           physical: config.devices?.physical ?? 'allow',
+          ...(config.network ? { network: config.network } : {}),
         }
         open.session = await provider.start(
           target,
