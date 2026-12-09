@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { deflateSync } from 'node:zlib'
 import { loadConfig, type ResolvedStep } from '@trazo/format'
-import type { Provider, Session } from '@trazo/provider-api'
+import type { ElementNode, Provider, Session } from '@trazo/provider-api'
 import { run, type StepRecord, type StoreWriter } from '../src/run.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'trazo-guard-'))
@@ -49,23 +49,21 @@ function png(gray: number): Uint8Array {
   ])
 }
 
-test('a page that looks like its impossible twin is marked not-found, once per route', async () => {
+/** Runs one flow on a fake web session whose page is its last `open:`, gray by `gray(page)`. */
+async function runOn(o: {
+  target?: string
+  steps: string
+  gray: (page: string) => number
+  tree?: (page: string) => ElementNode
+}) {
   const dir = mkdtempSync(join(root, 'p-'))
   writeFileSync(
     join(dir, 'flows.config.yaml'),
-    'targets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n    deepLinkGuard: true\n',
+    `targets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n    deepLinkGuard: true\n${o.target ?? ''}`,
   )
   mkdirSync(join(dir, 'flows'))
-  const open = (screen: string, path: string) =>
-    `  - on: mobile\n    screen: ${screen}\n    open: ${path}\n`
-  writeFileSync(
-    join(dir, 'flows', 'f.flow.yaml'),
-    `name: f\ntitle: f\nsteps:\n${open('request', '/requests/1001')}${open('item', '/items/7')}${open('other', '/requests/52')}${open('login', '/login')}`,
-  )
+  writeFileSync(join(dir, 'flows', 'f.flow.yaml'), `name: f\ntitle: f\nsteps:\n${o.steps}`)
   const config = loadConfig(join(dir, 'flows.config.yaml'))
-  // Every request page, real or not, shows the same "not found" page; items differ.
-  const gray = (path: string) =>
-    path.startsWith('/requests/') ? 200 : path === '/items/999999999' ? 30 : 120
   let page = ''
   const opened: string[] = []
   const session: Session = {
@@ -81,10 +79,12 @@ test('a page that looks like its impossible twin is marked not-found, once per r
       return { ok: true, ms: 1 }
     },
     async screenshot() {
-      return png(gray(page))
+      return png(o.gray(page))
     },
     async tree() {
-      return { role: 'group', children: [{ role: 'text', text: page, children: [] }] }
+      return (
+        o.tree?.(page) ?? { role: 'group', children: [{ role: 'text', text: page, children: [] }] }
+      )
     },
     async read() {
       return ''
@@ -124,6 +124,18 @@ test('a page that looks like its impossible twin is marked not-found, once per r
     settleMs: 300,
     log: (l) => lines.push(l),
   })
+  return { r, steps, lines, opened }
+}
+
+const open = (screen: string, path: string) =>
+  `  - on: mobile\n    screen: ${screen}\n    open: ${path}\n`
+
+test('a page that looks like its impossible twin is marked not-found, once per route', async () => {
+  // Every request page, real or not, shows the same "not found" page; items differ.
+  const { r, steps, lines, opened } = await runOn({
+    steps: `${open('request', '/requests/1001')}${open('item', '/items/7')}${open('other', '/requests/52')}${open('login', '/login')}`,
+    gray: (path) => (path.startsWith('/requests/') ? 200 : path === '/items/999999999' ? 30 : 120),
+  })
   assert.equal(r.result, 'ok')
   assert.deepEqual(
     steps.map((s) => `${s.screen} ${s.result} ${s.status ?? 'ok'}`),
@@ -141,4 +153,34 @@ test('a page that looks like its impossible twin is marked not-found, once per r
     '/login',
   ])
   assert.ok(lines.some((l) => l.includes('/requests/:n') && l.includes('not-found')))
+})
+
+// Silent if wrong: the reopen would drop what `do:` left on the page (a modal, a typed form),
+// and the probe would be compared with a capture taken after the actions.
+test('a step with do: is not guarded', async () => {
+  const { steps, opened } = await runOn({
+    steps: `${open('request', '/requests/1001')}    do:\n      - click: { text: Approve }\n`,
+    gray: () => 200,
+  })
+  assert.deepEqual(
+    steps.map((s) => `${s.screen} ${s.status ?? 'ok'}`),
+    ['request ok'],
+  )
+  assert.deepEqual(opened, ['/requests/1001'])
+})
+
+// Silent if wrong: a page stuck loading looks like its twin stuck loading, and `not-found` would
+// hide the `loading` status that keeps it out of the baselines.
+test('a capture that shows another status is not guarded', async () => {
+  const { steps, opened } = await runOn({
+    target: '    statuses:\n      loading:\n        - id: skeleton\n',
+    steps: open('request', '/requests/1001'),
+    gray: () => 200,
+    tree: () => ({ role: 'group', children: [{ role: 'group', id: 'skeleton', children: [] }] }),
+  })
+  assert.deepEqual(
+    steps.map((s) => `${s.screen} ${s.status ?? 'ok'}`),
+    ['request loading'],
+  )
+  assert.deepEqual(opened, ['/requests/1001'])
 })

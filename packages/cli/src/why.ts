@@ -60,7 +60,7 @@ async function whyProfile(
 ) {
   const load = loader(store)
   const accepted = store.accepted(target, screen, profile)
-  // A loading or error capture is never a baseline (spec 6.5), and never matches one.
+  // A loading, error or not-found capture is never a baseline (spec 6.5), and never matches one.
   const first = visits.find((v) => isBaseline(v.row.status) && toCapture(v.row))
   let baseline: Baseline | undefined
   // The visit the accepted capture came from, so the latest run's same visit is compared first.

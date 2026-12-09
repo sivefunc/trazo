@@ -43,7 +43,7 @@ export async function historyCommand(args: HistoryArgs): Promise<number> {
         let differs: boolean | null = null
         let sentences: string[] = []
         const a = prev && toCapture(prev.row)
-        // A loading or error capture is not compared (spec 6.5): its status says what it is.
+        // A loading, error or not-found capture is not compared (spec 6.5): its status says what it is.
         const b = isBaseline(v.row.status) ? toCapture(v.row) : undefined
         if (b && prev && prev.row.image === v.row.image) differs = false
         else if (a && b) {

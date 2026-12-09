@@ -68,7 +68,7 @@ of leaving it to guess.
 A target's `statuses:` in the config lists the elements that mark a capture as `loading`,
 `error`, `auth-wall` or `empty-state` (checked in that listed order; none matching is `ok`).
 Every capture's status is stored, and `diff`, `history` and `why` name it when it is not `ok`. A
-`loading` or `error` capture is never compared as a design change. A step fails for a status only
+`loading`, `error` or `not-found` capture is never compared as a design change. A step fails for a status only
 when it says so:
 
 ```yaml
@@ -76,8 +76,9 @@ expect:
   - status: ok # fails when the screen shows a spinner or an error the config lists
 ```
 
-With `deepLinkGuard: true` on a target, a step that opens a path with an id (`open: /requests/${requestId}`)
-also opens it once per run with an id that cannot exist; when both look the same, the capture is
+With `deepLinkGuard: true` on a target, a step that only opens a path with an id
+(`open: /requests/${requestId}`, no `do:`) and shows `ok` also opens it once per run with an id
+that cannot exist; when both look the same, the capture is
 `not-found`: the page under test was likely a "does not exist" page. Read the run log line before
 trusting such a capture.
 
@@ -162,15 +163,15 @@ second, `diff` says so on stderr and still reads the second as the newer.
 `diff` lines up each flow's screens in both runs, per profile, as a text diff does. Each item is
 one of:
 
-| `kind`                             | Meaning                                                                                                                                            |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `same`                             | no pixel region and no element change                                                                                                              |
-| `changed`                          | `sentences` say what changed; `changed` and `moved` list the pixel regions; `highlight` is an image with the changes drawn on the newer screenshot |
-| `added`, `removed`                 | a screen only one run has                                                                                                                          |
-| `renamed`                          | one screen went away and one with mostly the same text came (`similarity`)                                                                         |
-| `possible-merge`, `possible-split` | several screens became one, or one became several: a guess, not a fact                                                                             |
-| `not-reached`                      | a run whose flow failed or was cut off never got to this screen (`by`: `a` or `b`); it says nothing about the screen. Comparing stops there        |
-| `status`                           | one side's capture shows `loading` or `error` (`status.a`, `status.b`): a moment, not the design, so it is not compared. Run it again              |
+| `kind`                             | Meaning                                                                                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `same`                             | no pixel region and no element change                                                                                                                                    |
+| `changed`                          | `sentences` say what changed; `changed` and `moved` list the pixel regions; `highlight` is an image with the changes drawn on the newer screenshot                       |
+| `added`, `removed`                 | a screen only one run has                                                                                                                                                |
+| `renamed`                          | one screen went away and one with mostly the same text came (`similarity`)                                                                                               |
+| `possible-merge`, `possible-split` | several screens became one, or one became several: a guess, not a fact                                                                                                   |
+| `not-reached`                      | a run whose flow failed or was cut off never got to this screen (`by`: `a` or `b`); it says nothing about the screen. Comparing stops there                              |
+| `status`                           | one side's capture shows `loading`, `error` or `not-found` (`status.a`, `status.b`): not the design, so it is not compared. Run it again (`not-found`: read the run log) |
 
 A plain-text example, from the sample's web runs:
 

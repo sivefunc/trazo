@@ -148,7 +148,7 @@ export async function sinceAccepted(
   const latest = new Map<string, AcceptedCapture>()
   for (const a of accepted) latest.set(`${a.screen}|${a.profile}`, a)
   const changes = new Map(base.map((c) => [c.id, c]))
-  // A loading or error capture is never the newest one compared with the accepted (spec 6.5).
+  // A loading, error or not-found capture is never the newest one compared with the accepted (spec 6.5).
   const visits = [...numbered(input.shots).values()].flat().filter((s) => isBaseline(s.status))
   for (const a of latest.values()) {
     if (!a.tree) continue
@@ -210,7 +210,7 @@ export async function computeChanges(input: ChangesInput): Promise<ModelChange[]
 
   // 1. Changed: consecutive runs that captured the screen, the same visit of the same flow. A
   // site screen is compared within runs of the same app profile: its data comes from that app.
-  // A loading or error capture is never a baseline and is not diffed (spec 6.5): it is left out,
+  // A loading, error or not-found capture is never a baseline and is not diffed (spec 6.5): it is left out,
   // so the capture before it is compared with the one after. Visits are numbered with it first,
   // so a visit keeps its number across runs.
   const visits = numbered(input.shots)

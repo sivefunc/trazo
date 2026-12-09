@@ -536,7 +536,16 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                   new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),
                   'json',
                 )
-                if (target.deepLinkGuard && filled.open !== undefined && record.result !== 'failed')
+                // Only right after a bare `open:`: a step's `do:` can leave state the
+                // reopen would lose, and its capture is not the page the probe opens. Only on an
+                // `ok` capture: a loading or error page is not turned into `not-found`.
+                if (
+                  target.deepLinkGuard &&
+                  filled.open !== undefined &&
+                  !filled.do?.length &&
+                  record.status === undefined &&
+                  record.result !== 'failed'
+                )
                   await deepLinkGuard({
                     session,
                     step: filled,

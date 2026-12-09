@@ -14,8 +14,9 @@ const shape = (v: string) => (NUMBER.test(v) ? ':n' : UUID.test(v) ? ':uuid' : v
 /**
  * The same path with every parameter given a value that cannot exist, and the route it is on
  * (`/requests/:n?tab=`), or undefined when the path has no parameter. A parameter is a path
- * segment or query value that is a number or a UUID; when there is none, each query value is one
- * (it becomes `999999999`).
+ * segment or query value that is a number or a UUID. A plain query value (`?next=%2Fhome`,
+ * `?tab=new`) is not one: a page that ignores it or falls back to a default would look the same
+ * and be marked `not-found` wrongly.
  */
 export function impossiblePath(path: string): { path: string; route: string } | undefined {
   const [rest, fragment] = splitOnce(path, '#')
@@ -26,9 +27,9 @@ export function impossiblePath(path: string): { path: string; route: string } | 
   const ids =
     segments.some((s) => impossible(s) !== undefined) ||
     entries.some(([, v]) => impossible(v) !== undefined)
-  if (!ids && entries.length === 0) return undefined
+  if (!ids) return undefined
   const out = segments.map((s) => impossible(s) ?? s).join('/')
-  const q = entries.map(([k, v]) => [k, ids ? (impossible(v) ?? v) : IMPOSSIBLE_NUMBER])
+  const q = entries.map(([k, v]) => [k, impossible(v) ?? v])
   const route = `${segments.map(shape).join('/')}${entries.length ? `?${entries.map(([k]) => `${k}=`).join('&')}` : ''}`
   const search = q.length ? `?${new URLSearchParams(q).toString()}` : ''
   return { path: `${out}${search}${fragment === undefined ? '' : `#${fragment}`}`, route }

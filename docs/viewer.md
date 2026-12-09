@@ -116,8 +116,8 @@ locally show up in the next export.
 
 When the config lists `statuses:` for a target, each capture is `ok` or shows `loading`, `error`,
 `auth-wall`, `empty-state` or `not-found` (the deep-link guard's). A status other than `ok` is a
-badge under the screen on the map and on the run page's step. A `loading` or `error` capture is
-never compared as a design change: the capture before it is compared with the one after, and it
+badge under the screen on the map and on the run page's step. A `loading`, `error` or `not-found`
+capture is never compared as a design change: the capture before it is compared with the one after, and it
 cannot be accepted.
 
 ## Routes no flow reached

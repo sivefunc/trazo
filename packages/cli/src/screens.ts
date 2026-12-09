@@ -30,7 +30,7 @@ export async function screensCommand(args: ScreensArgs): Promise<number> {
       if (args.profile !== undefined && s.profile !== args.profile) continue
       const accepted = store.accepted(s.target, s.name, s.profile)
       const all = store.captures(s.target, s.name, s.profile)
-      // A loading or error capture shows a moment, not the screen's elements (spec 6.5).
+      // A loading, error or not-found capture shows a moment, not the screen's elements (spec 6.5).
       const latest = all.filter((c) => c.result === 'ok' && c.tree && isBaseline(c.status)).at(-1)
       // One profile is one platform: the status bar is left out on phones only.
       const phone = isPhone(all[0]?.platform ?? '')

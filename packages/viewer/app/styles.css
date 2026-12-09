@@ -3870,7 +3870,7 @@ ol.steps {
   word-break: break-all;
 }
 
-/* a capture's status when not ok (spec 6.5): loading and error are never baselines */
+/* a capture's status when not ok (spec 6.5): loading, error and not-found are never baselines */
 .stat {
   display: inline-block;
   margin-left: 4px;

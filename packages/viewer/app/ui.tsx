@@ -27,7 +27,7 @@ const STATUS_TIP: Record<string, string> = {
   'auth-wall': 'The screen asked to sign in.',
   'empty-state': 'The screen had nothing to show.',
   'not-found':
-    'The same route with an id that cannot exist looks the same: likely a "not found" page.',
+    'The same route with an id that cannot exist looks the same: likely a "not found" page. Never a baseline, and not compared as a design change.',
 }
 /* what a capture shows, when it is not ok (spec 6.5) */
 export function StatusBadge({ status }: { status: string }) {

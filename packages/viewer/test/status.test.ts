@@ -45,8 +45,8 @@ const input = (shots: Shot[]) => ({
 
 // Silent if wrong: a loading screen taken as the baseline, and the next good capture reported as
 // a design change against it.
-test('a loading or error capture is never a baseline: the captures around it are compared', async () => {
-  for (const status of ['loading', 'error']) {
+test('a loading, error or not-found capture is never a baseline: the captures around it are compared', async () => {
+  for (const status of ['loading', 'error', 'not-found']) {
     const shots = [shot('r1', 'A'), shot('r2', 'L', status), shot('r3', 'A')]
     assert.deepEqual(await computeChanges(input(shots)), [])
   }

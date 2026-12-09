@@ -71,8 +71,8 @@ type NotReached = { kind: 'not-reached'; by: 'a' | 'b'; c: ScreenCapture }
 
 /**
  * One item as the output shows it. `statusOf`: what each capture shows (spec 6.5); an item names
- * it when it is not `ok`, and a `loading` or `error` capture is not diffed as a design change: a
- * changed pair with one is reported as `status`, what it is.
+ * it when it is not `ok`, and a `loading`, `error` or `not-found` capture is not diffed as a
+ * design change: a changed pair with one is reported as `status`, what it is.
  */
 function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCapture) => string) {
   const paths = (c: ScreenCapture) => ({
