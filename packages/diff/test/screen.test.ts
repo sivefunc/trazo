@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import sharp from 'sharp'
+import { maskRects } from '../src/masks.ts'
 import { diffScreen } from '../src/screen.ts'
 
 const white = (w: number, h: number) =>
@@ -76,4 +77,61 @@ test("a site's header clock and a nav link about batteries are content, not a st
   // The same tree from a phone: the status bar's clock and battery are the system's.
   const phone = await diffScreen(cap('ta', 'ios'), cap('tb', 'ios'), load)
   assert.deepEqual(phone.sentences, [])
+})
+
+test('a masked id on every list row: no row reports its text change (every match is masked)', async () => {
+  // Three article rows, each with a date that changes from run to run.
+  const list = (dates: string[]) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        role: 'group',
+        bounds: [0, 0, 400, 800],
+        children: dates.map((d, i) => ({
+          role: 'group',
+          id: 'article-row',
+          bounds: [0, 100 + i * 80, 400, 80],
+          children: [
+            {
+              role: 'text',
+              text: `Article ${i + 1}`,
+              bounds: [10, 110 + i * 80, 200, 20],
+              children: [],
+            },
+            {
+              role: 'text',
+              id: 'article-date',
+              text: d,
+              bounds: [300, 110 + i * 80, 90, 20],
+              children: [],
+            },
+          ],
+        })),
+      }),
+    )
+  const ta = list(['1 Dec', '2 Dec', '3 Dec'])
+  const tb = list(['4 Dec', '5 Dec', '6 Dec'])
+  const mask = (t: Uint8Array) =>
+    maskRects(JSON.parse(new TextDecoder().decode(t)), 400, [{ id: 'article-date' }])
+  const objects = new Map<string, Uint8Array>([
+    ['img', await white(400, 800)],
+    ['ta', ta],
+    ['tb', tb],
+  ])
+  const load = async (h: string) => objects.get(h) as Uint8Array
+  const cap = (t: string, masks: [number, number, number, number][]) => ({
+    target: 'site',
+    screen: 'articles',
+    image: 'img',
+    tree: t,
+    masks,
+    replaces: [],
+    platform: 'web',
+  })
+  assert.equal(mask(ta).length, 3)
+  const d = await diffScreen(cap('ta', mask(ta)), cap('tb', mask(tb)), load)
+  assert.deepEqual(d.tree, [])
+  assert.deepEqual(d.sentences, [])
+  // Unmasked, all three dates are reported: the test sees what the mask hides.
+  const open = await diffScreen(cap('ta', []), cap('tb', []), load)
+  assert.equal(open.tree.length, 3)
 })

@@ -46,7 +46,8 @@ an id often has no text of its own; its text is in the group under it.
 Flows are YAML files under the config's flows folder (`examples/requests/flows/<category>/`). A
 step acts on one target (`on:`), may name the screen it ends on (`screen:`), and can check where it
 landed (`landmarks:`) and what it shows (`expect:`). `mask:` lists elements or rectangles that the
-pixel diff ignores, such as a clock:
+diff ignores, such as a clock: a selector masks every element it matches (a time on each row of a
+list), in the pixels and in the text changes.
 
 ```yaml
 - on: mobile

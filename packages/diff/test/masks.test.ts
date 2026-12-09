@@ -69,3 +69,28 @@ test('a centered column at 2x: the page width wins over the column width', () =>
   // A main column that only has a sidebar on its left: its right edge is the page's.
   assert.equal(scaleOf({ role: 'group', bounds: [480, 0, 960, 900], children: [] }, 1440), 1)
 })
+
+test('a selector masks every element it matches: an id on three list rows gives three rects', () => {
+  const row = (y: number, time: string): ElementNode => ({
+    role: 'group',
+    id: 'chat-row',
+    bounds: [0, y, 390, 60],
+    children: [
+      { role: 'text', id: 'chat-time', text: time, bounds: [300, y + 20, 60, 20], children: [] },
+    ],
+  })
+  const tree: ElementNode = {
+    role: 'group',
+    bounds: [0, 0, 390, 844],
+    children: [row(100, '09:12'), row(160, '09:40'), row(220, '10:05')],
+  }
+  assert.deepEqual(maskRects(tree, 780, [{ id: 'chat-time' }]), [
+    [600, 240, 120, 40],
+    [600, 360, 120, 40],
+    [600, 480, 120, 40],
+  ])
+  // By text: every node with that text; with `{ id, text }`, the text only when the id is on none.
+  assert.equal(maskRects(tree, 780, ['09:40']).length, 1)
+  assert.equal(maskRects(tree, 780, [{ id: 'nowhere', text: '10:05' }]).length, 1)
+  assert.equal(maskRects(tree, 780, [{ id: 'chat-time', text: '10:05' }]).length, 3)
+})

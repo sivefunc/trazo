@@ -34,6 +34,26 @@ export function findBy(tree: ElementNode, selector: Selector): ElementNode | und
   return text === undefined ? undefined : find(tree, (n) => matchesText(n, text))
 }
 
+/**
+ * Every node the selector names, depth first, with `findBy`'s rule: the id's matches, or, when
+ * the id is on no node and the selector has text, the text's. For masks: a list repeats its ids.
+ */
+export function findAllBy(tree: ElementNode, selector: Selector): ElementNode[] {
+  if (typeof selector === 'string') return findAll(tree, (n) => matchesText(n, selector))
+  if ('id' in selector) {
+    const byId = findAll(tree, (n) => n.id === selector.id)
+    if (byId.length > 0 || selector.text === undefined) return byId
+  }
+  const text = selector.text
+  return text === undefined ? [] : findAll(tree, (n) => matchesText(n, text))
+}
+
+function findAll(node: ElementNode, test: (n: ElementNode) => boolean): ElementNode[] {
+  const out = test(node) ? [node] : []
+  for (const c of node.children) out.push(...findAll(c, test))
+  return out
+}
+
 function matchesText(node: ElementNode, text: string): boolean {
   return has(node.text) && norm(node.text) === norm(text)
 }

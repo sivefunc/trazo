@@ -5,7 +5,7 @@
 // in device pixels: every rectangle is scaled by `image width / screen width`.
 
 import type { MaskItem } from '@trazo/format'
-import { type ElementNode, findBy } from '@trazo/provider-api'
+import { type ElementNode, findAllBy } from '@trazo/provider-api'
 import type { Rect } from './regions.ts'
 
 export type MaskSpec = MaskItem
@@ -54,18 +54,23 @@ export function toPixels(bounds: Rect, scale: number): Rect {
 }
 
 /**
- * Each entry is a selector, found in the tree (its bounds), or a `rect` in the tree's units. A
- * selector that is not found, or a node without bounds, gives no rectangle and no error.
+ * Each entry is a selector, which masks every element it matches in the tree (a list repeats its
+ * ids: each row's time), or a `rect` in the tree's units. A selector that is not found, or a node
+ * without bounds, gives no rectangle and no error.
  */
 export function maskRects(tree: ElementNode, imageWidth: number, selectors: MaskSpec[]): Rect[] {
   const scale = scaleOf(tree, imageWidth)
   if (scale === undefined) return []
   const out: Rect[] = []
   for (const item of selectors) {
-    const bounds =
-      typeof item === 'object' && 'rect' in item ? item.rect : findBy(tree, item)?.bounds
-    if (!bounds || bounds[2] <= 0 || bounds[3] <= 0) continue
-    out.push(toPixels(bounds, scale))
+    const all =
+      typeof item === 'object' && 'rect' in item
+        ? [item.rect]
+        : findAllBy(tree, item).map((n) => n.bounds)
+    for (const bounds of all) {
+      if (!bounds || bounds[2] <= 0 || bounds[3] <= 0) continue
+      out.push(toPixels(bounds, scale))
+    }
   }
   return out
 }
