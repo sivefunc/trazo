@@ -160,7 +160,7 @@ node packages/cli/src/main.ts shot 'screen?screen=mobile/home' --out home.png --
 
 It starts the viewer on a free port, read-only, opens the view in headless Chromium at the width given
 (1280 by default, 800 px high), waits until the page says it is ready (`data-ready` on `<html>`,
-once the map is laid out and the images in sight have loaded), writes the PNG and stops both. The
+once the map is laid out and fitted to the window, and the images in sight have loaded), writes the PNG and stops both. The
 picture stays on the machine: nothing is uploaded. The view is what the address shows after `#`
 (`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole`,
 `map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The app must be built

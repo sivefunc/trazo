@@ -101,6 +101,8 @@ const KIND_COLOR: Record<string, string> = {
   'c-split': 'var(--split)',
   'c-renamed': 'var(--renamed)',
 }
+/* how long a fit moves the view, in ms */
+const FIT_MS = 550
 /* fitView keeps clear of the zoom buttons (bottom left) and the minimap (bottom right) */
 const FIT_PAD = { top: '28px', left: '56px', right: '56px', bottom: '64px' } as const
 /* with nothing picked, the map shows the first flow of the first category */
@@ -200,9 +202,7 @@ interface RouteNodeData extends Record<string, unknown> {
 }
 /* a route that may wrap after any `/` but the first, never inside a segment */
 function breakAfterSlashes(route: string) {
-  return route
-    .split(/(?<=\/)/)
-    .flatMap((part, i) => (i > 1 ? [<wbr key={i} />, part] : [part]))
+  return route.split(/(?<=\/)/).flatMap((part, i) => (i > 1 ? [<wbr key={i} />, part] : [part]))
 }
 /* a listed route that no step reached: a gray placeholder with its route (spec 6.9, coverage) */
 const RouteNode = memo(function RouteNode({ data: d }: NodeProps<Node<RouteNodeData>>) {
@@ -495,8 +495,12 @@ function MapInner() {
 
   const pendingFit = useRef<Fit | null>(whole ? 'first' : 'all')
   const [fitTick, bump] = useReducer((x: number) => x + 1, 0)
+  /* a fit is asked for or still moving the view: the page says it is busy (`data-busy`), so
+     `trazo shot` does not picture the canvas before the nodes are in view */
+  const [fitting, setFitting] = useState(true)
   const requestFit = useCallback((f: Fit) => {
     pendingFit.current = f
+    setFitting(true)
     bump()
   }, [])
   /* the canvas changed size (a resized window, a phone turned): fit again once it settles, when
@@ -572,15 +576,19 @@ function MapInner() {
       }
       pendingFit.current = null
       if (!want?.length)
-        rf.fitView({ padding: FIT_PAD, maxZoom: 0.9, minZoom: 0.05, duration: 550 })
+        rf.fitView({ padding: FIT_PAD, maxZoom: 0.9, minZoom: 0.05, duration: FIT_MS })
       else
         rf.fitView({
           nodes: ids.map((id) => ({ id })),
           padding: FIT_PAD,
           maxZoom: zoom?.[1] ?? 0.9,
           minZoom: zoom?.[0] ?? 0.05,
-          duration: 550,
+          duration: FIT_MS,
         })
+      // Calm once the move has ended, unless another fit was asked for meanwhile.
+      window.setTimeout(() => {
+        if (!pendingFit.current) setFitting(false)
+      }, FIT_MS + 100)
     }
     t = window.setTimeout(tick, 30)
     return () => clearTimeout(t)
@@ -954,7 +962,7 @@ function MapInner() {
         </div>
 
         <div className="canvas" ref={wrap}>
-          {!ready && <span data-busy="map" hidden />}
+          {(!ready || fitting) && <span data-busy="map" hidden />}
           {!scene && (
             <div className="empty" style={{ paddingTop: 80 }}>
               Laying out the map…
