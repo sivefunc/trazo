@@ -44,6 +44,7 @@ export interface Step {
   mask?: MaskItem[] // stored
   replaces?: string[] // stored
   use?: string // run another flow inline; a `use:` step has no other key but `only:`
+  localStorage?: Record<string, string> // web only: written to the page's storage before `open`
   at: { file: string; line: number; col: number } // filled by the parser
 }
 
@@ -53,6 +54,7 @@ export interface Flow {
   description?: string
   category: string // the folder under the flows folder; "" at the top
   from?: { flow: string; screen: string }
+  environments?: string[] // the environments it may run on besides the default
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes
@@ -68,6 +70,20 @@ export interface TargetConfig {
   web?: string
   url?: string // site and backend: base URL
   viewport?: { width: number; height: number } // web only; app default 390x844, site default 1440x900
+  build?: { ios?: string; android?: string } // app only: the .app and .apk installed when a session starts
+}
+
+/** A value an environment gives to every flow: text, or read from an environment variable (a secret). */
+export type ValueSource = string | { fromEnv: string }
+
+/** One environment of the config (spec 6.1): what it changes for a run. */
+export interface EnvironmentConfig {
+  name: string
+  default: boolean
+  protected: boolean // production-like: never the default; a flow must list it, and `--env` must name it
+  servers?: string[] // names from the top `servers:`; undefined = all of them
+  values: Record<string, ValueSource>
+  targets: Record<string, Partial<Omit<TargetConfig, 'name' | 'kind'>>> // overrides of existing targets
 }
 
 /**
@@ -97,6 +113,7 @@ export interface Config {
   providers: Record<Platform, string> // default ios/android "maestro", web "playwright"
   repos: Record<string, string> // name -> folder (relative to the config); commits recorded per run
   servers?: ServerConfig[] // started if `ready` does not answer
+  environments?: Record<string, EnvironmentConfig>
 }
 
 export interface Diagnostic {

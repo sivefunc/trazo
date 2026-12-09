@@ -6,9 +6,9 @@ import { checkYaml, type Pos, positionOf } from './check.ts'
 import type { Config, Diagnostic, Flow, Step } from './types.ts'
 
 // Where `name:` and `from:` sit in each parsed flow, for diagnostics that are not about a step.
-const positions = new WeakMap<Flow, { name: Pos; from?: Pos }>()
+const positions = new WeakMap<Flow, { name: Pos; from?: Pos; environments?: Pos[] }>()
 
-export function flowPositions(flow: Flow): { name: Pos; from?: Pos } {
+export function flowPositions(flow: Flow): { name: Pos; from?: Pos; environments?: Pos[] } {
   return positions.get(flow) ?? { name: { line: 1, col: 1 } }
 }
 
@@ -27,6 +27,7 @@ interface RawFlow {
   title: string
   description?: string
   from?: string
+  environments?: string[]
   steps: Omit<Step, 'at'>[]
 }
 
@@ -61,7 +62,13 @@ export function parseFlow(
     hash: createHash('sha256').update(bytes).digest('hex'),
   }
   if (raw.description !== undefined) flow.description = raw.description
-  const pos: { name: Pos; from?: Pos } = { name: positionOf(doc, lines, ['name']) }
+  const pos: { name: Pos; from?: Pos; environments?: Pos[] } = {
+    name: positionOf(doc, lines, ['name']),
+  }
+  if (raw.environments !== undefined) {
+    flow.environments = raw.environments
+    pos.environments = raw.environments.map((_, i) => positionOf(doc, lines, ['environments', i]))
+  }
   if (raw.from !== undefined) {
     const at = raw.from.lastIndexOf('@')
     flow.from = { flow: raw.from.slice(0, at), screen: raw.from.slice(at + 1) }

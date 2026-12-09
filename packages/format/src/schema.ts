@@ -143,6 +143,11 @@ const stepKeys = {
   mask: { type: 'array', items: maskItem, minItems: 1 },
   replaces: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
   use: { type: 'string', pattern: kebab },
+  localStorage: {
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    minProperties: 1,
+  },
 } as const
 
 const step = {
@@ -179,36 +184,94 @@ export const flowSchema = {
       type: 'string',
       pattern: '^[a-z0-9]+(-[a-z0-9]+)*@[^@\\s]+$',
     },
+    environments: {
+      type: 'array',
+      items: {
+        description: 'an environment name is kebab-case, such as `staging`',
+        type: 'string',
+        pattern: kebab,
+      },
+      minItems: 1,
+      uniqueItems: true,
+    },
     steps: { type: 'array', items: step, minItems: 1 },
   },
   required: ['name', 'title', 'steps'],
   additionalProperties: false,
 } as const
 
+// What a target says, but `kind`: an environment overrides these (`targets:` in an environment).
+const targetKeys = {
+  ios: { type: 'string', minLength: 1 },
+  android: { type: 'string', minLength: 1 },
+  scheme: { type: 'string', minLength: 1 },
+  web: { type: 'string', minLength: 1 },
+  url: { type: 'string', minLength: 1 },
+  viewport: {
+    type: 'object',
+    properties: {
+      width: { type: 'integer', minimum: 1 },
+      height: { type: 'integer', minimum: 1 },
+    },
+    required: ['width', 'height'],
+    additionalProperties: false,
+  },
+  build: {
+    description: 'a `build` names the iOS `.app` and the Android `.apk` to install',
+    type: 'object',
+    properties: {
+      ios: { type: 'string', minLength: 1 },
+      android: { type: 'string', minLength: 1 },
+    },
+    additionalProperties: false,
+    minProperties: 1,
+  },
+} as const
+
 const target = {
   type: 'object',
-  properties: {
-    kind: { enum: ['app', 'site', 'backend'] },
-    ios: { type: 'string', minLength: 1 },
-    android: { type: 'string', minLength: 1 },
-    scheme: { type: 'string', minLength: 1 },
-    web: { type: 'string', minLength: 1 },
-    url: { type: 'string', minLength: 1 },
-    viewport: {
-      type: 'object',
-      properties: {
-        width: { type: 'integer', minimum: 1 },
-        height: { type: 'integer', minimum: 1 },
-      },
-      required: ['width', 'height'],
-      additionalProperties: false,
-    },
-  },
+  properties: { kind: { enum: ['app', 'site', 'backend'] }, ...targetKeys },
   required: ['kind'],
   additionalProperties: false,
   if: { type: 'object', properties: { kind: { enum: ['site', 'backend'] } } },
   // biome-ignore lint/suspicious/noThenProperty: `then` is a JSON Schema keyword here.
   then: { type: 'object', required: ['url'] },
+} as const
+
+const valueSource = {
+  description: 'a value is text, or `{ fromEnv: NAME }` to read it from an environment variable',
+  type: ['string', 'object'],
+  properties: {
+    fromEnv: {
+      description: 'a variable name is upper-case letters, digits and `_`, such as `APP_PIN`',
+      type: 'string',
+      pattern: '^[A-Z_][A-Z0-9_]*$',
+    },
+  },
+  required: ['fromEnv'],
+  additionalProperties: false,
+} as const
+
+const environment = {
+  type: 'object',
+  properties: {
+    default: { type: 'boolean' },
+    protected: { type: 'boolean' },
+    servers: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
+    values: {
+      type: 'object',
+      propertyNames: {
+        description: 'a value name is letters, digits and `_`, and does not start with a digit',
+        pattern: valueName,
+      },
+      additionalProperties: valueSource,
+    },
+    targets: {
+      type: 'object',
+      additionalProperties: { type: 'object', properties: targetKeys, additionalProperties: false },
+    },
+  },
+  additionalProperties: false,
 } as const
 
 export const configSchema = {
@@ -238,6 +301,15 @@ export const configSchema = {
       additionalProperties: false,
     },
     repos: { type: 'object', additionalProperties: { type: 'string', minLength: 1 } },
+    environments: {
+      type: 'object',
+      propertyNames: {
+        description: 'an environment name is kebab-case, such as `staging`',
+        pattern: kebab,
+      },
+      additionalProperties: environment,
+      minProperties: 1,
+    },
     servers: {
       type: 'array',
       items: {

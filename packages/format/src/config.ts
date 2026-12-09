@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { checkYaml } from './check.ts'
-import type { Config, Diagnostic, Platform, ServerConfig, TargetConfig } from './types.ts'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { checkYaml, keyPosition, positionOf } from './check.ts'
+import type {
+  Config,
+  Diagnostic,
+  EnvironmentConfig,
+  Platform,
+  ServerConfig,
+  TargetConfig,
+  ValueSource,
+} from './types.ts'
 
 export class ConfigError extends Error {
   diagnostics: Diagnostic[]
@@ -12,6 +21,8 @@ export class ConfigError extends Error {
   }
 }
 
+type RawEnvironment = Partial<Omit<EnvironmentConfig, 'name'>>
+
 interface RawConfig {
   flows?: string
   store?: string
@@ -19,6 +30,23 @@ interface RawConfig {
   providers?: Partial<Record<Platform, string>>
   repos?: Record<string, string>
   servers?: ServerConfig[]
+  environments?: Record<string, RawEnvironment>
+}
+
+/** `~/x` → the home folder's `x`; any other path as it is. */
+export function expandHome(path: string): string {
+  return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
+}
+
+/** A target's `build` paths: `~/` expanded, then made absolute from the config's folder. */
+function builds(
+  build: NonNullable<TargetConfig['build']>,
+  dir: string,
+): NonNullable<TargetConfig['build']> {
+  const out: NonNullable<TargetConfig['build']> = {}
+  if (build.ios !== undefined) out.ios = resolve(dir, expandHome(build.ios))
+  if (build.android !== undefined) out.android = resolve(dir, expandHome(build.android))
+  return out
 }
 
 /** Reads `flows.config.yaml` and fills the defaults. Throws a ConfigError with diagnostics. */
@@ -39,20 +67,197 @@ export function loadConfig(file: string): Config {
       },
     ])
   }
-  const { data, diagnostics } = checkYaml(text, path, 'config')
+  const { data, doc, lines, diagnostics } = checkYaml(text, path, 'config')
   if (diagnostics.length > 0) throw new ConfigError(diagnostics)
   const raw = data as RawConfig
+  const dir = dirname(path)
+
+  // What the schema cannot say: each one points at its key.
+  const errors: Diagnostic[] = []
+  const add = (at: (string | number)[], key: string | undefined, code: string, message: string) => {
+    const pos =
+      key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
+    errors.push({ file: path, ...pos, severity: 'error', code, message })
+  }
+  for (const [name, t] of Object.entries(raw.targets))
+    if (t.build !== undefined && t.kind !== 'app')
+      add(
+        ['targets', name],
+        'build',
+        'build-kind',
+        `\`build:\` is for app targets, and \`${name}\` is ${t.kind === 'site' ? 'a site' : 'a backend'}.`,
+      )
+  const envs = Object.entries(raw.environments ?? {})
+  if (envs.length > 0) {
+    const defaults = envs.filter(([, e]) => e.default === true)
+    if (defaults.length === 0)
+      add(
+        [],
+        'environments',
+        'env-default',
+        'One environment needs `default: true`: the one a run uses without `--env`.',
+      )
+    for (const [name] of defaults.slice(1))
+      add(
+        ['environments', name],
+        'default',
+        'env-default',
+        `Only one environment can be the default; \`${defaults[0]?.[0]}\` already is.`,
+      )
+    const servers = new Set((raw.servers ?? []).map((s) => s.name))
+    for (const [name, e] of envs) {
+      if (e.default === true && e.protected === true)
+        add(
+          ['environments', name],
+          'protected',
+          'env-protected-default',
+          `The environment \`${name}\` is protected, so it cannot be the default: a protected one runs only when \`--env\` names it.`,
+        )
+      for (const [i, server] of (e.servers ?? []).entries())
+        if (!servers.has(server))
+          add(
+            ['environments', name, 'servers', i],
+            undefined,
+            'env-server',
+            `There is no server named \`${server}\` in \`servers:\`.`,
+          )
+      for (const [target, override] of Object.entries(e.targets ?? {})) {
+        const t = raw.targets[target]
+        if (!t)
+          add(
+            ['environments', name, 'targets'],
+            target,
+            'env-target',
+            `There is no target named \`${target}\`; an environment changes targets, it cannot add one.`,
+          )
+        else if (override.build !== undefined && t.kind !== 'app')
+          add(
+            ['environments', name, 'targets', target],
+            'build',
+            'build-kind',
+            `\`build:\` is for app targets, and \`${target}\` is ${t.kind === 'site' ? 'a site' : 'a backend'}.`,
+          )
+      }
+    }
+  }
+  if (errors.length > 0) throw new ConfigError(errors)
+
   const targets: Record<string, TargetConfig> = {}
-  for (const [name, t] of Object.entries(raw.targets)) targets[name] = { name, ...t }
+  for (const [name, t] of Object.entries(raw.targets)) {
+    targets[name] = { name, ...t }
+    if (t.build) targets[name].build = builds(t.build, dir)
+  }
+  const repos: Record<string, string> = {}
+  for (const [name, folder] of Object.entries(raw.repos ?? {})) repos[name] = expandHome(folder)
   const config: Config = {
     file: path,
-    dir: dirname(path),
+    dir,
     flows: raw.flows ?? 'flows',
-    store: raw.store ?? '.trazo',
+    store: expandHome(raw.store ?? '.trazo'),
     targets,
     providers: { ios: 'maestro', android: 'maestro', web: 'playwright', ...raw.providers },
-    repos: raw.repos ?? {},
+    repos,
   }
   if (raw.servers) config.servers = raw.servers
+  if (envs.length > 0) {
+    config.environments = {}
+    for (const [name, e] of envs) {
+      const env: EnvironmentConfig = {
+        name,
+        default: e.default ?? false,
+        protected: e.protected ?? false,
+        values: e.values ?? {},
+        targets: {},
+      }
+      if (e.servers) env.servers = e.servers
+      for (const [target, override] of Object.entries(e.targets ?? {})) {
+        env.targets[target] = { ...override }
+        if (override.build) env.targets[target].build = builds(override.build, dir)
+      }
+      config.environments[name] = env
+    }
+  }
   return config
+}
+
+/** The config as one environment sees it: its targets, its servers and its own store folder. */
+export interface Selected {
+  config: Config
+  env?: string // undefined when the config has no environments
+  storeDir: string // absolute: <store>/<env>, or <store> without environments
+}
+
+/**
+ * Picks an environment (`name`, or the default when undefined) and applies its targets and
+ * servers. Throws with a plain sentence on an unknown name, or on a name when the config has no
+ * environments. The config passed in is not changed.
+ */
+export function selectEnvironment(config: Config, name: string | undefined): Selected {
+  if (!config.environments) {
+    if (name !== undefined) throw new Error('This config has no environments; leave out --env.')
+    return { config, storeDir: resolve(config.dir, config.store) }
+  }
+  const all = Object.values(config.environments)
+  const env = name === undefined ? all.find((e) => e.default) : config.environments[name]
+  if (!env)
+    throw new Error(
+      `There is no environment named \`${name}\`; the config has ${all.map((e) => `\`${e.name}\``).join(', ')}.`,
+    )
+  const targets: Record<string, TargetConfig> = {}
+  for (const [key, target] of Object.entries(config.targets)) {
+    const override = env.targets[key]
+    if (!override) {
+      targets[key] = target
+      continue
+    }
+    const merged: TargetConfig = { ...target, ...override }
+    if (target.build || override.build) merged.build = { ...target.build, ...override.build }
+    targets[key] = merged
+  }
+  const store = join(config.store, env.name)
+  const applied: Config = { ...config, targets, store }
+  if (config.servers && env.servers)
+    applied.servers = config.servers.filter((s) => env.servers?.includes(s.name))
+  return { config: applied, env: env.name, storeDir: resolve(config.dir, store) }
+}
+
+/** Below this length a secret is refused: masking is by value, and a short one hides common text. */
+export const SECRET_MIN = 8
+
+export interface Applied extends Selected {
+  values: Record<string, string> // known to every flow from its first step, as if saved
+  secrets: Map<string, string> // a `fromEnv` value -> its variable's name, for masking
+}
+
+/**
+ * The config as one environment sees it, with its values read. Throws with a plain sentence on
+ * an unknown name, a missing variable, or a secret too short to mask.
+ */
+export function applyEnvironment(
+  config: Config,
+  name: string | undefined,
+  getenv: (key: string) => string | undefined = (k) => process.env[k],
+): Applied {
+  const selected = selectEnvironment(config, name)
+  const values: Record<string, string> = {}
+  const secrets = new Map<string, string>()
+  const env = selected.env === undefined ? undefined : config.environments?.[selected.env]
+  for (const [key, source] of Object.entries<ValueSource>(env?.values ?? {})) {
+    if (typeof source === 'string') {
+      values[key] = source
+      continue
+    }
+    const v = getenv(source.fromEnv)
+    if (v === undefined || v === '')
+      throw new Error(
+        `The environment \`${selected.env}\` reads the value \`${key}\` from the variable ${source.fromEnv}, which is not set.`,
+      )
+    if (v.length < SECRET_MIN)
+      throw new Error(
+        `The variable ${source.fromEnv} (the value \`${key}\`) has ${v.length} characters; a secret needs at least ${SECRET_MIN}, because the run log hides it by its text and a short one would hide every match of it.`,
+      )
+    values[key] = v
+    secrets.set(v, source.fromEnv)
+  }
+  return { ...selected, values, secrets }
 }

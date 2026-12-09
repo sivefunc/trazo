@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -158,5 +160,77 @@ test('duplicate flow names are reported on both files', () => {
       code: 'duplicate-name',
       message: 'The flow name `dup` is also used by flows/dup-a.flow.yaml.',
     },
+  ])
+})
+
+// Environments and `localStorage:`, on a project written to a temp folder.
+function check(configYaml: string, flows: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-validate-'))
+  try {
+    writeFileSync(join(dir, 'flows.config.yaml'), configYaml)
+    mkdirSync(join(dir, 'flows'))
+    for (const [name, yaml] of Object.entries(flows))
+      writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), yaml)
+    const cfg = loadConfig(join(dir, 'flows.config.yaml'))
+    const got = loadFlows(cfg)
+    const web: ProviderCaps = { ...playwright, actions: [...playwright.actions, 'localStorage'] }
+    return [
+      ...got.diagnostics,
+      ...validate(cfg, got.flows, { ios: maestro, android: maestro, web }),
+    ].map((d) => `${basename(d.file)}:${d.line} ${d.code} ${d.message}`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const envConfig = `targets:
+  mobile: { kind: app, web: http://127.0.0.1:8081 }
+  site: { kind: site, url: http://127.0.0.1:4010 }
+  api: { kind: backend, url: http://127.0.0.1:4010/api }
+environments:
+  local: { default: true, values: { user: a@example.test, token: t } }
+  staging: { values: { user: { fromEnv: STAGING_USER } } }
+`
+
+test("a flow's environment that does not exist is an error on its line", () => {
+  assert.deepEqual(
+    check(envConfig, {
+      f: 'name: f\ntitle: F\nenvironments: [staging, nowhere]\nsteps:\n  - on: api\n    run: "true"\n',
+    }),
+    ['f.flow.yaml:3 environment There is no environment named `nowhere` in the config.'],
+  )
+})
+
+test('localStorage: on a site, on a web-only app step, and nowhere else', () => {
+  const flow = (steps: string) => `name: f\ntitle: F\nsteps:\n${steps}`
+  assert.deepEqual(
+    check(envConfig, {
+      f: flow(
+        `  - on: site\n    localStorage: { token: "\${token}" }\n    open: /\n  - on: mobile\n    only: [web]\n    localStorage: { token: "\${token}" }\n`,
+      ),
+    }),
+    [],
+  )
+  assert.deepEqual(
+    check(envConfig, {
+      f: flow(
+        '  - on: mobile\n    screen: home\n    localStorage: { token: x }\n  - on: api\n    run: "true"\n    localStorage: { token: x }\n',
+      ),
+    }),
+    [
+      'f.flow.yaml:6 action `localStorage` is not supported by the `maestro` provider (ios, android); limit the step with `only:`.',
+      'f.flow.yaml:9 backend-key `localStorage:` does not work on `api`, a backend target.',
+    ],
+  )
+})
+
+test('a value every environment of the flow gives counts as saved; one that some lack does not', () => {
+  const uses = (envs: string) =>
+    `name: f\ntitle: F\n${envs}steps:\n  - on: api\n    run: echo \${user}\n  - on: api\n    run: echo \${token}\n`
+  // Only on the default: both values are given.
+  assert.deepEqual(check(envConfig, { f: uses('') }), [])
+  // Also on staging, which gives `user` but not `token`.
+  assert.deepEqual(check(envConfig, { f: uses('environments: [staging]\n') }), [
+    'f.flow.yaml:8 value-before-save The value `token` is used before any earlier step saves it.',
   ])
 })

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ConfigError, type Diagnostic, loadConfig } from '../src/index.ts'
+import {
+  applyEnvironment,
+  ConfigError,
+  type Diagnostic,
+  loadConfig,
+  selectEnvironment,
+} from '../src/index.ts'
 
 /** The config with one server whose `ready:` is the given YAML; its diagnostics, or the config. */
 function withReady(ready: string) {
@@ -62,4 +68,190 @@ test('a bad `ready` object is refused, each key with its own message', () => {
   assert.deepEqual(messages('{ url: http://x/, body: ok }'), [
     'Unknown key `body` in server 1, `ready`.',
   ])
+})
+
+// Environments (spec 6.1): a config file in a temp folder, loaded; its config or its diagnostics.
+function load(yaml: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-env-'))
+  try {
+    const file = join(dir, 'flows.config.yaml')
+    writeFileSync(file, yaml)
+    try {
+      return { dir, config: loadConfig(file), diagnostics: [] as Diagnostic[] }
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e
+      return { dir, config: undefined, diagnostics: e.diagnostics }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const twoEnvs = `store: .trazo
+servers:
+  - { name: api, command: node api.ts, ready: http://127.0.0.1:4010/ }
+  - { name: web, command: node web.ts, ready: http://127.0.0.1:8081/ }
+targets:
+  mobile: { kind: app, web: http://127.0.0.1:8081, build: { ios: builds/App.app, android: builds/app.apk } }
+  api: { kind: backend, url: http://127.0.0.1:4010/api }
+environments:
+  local:
+    default: true
+    values: { pin: '123456' }
+  staging:
+    servers: [api]
+    values: { user: { fromEnv: TRAZO_TEST_USER }, pin: { fromEnv: TRAZO_TEST_PIN } }
+    targets:
+      mobile: { web: http://127.0.0.1:9000, build: { android: other/app.apk } }
+  live:
+    protected: true
+    servers: []
+`
+
+const env = (vars: Record<string, string>) => (k: string) => vars[k]
+
+test('an environment overrides one target and leaves the others as they are', () => {
+  const { config, dir } = load(twoEnvs)
+  assert.ok(config)
+  const applied = applyEnvironment(
+    config,
+    'staging',
+    env({ TRAZO_TEST_USER: 'someone@example.test', TRAZO_TEST_PIN: '12345678' }),
+  )
+  assert.equal(applied.config.targets.mobile?.web, 'http://127.0.0.1:9000')
+  // `build` is merged per key: the iOS build stays, the Android one is the environment's.
+  assert.deepEqual(applied.config.targets.mobile?.build, {
+    ios: join(dir, 'builds/App.app'),
+    android: join(dir, 'other/app.apk'),
+  })
+  assert.equal(applied.config.targets.api, config.targets.api)
+  // The config passed in is not changed.
+  assert.equal(config.targets.mobile?.web, 'http://127.0.0.1:8081')
+})
+
+test("an environment's servers: left out is all of them, a list keeps those, [] keeps none", () => {
+  const { config } = load(twoEnvs)
+  assert.ok(config)
+  const names = (name: string | undefined) =>
+    selectEnvironment(config, name).config.servers?.map((s) => s.name)
+  assert.deepEqual(names(undefined), ['api', 'web'])
+  assert.deepEqual(names('staging'), ['api'])
+  assert.deepEqual(names('live'), [])
+})
+
+test('fromEnv values are read, listed as secrets, and refused when missing or short', () => {
+  const { config } = load(twoEnvs)
+  assert.ok(config)
+  const applied = applyEnvironment(
+    config,
+    'staging',
+    env({ TRAZO_TEST_USER: 'someone@example.test', TRAZO_TEST_PIN: '12345678' }),
+  )
+  assert.deepEqual(applied.values, { user: 'someone@example.test', pin: '12345678' })
+  assert.deepEqual(
+    [...applied.secrets],
+    [
+      ['someone@example.test', 'TRAZO_TEST_USER'],
+      ['12345678', 'TRAZO_TEST_PIN'],
+    ],
+  )
+  assert.throws(
+    () => applyEnvironment(config, 'staging', env({ TRAZO_TEST_USER: 'someone@example.test' })),
+    /reads the value `pin` from the variable TRAZO_TEST_PIN, which is not set/,
+  )
+  // A 4-digit secret would hide every `1234` in the log: refused when the environment loads.
+  assert.throws(
+    () =>
+      applyEnvironment(
+        config,
+        'staging',
+        env({ TRAZO_TEST_USER: 'someone@example.test', TRAZO_TEST_PIN: '1234' }),
+      ),
+    /TRAZO_TEST_PIN \(the value `pin`\) has 4 characters; a secret needs at least 8/,
+  )
+  // Plain values are no secrets.
+  const local = applyEnvironment(config, undefined, env({}))
+  assert.deepEqual(local.values, { pin: '123456' })
+  assert.equal(local.secrets.size, 0)
+})
+
+test('each environment has its own store folder; the default is used without a name', () => {
+  const { config, dir } = load(twoEnvs)
+  assert.ok(config)
+  const local = selectEnvironment(config, undefined)
+  assert.equal(local.env, 'local')
+  assert.equal(local.storeDir, join(dir, '.trazo', 'local'))
+  assert.equal(selectEnvironment(config, 'live').storeDir, join(dir, '.trazo', 'live'))
+  assert.throws(() => selectEnvironment(config, 'nowhere'), /no environment named `nowhere`/)
+})
+
+test('a config without environments is returned as it is, and refuses a name', () => {
+  const { config, dir } = load(
+    'targets:\n  api: { kind: backend, url: http://127.0.0.1:4010/api }\n',
+  )
+  assert.ok(config)
+  const applied = applyEnvironment(config, undefined, env({}))
+  assert.equal(applied.config, config)
+  assert.equal(applied.env, undefined)
+  assert.equal(applied.storeDir, join(dir, '.trazo'))
+  assert.throws(() => applyEnvironment(config, 'local'), /no environments; leave out --env/)
+})
+
+test('`~/` paths in store, repos and build start at the home folder', () => {
+  const { config, dir } = load(`store: ~/trazo-store
+repos: { app: ~/code/app, here: .. }
+targets:
+  mobile: { kind: app, build: { ios: ~/builds/App.app, android: out/app.apk } }
+`)
+  assert.ok(config)
+  assert.equal(config.store, join(homedir(), 'trazo-store'))
+  assert.deepEqual(config.repos, { app: join(homedir(), 'code/app'), here: '..' })
+  assert.deepEqual(config.targets.mobile?.build, {
+    ios: join(homedir(), 'builds/App.app'),
+    android: join(dir, 'out/app.apk'),
+  })
+})
+
+test('environment errors the schema cannot see, each on its line', () => {
+  const lines = (yaml: string) =>
+    load(yaml).diagnostics.map((d) => `${d.line}:${d.col} ${d.code} ${d.message}`)
+  const head = `servers:
+  - { name: api, command: node api.ts, ready: http://127.0.0.1:4010/ }
+targets:
+  site: { kind: site, url: http://127.0.0.1:4010/ }
+environments:
+`
+  assert.deepEqual(lines(`${head}  a: { values: { x: y } }\n`), [
+    '5:1 env-default One environment needs `default: true`: the one a run uses without `--env`.',
+  ])
+  assert.deepEqual(lines(`${head}  a: { default: true }\n  b: { default: true }\n`), [
+    '7:8 env-default Only one environment can be the default; `a` already is.',
+  ])
+  assert.deepEqual(lines(`${head}  a: { default: true, protected: true }\n`), [
+    '6:23 env-protected-default The environment `a` is protected, so it cannot be the default: a protected one runs only when `--env` names it.',
+  ])
+  assert.deepEqual(
+    lines(
+      `${head}  a:\n    default: true\n    servers: [api, web]\n    targets:\n      nope: { url: http://x/ }\n      site: { build: { ios: a.app } }\n`,
+    ),
+    [
+      '8:20 env-server There is no server named `web` in `servers:`.',
+      '10:7 env-target There is no target named `nope`; an environment changes targets, it cannot add one.',
+      '11:15 build-kind `build:` is for app targets, and `site` is a site.',
+    ],
+  )
+  assert.deepEqual(
+    lines('targets:\n  api: { kind: backend, url: http://x/, build: { android: a.apk } }\n'),
+    ['2:41 build-kind `build:` is for app targets, and `api` is a backend.'],
+  )
+  // The schema: a fromEnv name is upper case, and an environment takes no unknown key.
+  assert.deepEqual(
+    load(
+      `${head}  a: { default: true, values: { x: { fromEnv: lower } }, extra: 1 }\n`,
+    ).diagnostics.map((d) => d.message),
+    [
+      'Environment `a`, value `x`, `fromEnv` is not valid: a variable name is upper-case letters, digits and `_`, such as `APP_PIN`.',
+      'Unknown key `extra` in environment `a`.',
+    ],
+  )
 })

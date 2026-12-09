@@ -95,7 +95,7 @@ function locate(doc: Document, path: (string | number)[]): Located {
   return { node: node as Located['node'], key }
 }
 
-function keyPosition(doc: Document, lines: LineCounter, path: string[], name: string): Pos {
+export function keyPosition(doc: Document, lines: LineCounter, path: string[], name: string): Pos {
   const found = locate(doc, path)
   const map = found.node
   if (isMap(map)) {
@@ -203,6 +203,8 @@ const mapLabels: Record<string, string> = {
   targets: 'target',
   save: 'saved value',
   repos: 'repo',
+  environments: 'environment',
+  values: 'value',
 }
 
 /** "step 3, action 1, `type`, `into`" for /steps/2/do/0/type/into. */

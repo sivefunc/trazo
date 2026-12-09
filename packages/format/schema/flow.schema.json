@@ -21,6 +21,16 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[^@\\s]+$"
     },
+    "environments": {
+      "type": "array",
+      "items": {
+        "description": "an environment name is kebab-case, such as `staging`",
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "steps": {
       "type": "array",
       "items": {
@@ -427,6 +437,13 @@
           "use": {
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "localStorage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "minProperties": 1
           }
         },
         "additionalProperties": false,

@@ -68,7 +68,7 @@ export function valuesUsed(step: Step): string[] {
   return [...names]
 }
 
-const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask'] as const
+const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask', 'localStorage'] as const
 const backendOnly = ['call', 'run'] as const
 
 /**
@@ -135,8 +135,19 @@ export function validate(
         )
       }
     }
+    for (const [i, env] of (flow.environments ?? []).entries()) {
+      if (config.environments?.[env]) continue
+      add(
+        { file: flow.file, ...(pos.environments?.[i] ?? pos.name) },
+        'error',
+        'environment',
+        config.environments
+          ? `There is no environment named \`${env}\` in the config.`
+          : `The config has no environments, so \`environments:\` names one that does not exist: \`${env}\`.`,
+      )
+    }
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
-    checkValues(flow, flows, add)
+    checkValues(flow, flows, add, givenValues(flow, config))
   }
   return out
 }
@@ -246,11 +257,12 @@ function checkStep(
     target.kind === 'site' ? (platforms.length > 0 ? ['web'] : []) : platforms
   const actions = new Set<string>((step.do ?? []).map(actionKind))
   if (step.open !== undefined) actions.add('open')
+  if (step.localStorage !== undefined) actions.add('localStorage')
   const kinds = new Set(selectorsOf(step).flatMap(selectorKinds))
   for (const action of actions) {
     const missing = runOn.filter((p) => !providers[p].actions.includes(action))
     const index = (step.do ?? []).findIndex((a) => actionKind(a) === action)
-    const path = action === 'open' && index === -1 ? ['open'] : ['do', index]
+    const path = index === -1 ? [action] : ['do', index]
     if (missing.length > 0)
       add(
         keyAt(step.at, path),
@@ -324,8 +336,20 @@ function selectorsOf(step: Step): Selector[] {
   return out
 }
 
+/**
+ * The values every environment the flow may run on gives (the default, and those it lists): they
+ * count as saved before its first step. None without environments.
+ */
+function givenValues(flow: Flow, config: Config): string[] {
+  const envs = Object.values(config.environments ?? {}).filter(
+    (e) => (e.default && !e.protected) || flow.environments?.includes(e.name),
+  )
+  if (envs.length === 0) return []
+  return Object.keys(envs[0]?.values ?? {}).filter((name) => envs.every((e) => name in e.values))
+}
+
 /** `${name}` used before any earlier step saves it, in resolved order, per platform. */
-function checkValues(flow: Flow, flows: Map<string, Flow>, add: Add): void {
+function checkValues(flow: Flow, flows: Map<string, Flow>, add: Add, given: string[]): void {
   const seen = new Map<
     string,
     { at: Step['at']; name: string; ran: Set<Platform>; failed: Set<Platform> }
@@ -345,7 +369,7 @@ function checkValues(flow: Flow, flows: Map<string, Flow>, add: Add): void {
       }
       return
     }
-    const saved = new Set<string>()
+    const saved = new Set<string>(given)
     for (const step of steps) {
       for (const name of valuesUsed(step)) {
         const key = `${step.at.file}:${step.at.line}:${step.at.col}:${name}`
