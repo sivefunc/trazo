@@ -207,13 +207,14 @@ class PhoneSession implements Session {
   }
 
   /**
-   * A fresh copy of each file the step uploads, written now in the run folder: the photo library
+   * A fresh copy for each upload in the step, written now in the run folder: the photo library
    * dates a photo by its file, and the picker takes the newest, so the copy must be the newest.
+   * The step compiles its uploads in order, so each call hands out the next copy of that file.
    */
   private async media(step: ResolvedStep): Promise<(file: string) => string> {
     const { configDir, runDir } = this.setup
     const copies = await freshCopies(step, configDir, runDir, () => ++this.copies)
-    return (file) => copies.get(file) ?? resolvePath(configDir, file)
+    return (file) => copies.get(file)?.shift() ?? resolvePath(configDir, file)
   }
 
   private async poll(of: Selector, equals: string, timeout: number): Promise<string> {

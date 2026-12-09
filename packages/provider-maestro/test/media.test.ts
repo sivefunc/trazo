@@ -34,12 +34,41 @@ test('each uploaded file gets a fresh copy, newer than the file, in the run fold
     }
     const before = Date.now()
     const copies = await freshCopies(step, dir, join(dir, 'run'), () => ++n)
-    const copy = copies.get('fixtures/window.png') as string
-    assert.match(copy, /run\/media\/\d+-1\.png$/)
-    assert.equal(readFileSync(copy, 'utf8'), 'png bytes')
-    assert.ok(statSync(copy).mtimeMs >= before - 1000, 'the copy is dated now')
-    assert.ok(statSync(copy).birthtimeMs >= before - 1000, 'and was born now')
+    const [copy] = copies.get('fixtures/window.png') as string[]
+    assert.match(copy as string, /run\/media\/\d+-1\.png$/)
+    assert.equal(readFileSync(copy as string, 'utf8'), 'png bytes')
+    assert.ok(statSync(copy as string).mtimeMs >= before - 1000, 'the copy is dated now')
+    assert.ok(statSync(copy as string).birthtimeMs >= before - 1000, 'and was born now')
     assert.equal(copies.size, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('two uploads of the same file get two copies, in the order of the uploads', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-media-'))
+  try {
+    writeFileSync(join(dir, 'window.png'), 'png bytes')
+    writeFileSync(join(dir, 'card.png'), 'card bytes')
+    let n = 0
+    const step = {
+      on: 'mobile',
+      flow: 'f',
+      index: 4,
+      at: { file: 'f.flow.yaml', line: 1, col: 1 },
+      do: [
+        { upload: { into: { id: 'photos-add' }, file: 'window.png' } },
+        { upload: { into: { id: 'card-add' }, file: 'card.png' } },
+        { upload: { into: { id: 'photos-add' }, file: 'window.png' } },
+      ],
+    }
+    const copies = await freshCopies(step, dir, join(dir, 'run'), () => ++n)
+    const windows = copies.get('window.png') as string[]
+    assert.equal(windows.length, 2)
+    assert.match(windows[0] as string, /-1\.png$/)
+    assert.match(windows[1] as string, /-3\.png$/)
+    assert.equal(readFileSync(windows[1] as string, 'utf8'), 'png bytes')
+    assert.equal((copies.get('card.png') as string[]).length, 1)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
