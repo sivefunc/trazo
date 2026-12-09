@@ -157,14 +157,14 @@ node packages/cli/src/main.ts shot 'map?whole' --out map.png --config examples/r
 node packages/cli/src/main.ts shot 'screen?screen=mobile/home' --out home.png --width 400 --config examples/requests/flows.config.yaml
 ```
 
-It starts the local viewer on a free port, opens the view in headless Chromium at the width given
+It starts the viewer on a free port, read-only, opens the view in headless Chromium at the width given
 (1280 by default, 800 px high), waits until the page says it is ready (`data-ready` on `<html>`,
 once the map is laid out and the images in sight have loaded), writes the PNG and stops both. The
 picture stays on the machine: nothing is uploaded. The view is what the address shows after `#`
 (`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole`,
 `map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The app must be built
-first (`bun run --cwd packages/viewer build`). The picture is of the local viewer, so it shows the
-Accept and Label buttons.
+first (`bun run --cwd packages/viewer build`). The picture has the published look: no Accept or
+Label buttons, and the viewer it starts refuses every write.
 
 ## Not in the viewer yet
 

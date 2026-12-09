@@ -1,6 +1,7 @@
 // `trazo shot <view> --out <file.png> [--width 1280]`: a picture of one view of the viewer, for a
 // report or a pull-request comment. It serves the viewer on a free port of 127.0.0.1, opens the
-// view in headless Chromium, waits for the page's `data-ready`, saves the PNG and stops both.
+// view in headless Chromium, waits for the page's `data-ready`, saves the PNG and stops both. The
+// viewer is served read-only: the published look, every write refused.
 // Nothing is uploaded.
 
 import { existsSync } from 'node:fs'
@@ -75,7 +76,8 @@ export async function shotCommand(argv: string[], cwd: string): Promise<number> 
   const { config, store } = open(args.config, cwd, args.env)
   store.close()
   if (!args.json) console.error('Building the model…')
-  const served = await serve({ config, port: 0 })
+  // The published look: a picture for a report has no Accept button that would do nothing.
+  const served = await serve({ config, port: 0, readOnly: true })
   try {
     await shootPage({
       url: `${served.url}${args.view}`,

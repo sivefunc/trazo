@@ -1,5 +1,6 @@
-// `trazo serve`: the viewer on 127.0.0.1, read-write. It serves the built app, the model, the
-// store's objects and thumbnails, and takes accept and label from a person (spec 6.8).
+// `trazo serve`: the viewer on 127.0.0.1, read-write (read-only for `trazo shot`). It serves the
+// built app, the model, the store's objects and thumbnails, and takes accept and label from a
+// person (spec 6.8).
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -22,6 +23,8 @@ export interface ServeOptions {
   /** The store folder; default: the config's. */
   storeDir?: string
   log?: (line: string) => void
+  /** The published look (no Accept or Label) and every write refused: `trazo shot` uses it. */
+  readOnly?: boolean
 }
 
 export interface Served {
@@ -227,7 +230,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
   const { config } = opts
   const dir = opts.storeDir ?? storeDirOf(config)
   const log = opts.log ?? (() => {})
-  const make = () => build({ config, storeDir: dir, readOnly: false })
+  const make = () => build({ config, storeDir: dir, readOnly: opts.readOnly ?? false })
   let seen = storeSignature(dir)
   let built: Built = await make()
   let model: Model = built.model
@@ -293,6 +296,7 @@ export async function serve(opts: ServeOptions): Promise<Served> {
       if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
         throw new HttpError(403, 'This viewer answers on 127.0.0.1 only.')
       if (req.method === 'POST') {
+        if (opts.readOnly) throw new HttpError(403, 'This viewer is read-only.')
         // Only this page writes: browsers send Origin with every POST; a plain script does not.
         if (req.headers.origin !== `http://${host}`)
           throw new HttpError(403, 'Writes come from the viewer page only.')

@@ -236,8 +236,8 @@ trazo shot 'screen?screen=mobile/profile' --out profile.png $C
 ```
 
 `shot` writes a PNG of one viewer view (`map?whole`, `map?flow=<flow>`, `screen?screen=<target/screen>`,
-`review`, …) through headless Chromium, on this machine only. It starts and stops a local viewer
-for the picture; that is not a reason to open the viewer's accept routes.
+`review`, …) through headless Chromium, on this machine only. It starts and stops a read-only viewer
+for the picture (every write refused); that is not a reason to open the viewer's accept routes.
 
 ## The sample's history
 
