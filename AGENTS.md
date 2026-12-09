@@ -46,6 +46,58 @@ changing it.
 | `bunx tsc --noEmit` (in `examples/requests/mobile`)       | Type check the sample app                                |
 | `bunx expo export -p web` (in `examples/requests/mobile`) | Build the app's web version into `dist/`                 |
 
+## Gotchas
+
+Seen while building and testing Trazo. Each says what happens and what Trazo does about it; the
+spec section has the detail.
+
+Phones (spec 6.3, 6.4):
+
+- Maestro matches `text` and `id` as a regular expression on the whole value, ignoring case.
+  Trazo escapes both; a hand-written Maestro selector must escape `(`, `$`, `+` and the like.
+- A capture can land mid-transition (the screen before still sliding out, a keyboard rising).
+  Trazo waits for two equal tree reads in a row, up to 3 s, before the screenshot.
+- Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the
+  Android driver app). `stop` now stops it; check `pgrep -fl maestro` after a cut run.
+- Device prep changes device settings and `stop` puts them back. A run killed with `kill -9`
+  cannot: check `settings get global sysui_demo_allowed` and `hide_error_dialogs` on Android, and
+  `xcrun simctl status_bar <udid> clear` on iOS.
+- Maestro's `take_screenshot` answers a JPEG scaled to 2000 px; Trazo takes screenshots from the
+  device itself (`simctl io`, `adb exec-out screencap`) for lossless PNGs.
+- A blinking cursor in a focused field changes the pixels between runs. The sample masks the
+  Android PIN field after a wrong PIN.
+
+Android:
+
+- The system photo picker has labels and no ids, in its own language. Trazo sets the picker apps
+  alone to English for the run (per-app languages, Android 13 and later) and puts them back.
+- A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
+  library has to find the file, then the picker's copy of the library has to catch up. Trazo scans
+  the file and syncs the picker (`content call … scan_file`, `sync_providers`), then waits until
+  the picker shows it first. Picking at once can take an older photo with no error.
+- `adb shell` joins its arguments into one string for the device's shell: quote a `--where`
+  clause as one argument. `content update` on a photo's `datetaken` exits 0 and changes nothing.
+- `cmd locale set-device-locale` takes `es-ES`, not `es-419`.
+- A release build of the sample needs `ANDROID_HOME` set.
+
+iOS:
+
+- The photo picker's grid is found by `id: PXGGridLayout-Info`, which does not depend on the
+  device's language. The simulator dates an added photo by its file, so each upload adds a fresh
+  copy.
+
+Web:
+
+- Expo Router keeps earlier stack screens mounted and hidden on the web build, so every locator
+  matches visible elements only.
+- The ARIA snapshot does not carry `data-testid`; the tree is a walk over the DOM.
+
+Runs and servers (spec 6.4):
+
+- A server already up is used as it is. Give `ready` a `status` and `contains`, or another
+  program answering on the port passes for yours.
+- `history.json` is the history check's list; `trazo run` records to the store only.
+
 ## Agent skills
 
 Local agent working notes go in `.superpowers/`, which is git-ignored.
