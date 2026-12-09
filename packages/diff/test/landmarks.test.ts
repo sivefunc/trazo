@@ -51,3 +51,29 @@ test('what lies inside a mask is never a landmark, and fewer than two is none', 
   const bare: ElementNode = { role: 'group', children: [n([0, 0, 10, 10], 'Only one')] }
   assert.deepEqual(pickLandmarks(bare, { phone: false }), [])
 })
+
+// Silent if wrong: a record number of one or two digits, or a Spanish date word, kept
+// as a landmark fails the arrival check once the data changes.
+test('an id with any digit, and day, month and moment words in Spanish, are never landmarks', () => {
+  const es: ElementNode = {
+    role: 'group',
+    children: [
+      n([0, 0, 100, 20], undefined, 'case-row-52'),
+      n([0, 30, 100, 20], undefined, 'tab-2'),
+      n([0, 60, 100, 20], 'Hoy'),
+      n([0, 90, 100, 20], 'Ayer'),
+      n([0, 120, 100, 20], 'hace un momento'),
+      n([0, 150, 100, 20], 'Miércoles'),
+      n([0, 180, 100, 20], 'Llega mañana'),
+      n([0, 210, 100, 20], 'dic'),
+      n([0, 240, 100, 20], 'Mis solicitudes'),
+      n([0, 270, 100, 20], 'Marcar como leída'), // "mar" inside a word is no month
+      n([0, 300, 100, 20], undefined, 'solicitudes-lista'),
+    ],
+  }
+  assert.deepEqual(pickLandmarks(es, { phone: false }), [
+    { id: 'solicitudes-lista' },
+    'Mis solicitudes',
+    'Marcar como leída',
+  ])
+})

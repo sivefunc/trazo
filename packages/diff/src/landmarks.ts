@@ -11,12 +11,25 @@ const MIN = 2
 const MAX = 5
 const TEXT_MAX = 40
 
-// An id with a record in it (`request-status-1001`, a UUID) changes with the data, and a system
-// id (`com.android.systemui:id/clock`, `android:id/content`) is not the app's.
-const VOLATILE_ID = /\d{3,}|[0-9a-f]{8}-[0-9a-f]{4}-|[:/]/i
-// A number, a date or a time anywhere, or a word that names a day.
-const VOLATILE_TEXT =
-  /\d|\b(today|yesterday|tomorrow|now|ago|mon(day)?|tue(sday)?|wed(nesday)?|thu(rsday)?|fri(day)?|sat(urday)?|sun(day)?|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\b/i
+// An id with any digit in it can carry a record (`request-status-1001`, `row-52`, a UUID), which
+// changes with the data; ids are plentiful, so a stable `step-2` is a small loss. A system id
+// (`com.android.systemui:id/clock`, `android:id/content`) is not the app's.
+const VOLATILE_ID = /\d|[:/]/
+// A number, a date or a time anywhere, or a word that names a day, a month or a moment, in English
+// or Spanish. A whole word only: no letter (accented ones too) on either side.
+const VOLATILE_TEXT = new RegExp(
+  `\\d|(?<!\\p{L})(${[
+    'today|yesterday|tomorrow|now|ago',
+    'mon(day)?|tue(sday)?|wed(nesday)?|thu(rsday)?|fri(day)?|sat(urday)?|sun(day)?',
+    'jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?',
+    'oct(ober)?|nov(ember)?|dec(ember)?',
+    'hoy|ayer|anteayer|mañana|ahora|ahorita|hace',
+    'lun(es)?|mart(es)?|mi[ée]r(coles)?|jue(ves)?|vie(rnes)?|s[áa]b(ado)?|dom(ingo)?',
+    'ene(ro)?|feb(rero)?|marzo|abr(il)?|mayo|jun(io)?|jul(io)?|ago(sto)?|sep(t(iembre)?)?',
+    'oct(ubre)?|nov(iembre)?|dic(iembre)?',
+  ].join('|')})(?!\\p{L})`,
+  'iu',
+)
 // What a person types is not the screen's own text.
 const FIELD = /text ?field|textbox|edit|input|search|combobox/i
 
