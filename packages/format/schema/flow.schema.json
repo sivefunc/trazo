@@ -242,7 +242,7 @@
           "expect": {
             "type": "array",
             "items": {
-              "description": "an expect has exactly one of `visible`, `notVisible` or `text`, and may have `timeout`",
+              "description": "an expect has exactly one of `visible`, `notVisible`, `text` or `status`, and may have `timeout`",
               "type": "object",
               "properties": {
                 "visible": {
@@ -278,6 +278,9 @@
                   },
                   "additionalProperties": false,
                   "minProperties": 1
+                },
+                "status": {
+                  "enum": ["ok", "empty-state", "loading", "error", "auth-wall", "not-found"]
                 },
                 "text": {
                   "type": "object",
@@ -321,6 +324,9 @@
                 },
                 {
                   "required": ["text"]
+                },
+                {
+                  "required": ["status"]
                 }
               ]
             },

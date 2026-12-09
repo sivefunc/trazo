@@ -270,3 +270,60 @@ test('a write waits for another process that holds the write lock', async () => 
   await exited
   store.close()
 })
+
+test('a store made before capture statuses gets the column, and its steps read ok', () => {
+  const path = join(dir, 'migrate-status')
+  const old = openStore(path)
+  old.createRun({ id: 'r1', started: '2026-12-08T12:00:00.000Z', machine: 'm', platform: 'web' })
+  const fr = old.addFlowRun('r1', { name: 'f', hash: 'h' })
+  old.addStep(fr, {
+    flow: 'f',
+    index: 1,
+    target: 'mobile',
+    platform: 'web',
+    profile: 'web-390',
+    screen: 'home',
+    image: 'i',
+    tree: 't',
+    result: 'ok',
+    ms: 1,
+  })
+  old.close()
+  // As the store was before the column existed.
+  const db = new DatabaseSync(join(path, 'store.sqlite'))
+  db.exec('ALTER TABLE steps DROP COLUMN status')
+  db.close()
+  const store = openStore(path)
+  assert.equal(store.steps('r1')[0]?.status, 'ok')
+  store.addStep(fr, {
+    flow: 'f',
+    index: 2,
+    target: 'mobile',
+    platform: 'web',
+    profile: 'web-390',
+    screen: 'home',
+    image: 'j',
+    tree: 't',
+    result: 'ok',
+    ms: 1,
+    status: 'loading',
+  })
+  store.addStep(fr, {
+    flow: 'f',
+    index: 3,
+    target: 'mobile',
+    platform: 'web',
+    profile: 'web-390',
+    screen: 'home',
+    image: 'k',
+    tree: 't',
+    result: 'ok',
+    ms: 1,
+    status: 'ok',
+  })
+  assert.deepEqual(
+    store.steps('r1').map((s) => s.status),
+    ['ok', 'loading', 'ok'],
+  )
+  store.close()
+})

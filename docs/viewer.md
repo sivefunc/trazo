@@ -108,6 +108,14 @@ for them do nothing. Everything else works as it does locally: the map and its t
 screen page and its four diff modes, the review list and its filters, the runs. Decisions made
 locally show up in the next export.
 
+## What a capture shows
+
+When the config lists `statuses:` for a target, each capture is `ok` or shows `loading`, `error`,
+`auth-wall`, `empty-state` or `not-found` (the deep-link guard's). A status other than `ok` is a
+badge under the screen on the map and on the run page's step. A `loading` or `error` capture is
+never compared as a design change: the capture before it is compared with the one after, and it
+cannot be accepted.
+
 ## Routes no flow reached
 
 An app target whose config lists its routes shows the gaps on the whole map:

@@ -3869,3 +3869,24 @@ ol.steps {
 .node.unv .ghostbox {
   word-break: break-all;
 }
+
+/* a capture's status when not ok (spec 6.5): loading and error are never baselines */
+.stat {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--text-2);
+  background: var(--panel-3);
+  border: 1px solid var(--border-2);
+}
+.stat.st-loading,
+.stat.st-error,
+.stat.st-not-found {
+  color: var(--gone);
+  border-color: color-mix(in oklab, var(--gone) 45%, transparent);
+  background: color-mix(in oklab, var(--gone) 10%, transparent);
+}

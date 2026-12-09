@@ -38,6 +38,7 @@ interface StepRaw {
   error: string | null
   masks: string | null
   replaces: string | null
+  status: string | null
 }
 
 const WORD: Record<string, string> = { ios: 'iOS', android: 'Android', web: 'Web', site: 'Site' }
@@ -163,7 +164,7 @@ async function fromDb(
     .prepare(
       `SELECT f.run AS run, f.id AS flowRun, f.flow AS runFlow, s.idx, s.target, s.platform,
               s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
-              ${opt('masks')} AS masks, ${opt('replaces')} AS replaces
+              ${opt('masks')} AS masks, ${opt('replaces')} AS replaces, ${opt('status')} AS status
        FROM steps s JOIN flow_runs f ON f.id = s.flow_run JOIN runs r ON r.id = f.run
        ORDER BY r.started, r.id, f.id, s.idx`,
     )
@@ -235,6 +236,7 @@ async function fromDb(
       ms: s.ms,
       ...(s.image ? { image: s.image } : {}),
       ...(s.error ? { error: s.error } : {}),
+      ...(s.status ? { status: s.status } : {}),
     })
     if (s.profile && !profiles.has(s.profile))
       profiles.set(s.profile, profilePlatform(s.profile, s.platform))
@@ -256,6 +258,7 @@ async function fromDb(
       ms: s.ms,
       ...(s.url ? { url: s.url } : {}),
       ...(s.error ? { error: s.error } : {}),
+      ...(s.status ? { status: s.status } : {}),
     }
     captures.push(c)
     shots.push({

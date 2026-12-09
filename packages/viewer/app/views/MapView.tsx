@@ -45,6 +45,7 @@ import {
   SC,
   SCREEN_NAMES,
   ageAt,
+  capAt,
   changeFor,
   clamp,
   exists,
@@ -69,6 +70,7 @@ import {
   KindBadge,
   LabelPill,
   MoreIcon,
+  StatusBadge,
   sysLabel,
   SysGlyph,
   SysIcon,
@@ -123,6 +125,7 @@ interface ScreenData extends Record<string, unknown> {
   from: number
   dim: boolean
   quiet: boolean
+  status?: string
 }
 const ScreenNode = memo(function ScreenNode({ data: d }: NodeProps<Node<ScreenData>>) {
   const cls = ['node', d.cls || '', d.dim ? 'dim' : d.quiet ? 'quiet' : ''].join(' ')
@@ -159,6 +162,7 @@ const ScreenNode = memo(function ScreenNode({ data: d }: NodeProps<Node<ScreenDa
       <div className="cap">
         <SysIcon s={d.sys} size={12} />
         <span>{d.n}</span>
+        {d.status && <StatusBadge status={d.status} />}
         {!!d.age && (
           <span
             className="age"
@@ -412,6 +416,7 @@ function MapInner() {
           from,
           dim,
           quiet: cmp && hasChanges && !cls,
+          status: capAt(n, run, pk)?.status,
         } as ScreenData,
       }
     })

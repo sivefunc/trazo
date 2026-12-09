@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { diffFlow, diffScreen, type Load, type ScreenCapture } from '@trazo/diff'
+import { diffFlow, diffScreen, isBaseline, type Load, type ScreenCapture } from '@trazo/diff'
 import { objectPath } from '@trazo/store'
 import { putFile } from './objects.ts'
 import type { Capture, ModelChange, Visit } from './types.ts'
@@ -148,7 +148,8 @@ export async function sinceAccepted(
   const latest = new Map<string, AcceptedCapture>()
   for (const a of accepted) latest.set(`${a.screen}|${a.profile}`, a)
   const changes = new Map(base.map((c) => [c.id, c]))
-  const visits = [...numbered(input.shots).values()].flat()
+  // A loading or error capture is never the newest one compared with the accepted (spec 6.5).
+  const visits = [...numbered(input.shots).values()].flat().filter((s) => isBaseline(s.status))
   for (const a of latest.values()) {
     if (!a.tree) continue
     const list = visits.filter((s) => s.screen === a.screen && s.profile === a.profile)
@@ -209,10 +210,14 @@ export async function computeChanges(input: ChangesInput): Promise<ModelChange[]
 
   // 1. Changed: consecutive runs that captured the screen, the same visit of the same flow. A
   // site screen is compared within runs of the same app profile: its data comes from that app.
+  // A loading or error capture is never a baseline and is not diffed (spec 6.5): it is left out,
+  // so the capture before it is compared with the one after. Visits are numbered with it first,
+  // so a visit keeps its number across runs.
   const visits = numbered(input.shots)
   type Pair = { key: string; a: Shot; b: Shot }
   const pairs: { key: string; from: string; to: string; list: Pair[] }[] = []
-  for (const [key, list] of visits) {
+  for (const [key, all] of visits) {
+    const list = all.filter((s) => isBaseline(s.status))
     const runs = [...new Set(list.map((s) => s.run))].sort((x, y) => at(x) - at(y))
     for (let i = 0; i + 1 < runs.length; i++) {
       const [ra, rb] = [runs[i] as string, runs[i + 1] as string]
@@ -358,7 +363,8 @@ export async function computeChanges(input: ChangesInput): Promise<ModelChange[]
         changes.delete(id)
   }
   for (const [va, vb] of explained.flowPairs) {
-    const named = (v: Visit) => (shotsOf.get(`${v.run}|${v.flow}`) ?? []).filter((s) => s.tree)
+    const named = (v: Visit) =>
+      (shotsOf.get(`${v.run}|${v.flow}`) ?? []).filter((s) => s.tree && isBaseline(s.status))
     const sa = named(va)
     const sb = named(vb)
     const back = new Map<ScreenCapture, Shot>()

@@ -2,7 +2,13 @@
 // profile, the screens lined up (spec 6.7), and per changed screen its sentences, regions and the
 // paths of both screenshots and the highlight image. Run B is the newer one.
 
-import { collapseRepeats, diffFlow, type FlowItem, type ScreenCapture } from '@trazo/diff'
+import {
+  collapseRepeats,
+  diffFlow,
+  type FlowItem,
+  isBaseline,
+  type ScreenCapture,
+} from '@trazo/diff'
 import type { StepRow, Store } from '@trazo/store'
 import { loader, open, screenName, toCapture } from './context.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
@@ -63,12 +69,26 @@ export function splitReached(
 
 type NotReached = { kind: 'not-reached'; by: 'a' | 'b'; c: ScreenCapture }
 
-function item(it: FlowItem | NotReached, store: Store) {
+/**
+ * One item as the output shows it. `statusOf`: what each capture shows (spec 6.5); an item names
+ * it when it is not `ok`, and a `loading` or `error` capture is not diffed as a design change: a
+ * changed pair with one is reported as `status`, what it is.
+ */
+function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCapture) => string) {
   const paths = (c: ScreenCapture) => ({
     image: store.path(c.image, 'png'),
     tree: store.path(c.tree, 'json'),
     masks: c.masks, // image pixels; the pixel diff ignores them
+    ...(statusOf(c) === 'ok' ? {} : { status: statusOf(c) }),
   })
+  if (it.kind === 'changed' && !(isBaseline(statusOf(it.a)) && isBaseline(statusOf(it.b))))
+    return {
+      kind: 'status' as const,
+      screen: name(it.b),
+      status: { a: statusOf(it.a), b: statusOf(it.b) },
+      a: paths(it.a),
+      b: paths(it.b),
+    }
   switch (it.kind) {
     case 'not-reached':
       // `by`: the run that did not get this far; the capture is the other run's.
@@ -151,6 +171,8 @@ function line(i: Item): string {
       return `  not reached by ${i.by.toUpperCase()} ${i.screen}`
     case 'changed':
       return `  changed ${i.screen}: ${i.sentences.join('; ') || 'pixels only'} (highlight: ${i.highlight})`
+    case 'status':
+      return `  ${i.status.b} ${i.screen}: A shows ${i.status.a}, B shows ${i.status.b}; not compared as a design change`
     case 'renamed':
       return `  renamed ${i.from} → ${i.to} (similarity ${i.similarity})`
     case 'possible-merge':
@@ -199,6 +221,7 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
       )
 
     const load = loader(store)
+    const statuses = new Map<ScreenCapture, string>()
     const flows = []
     for (const flow of names) {
       if (args.flow !== undefined && flow !== args.flow) continue
@@ -221,6 +244,7 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
         const caps = (steps: StepRow[]) =>
           steps.flatMap((s) => {
             const c = s.profile === profile ? toCapture(s) : undefined
+            if (c) statuses.set(c, s.status)
             return c ? [c] : []
           })
         // A flow that one run did not finish is compared only as far as it got.
@@ -253,7 +277,7 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
           profile,
           a: side(fa, sa),
           b: side(fb, sb),
-          items: items.map((it) => item(it, store)),
+          items: items.map((it) => item(it, store, (c) => statuses.get(c) ?? 'ok')),
         })
       }
     }

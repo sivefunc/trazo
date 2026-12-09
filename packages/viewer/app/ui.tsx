@@ -21,6 +21,23 @@ export function KindBadge({ k }: { k: Kind }) {
   return <span className={`kind k-${k}`}>{KINDS[k]}</span>
 }
 
+const STATUS_TIP: Record<string, string> = {
+  loading: 'The screen was still loading: never a baseline, and not compared as a design change.',
+  error: 'The screen showed an error: never a baseline, and not compared as a design change.',
+  'auth-wall': 'The screen asked to sign in.',
+  'empty-state': 'The screen had nothing to show.',
+  'not-found':
+    'The same route with an id that cannot exist looks the same: likely a "not found" page.',
+}
+/* what a capture shows, when it is not ok (spec 6.5) */
+export function StatusBadge({ status }: { status: string }) {
+  return (
+    <span className={`stat st-${status}`} title={STATUS_TIP[status] ?? status}>
+      {status}
+    </span>
+  )
+}
+
 export function LabelPill({ c }: { c: Change }) {
   useApp() // re-render after the model is fetched again
   if (isAccepted(c))

@@ -97,6 +97,8 @@ export interface Capture {
   ms: number
   url?: string
   error?: string
+  /** what the capture shows, when not `ok`: `loading` and `error` are never diffed (spec 6.5) */
+  status?: string
 }
 
 export interface VisitItem {
@@ -109,6 +111,7 @@ export interface VisitItem {
   ms: number
   image?: string
   error?: string
+  status?: string // when not `ok`
 }
 
 /** One flow in one run, every step in order. `profile` is the run's app profile. */

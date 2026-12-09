@@ -2,7 +2,7 @@ import { Table } from '@heroui/react'
 import { FLOWS, M, RUNS, SC, flowById, flowResult, platWord, sizeOf, type Plat } from '../data'
 import { Shot } from '../shots'
 import { useApp } from '../state'
-import { FlowTitle, PICON, ProfIcon, SysIcon, sysLabel } from '../ui'
+import { FlowTitle, PICON, ProfIcon, StatusBadge, SysIcon, sysLabel } from '../ui'
 
 const PLAT_ICON: Record<Plat, string> = { ios: 'phone', android: 'android', web: 'web' }
 const STEP_WORD: Record<string, string> = { ok: 'ok', failed: 'failed', 'not-run': 'not run' }
@@ -202,7 +202,7 @@ export function RunsView() {
                 {visit.items.map((it) => {
                   const site = SC[it.screen ?? '']?.kind === 'site'
                   const w = site ? 190 : 96
-                  const title = `Step ${it.step} · ${it.target}${it.screen ? ` · ${it.screen}` : ''} · ${it.result} · ${it.ms} ms${it.error ? ` · ${it.error}` : ''}`
+                  const title = `Step ${it.step} · ${it.target}${it.screen ? ` · ${it.screen}` : ''} · ${it.result}${it.status ? ` · shows ${it.status}` : ''} · ${it.ms} ms${it.error ? ` · ${it.error}` : ''}`
                   return (
                     <button
                       type="button"
@@ -238,6 +238,7 @@ export function RunsView() {
                         <span>
                           {sysLabel(it.target)} · {STEP_WORD[it.result] ?? it.result}
                         </span>
+                        {it.status && <StatusBadge status={it.status} />}
                         <span className="mono">{stepTime(it.ms)}</span>
                         {it.error && <span className="err">{it.error}</span>}
                       </span>

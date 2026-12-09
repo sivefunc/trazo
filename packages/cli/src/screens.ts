@@ -1,7 +1,7 @@
 // `trazo screens [--target t] [--profile p]`: every known screen with its elements, from the
 // accepted capture, else the latest one, so an agent writes selectors that exist.
 
-import { flatten, isPhone } from '@trazo/diff'
+import { flatten, isBaseline, isPhone } from '@trazo/diff'
 import type { ElementNode } from '@trazo/provider-api'
 import { open } from './context.ts'
 import { EXIT, printJson } from './output.ts'
@@ -30,7 +30,8 @@ export async function screensCommand(args: ScreensArgs): Promise<number> {
       if (args.profile !== undefined && s.profile !== args.profile) continue
       const accepted = store.accepted(s.target, s.name, s.profile)
       const all = store.captures(s.target, s.name, s.profile)
-      const latest = all.filter((c) => c.result === 'ok' && c.tree).at(-1)
+      // A loading or error capture shows a moment, not the screen's elements (spec 6.5).
+      const latest = all.filter((c) => c.result === 'ok' && c.tree && isBaseline(c.status)).at(-1)
       // One profile is one platform: the status bar is left out on phones only.
       const phone = isPhone(all[0]?.platform ?? '')
       const tree = accepted?.tree ?? latest?.tree

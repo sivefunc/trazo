@@ -1,7 +1,7 @@
 // `trazo history <target/screen> [--profile p]`: the screen's captures over runs, each compared
 // with the same visit of the same flow in the run before it that captured one.
 
-import { diffScreen } from '@trazo/diff'
+import { diffScreen, isBaseline } from '@trazo/diff'
 import { loader, open, profilesOf, screenName, toCapture, type Visit, visitsOf } from './context.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
 
@@ -33,12 +33,19 @@ export async function historyCommand(args: HistoryArgs): Promise<number> {
         const prev: Visit | undefined = visits
           .slice(0, i)
           .reverse()
-          .find((p) => p.flow === v.flow && p.visit === v.visit && p.row.run !== v.row.run)
+          .find(
+            (p) =>
+              p.flow === v.flow &&
+              p.visit === v.visit &&
+              p.row.run !== v.row.run &&
+              isBaseline(p.row.status),
+          )
         let differs: boolean | null = null
         let sentences: string[] = []
         const a = prev && toCapture(prev.row)
-        const b = toCapture(v.row)
-        if (prev && prev.row.image === v.row.image) differs = false
+        // A loading or error capture is not compared (spec 6.5): its status says what it is.
+        const b = isBaseline(v.row.status) ? toCapture(v.row) : undefined
+        if (b && prev && prev.row.image === v.row.image) differs = false
         else if (a && b) {
           const d = await diffScreen(a, b, load)
           sentences = d.sentences
@@ -55,6 +62,7 @@ export async function historyCommand(args: HistoryArgs): Promise<number> {
           visit: v.visit,
           step: v.row.index,
           result: v.row.result,
+          ...(v.row.status !== 'ok' ? { status: v.row.status } : {}),
           ...(v.row.error ? { error: v.row.error } : {}),
           image: store.path(v.row.image as string, 'png'),
           ...(v.row.tree ? { tree: store.path(v.row.tree, 'json') } : {}),
@@ -86,7 +94,10 @@ export async function historyCommand(args: HistoryArgs): Promise<number> {
               : c.differs
                 ? `differs from ${c.previous}${c.sentences ? `: ${c.sentences.join('; ')}` : ''}`
                 : `same as ${c.previous}`
-          console.log(`  ${c.run} ${c.flow}#${c.visit} step ${c.step} ${c.result} ${c.image} ${vs}`)
+          const shows = 'status' in c ? ` shows ${c.status}` : ''
+          console.log(
+            `  ${c.run} ${c.flow}#${c.visit} step ${c.step} ${c.result}${shows} ${c.image} ${vs}`,
+          )
         }
         for (const l of p.labels)
           console.log(`  label ${l.verdict} ${l.runA}..${l.runB} by ${l.labeledBy}: ${l.reason}`)

@@ -60,6 +60,17 @@ pixel diff ignores, such as a clock:
 When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
 of leaving it to guess.
 
+A target's `statuses:` in the config lists the elements that mark a capture as `loading`,
+`error`, `auth-wall` or `empty-state` (checked in that listed order; none matching is `ok`).
+Every capture's status is stored, and `diff`, `history` and `why` name it when it is not `ok`. A
+`loading` or `error` capture is never compared as a design change. A step fails for a status only
+when it says so:
+
+```yaml
+expect:
+  - status: ok # fails when the screen shows a spinner or an error the config lists
+```
+
 `route: /requests/[id]` on an app step with `screen:` says which route of the app that screen is.
 Phones record no URL, so without it the viewer cannot tell that a phone run reached the route
 (the viewer draws routes no step reached in gray when the config lists them, `screens:`).
@@ -149,6 +160,7 @@ one of:
 | `renamed`                          | one screen went away and one with mostly the same text came (`similarity`)                                                                         |
 | `possible-merge`, `possible-split` | several screens became one, or one became several: a guess, not a fact                                                                             |
 | `not-reached`                      | a run whose flow failed or was cut off never got to this screen (`by`: `a` or `b`); it says nothing about the screen. Comparing stops there        |
+| `status`                           | one side's capture shows `loading` or `error` (`status.a`, `status.b`): a moment, not the design, so it is not compared. Run it again              |
 
 A plain-text example, from the sample's web runs:
 

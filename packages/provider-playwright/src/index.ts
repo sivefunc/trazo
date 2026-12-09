@@ -3,7 +3,14 @@
 
 import { createRequire } from 'node:module'
 import { resolve as resolvePath } from 'node:path'
-import type { Action, Expect, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import type {
+  Action,
+  Platform,
+  ResolvedStep,
+  ScreenExpect,
+  Selector,
+  TargetConfig,
+} from '@trazo/format'
 import type {
   ElementNode,
   Provider,
@@ -187,7 +194,9 @@ class WebSession implements Session {
         await this.act(a, i + 1)
         await this.guard(`Action ${i + 1}`)
       }
-      for (const [i, e] of (s.expect ?? []).entries()) await this.check(e, i + 1)
+      // `status` is the runner's, checked on the capture.
+      for (const [i, e] of (s.expect ?? []).entries())
+        if (!('status' in e)) await this.check(e, i + 1)
       return { ok: true, ms: Date.now() - started, url: this.p.url() }
     } catch (e) {
       return {
@@ -262,7 +271,7 @@ class WebSession implements Session {
     }
   }
 
-  private async check(e: Expect, n: number): Promise<void> {
+  private async check(e: ScreenExpect, n: number): Promise<void> {
     const timeout = e.timeout ?? DEFAULT_TIMEOUT
     const seconds = `${timeout / 1000} s`
     if ('visible' in e) {

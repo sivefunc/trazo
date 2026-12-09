@@ -2,7 +2,7 @@
 // replay file is the same commands one after another.
 
 import { resolve as resolvePath } from 'node:path'
-import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
+import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
 import { stringify } from 'yaml'
 
 export type PhonePlatform = 'ios' | 'android'
@@ -119,7 +119,7 @@ function actionName(a: Action): string {
   return sel === undefined ? kind : `${kind} ${label(sel)}`
 }
 
-function expectation(e: Expect, n: number): Piece {
+function expectation(e: ScreenExpect, n: number): Piece {
   const timeout = e.timeout ?? DEFAULT_TIMEOUT
   if ('text' in e)
     return { kind: 'read', what: `expect ${n}`, of: e.text.of, equals: e.text.equals, timeout }
@@ -229,7 +229,9 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
     if (sel !== undefined && hasFallback(sel)) piece.fallback = action(a, ctx, true)
     pieces.push(piece)
   }
-  for (const [i, e] of (step.expect ?? []).entries()) pieces.push(expectation(e, i + 1))
+  // `status` is the runner's, checked on the capture.
+  for (const [i, e] of (step.expect ?? []).entries())
+    if (!('status' in e)) pieces.push(expectation(e, i + 1))
   return pieces
 }
 

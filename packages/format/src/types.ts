@@ -20,10 +20,20 @@ export type Action =
 export type ActionKind =
   'tap' | 'click' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'
 
+/** What a capture shows (spec 6.5): `ok` unless a target's `statuses:` matcher says otherwise. */
+export type CaptureStatus = 'ok' | 'empty-state' | 'loading' | 'error' | 'auth-wall' | 'not-found'
+
+/** The statuses a target's `statuses:` can match; `ok` is the default and `not-found` the guard's. */
+export type MatchedStatus = 'loading' | 'error' | 'auth-wall' | 'empty-state'
+
 export type Expect =
   | { visible: Selector; timeout?: number }
   | { notVisible: Selector; timeout?: number }
   | { text: { of: Selector; equals: string }; timeout?: number }
+  | { status: CaptureStatus; timeout?: number } // checked by the runner on the capture, never by a provider
+
+/** The expectations a provider checks: all but `status`, which the runner checks. */
+export type ScreenExpect = Exclude<Expect, { status: CaptureStatus }>
 
 /** `json`: a dot path in a backend answer, for example "id" or "items.0.id". */
 export type SaveSource = { textOf: Selector } | { json: string }
@@ -74,6 +84,8 @@ export interface TargetConfig {
   build?: { ios?: string; android?: string } // app only: the .app and .apk installed when a session starts
   resetKeychain?: boolean // app only: wipe the iOS simulator's whole keychain before each flow
   screens?: { expoRouter: string } // app only: where its routes are listed (an Expo Router `app/` folder)
+  /** Per status, elements that mark a capture as it, checked in this order; none means `ok`. */
+  statuses?: Partial<Record<MatchedStatus, Selector[]>>
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */

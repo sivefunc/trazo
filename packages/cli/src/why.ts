@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { diffScreen, type ScreenCapture } from '@trazo/diff'
+import { diffScreen, isBaseline, type ScreenCapture } from '@trazo/diff'
 import type { Store } from '@trazo/store'
 import {
   loader,
@@ -60,7 +60,8 @@ async function whyProfile(
 ) {
   const load = loader(store)
   const accepted = store.accepted(target, screen, profile)
-  const first = visits.find((v) => toCapture(v.row))
+  // A loading or error capture is never a baseline (spec 6.5), and never matches one.
+  const first = visits.find((v) => isBaseline(v.row.status) && toCapture(v.row))
   let baseline: Baseline | undefined
   // The visit the accepted capture came from, so the latest run's same visit is compared first.
   const from = accepted?.run
@@ -107,7 +108,7 @@ async function whyProfile(
           Number(x.flow === baseline.flow && x.visit === baseline.visit),
       )
   const matches = async (v: Visit) => {
-    const c = toCapture(v.row)
+    const c = isBaseline(v.row.status) ? toCapture(v.row) : undefined
     if (!c) return { ok: false, sentences: [] as string[] }
     if (c.image === baseline.capture.image) return { ok: true, sentences: [] as string[] }
     const d = await diffScreen(baseline.capture, c, load)
@@ -160,6 +161,7 @@ async function whyProfile(
     flow: v.flow,
     visit: v.visit,
     result: v.row.result,
+    ...(v.row.status !== 'ok' ? { status: v.row.status } : {}),
     image: store.path(v.row.image as string, 'png'),
   })
   return {
@@ -213,7 +215,7 @@ export async function whyCommand(args: WhyArgs): Promise<number> {
           `  last run with no region against it: ${p.lastMatch ? `${p.lastMatch.run} (${p.lastMatch.flow}#${p.lastMatch.visit})` : 'none'}`,
         )
         console.log(
-          `  latest: ${p.latest.run} ${p.latest.result}, ${p.latest.matches ? 'matches the baseline' : `differs: ${p.latest.sentences.join('; ') || 'pixels only'}`}`,
+          `  latest: ${p.latest.run} ${p.latest.result}, ${p.latest.matches ? 'matches the baseline' : 'status' in p.latest && !isBaseline(p.latest.status) ? `shows ${p.latest.status}, not compared` : `differs: ${p.latest.sentences.join('; ') || 'pixels only'}`}`,
         )
         for (const c of p.commits) {
           const range = `${c.from?.slice(0, 7) ?? '?'}..${c.to?.slice(0, 7) ?? '?'}`

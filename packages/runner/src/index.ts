@@ -10,4 +10,5 @@ export {
   type StepRecord,
   type StoreWriter,
 } from './run.ts'
+export { statusOf } from './status.ts'
 export { maskText } from './values.ts'

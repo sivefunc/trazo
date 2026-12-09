@@ -367,7 +367,7 @@ function selectorsOf(step: Step): Selector[] {
   for (const e of step.expect ?? []) {
     if ('visible' in e) out.push(e.visible)
     else if ('notVisible' in e) out.push(e.notVisible)
-    else out.push(e.text.of)
+    else if ('text' in e) out.push(e.text.of)
   }
   for (const src of Object.values(step.save ?? {})) if ('textOf' in src) out.push(src.textOf)
   out.push(...(step.landmarks ?? []))

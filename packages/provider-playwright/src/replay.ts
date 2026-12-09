@@ -3,7 +3,7 @@
 // values already filled in.
 
 import { resolve as resolvePath } from 'node:path'
-import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
+import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
 import { blurPassword, isPassword, typeSecret, writeStorage } from './locate.ts'
 
 export interface ReplaySetup {
@@ -53,7 +53,7 @@ function action(a: Action, configDir: string, height: number): string {
   return `throw new Error(${j(`Not supported on the web: ${Object.keys(a)[0]}.`)})`
 }
 
-function expectation(e: Expect): string {
+function expectation(e: ScreenExpect): string {
   const timeout = e.timeout ?? 15000
   if ('visible' in e)
     return `await ${loc(e.visible)}.waitFor({ state: 'visible', timeout: ${timeout} })`
@@ -119,7 +119,7 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
       body.push(action(a, setup.configDir, setup.viewport.height))
       body.push(`await guard(${j(`Action ${i + 1}`)})`)
     }
-    for (const e of step.expect ?? []) body.push(expectation(e))
+    for (const e of step.expect ?? []) if (!('status' in e)) body.push(expectation(e))
   }
 
   const names = [

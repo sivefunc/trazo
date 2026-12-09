@@ -6,6 +6,7 @@ import { hostname } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { maskRects, pngWidth } from '@trazo/diff/masks'
 import {
+  type CaptureStatus,
   type Config,
   type Flow,
   loadFlows,
@@ -27,6 +28,7 @@ import { runBackend } from './backend.ts'
 import { type Commit, commits } from './commits.ts'
 import { siteScreen } from './screens.ts'
 import { createServers } from './servers.ts'
+import { statusOf } from './status.ts'
 import { asValue, atPath, fillStep, maskDeep, maskText, savers, ValueError } from './values.ts'
 
 export type StepPlatform = Platform | 'backend'
@@ -48,6 +50,7 @@ export interface StepRecord {
   tree?: string
   masks?: [x: number, y: number, w: number, h: number][] // image pixels, from the step's `mask:`
   replaces?: string[]
+  status?: CaptureStatus // what the capture shows; left out when `ok`
 }
 
 export type FlowOutcome = 'ok' | 'failed' | 'interrupted'
@@ -478,6 +481,13 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               }
               tree ??= await session.tree()
               if (capture) tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log)
+              // What the capture shows (spec 6.5): the first `statuses:` match, else ok.
+              const shown = statusOf(tree, target.statuses)
+              if (shown.status !== 'ok') {
+                record.status = shown.status
+                if (capture)
+                  log(`step ${step.index}: ${shown.status} (${label(shown.by as Selector)})`)
+              }
               // Only a step that names a screen is the baseline for the next arrival check:
               // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
               if (record.screen !== undefined)
@@ -494,6 +504,18 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                   'json',
                 )
               }
+              // `expect: [{ status: … }]`: the step fails when the capture shows another status.
+              const wanted = filled.expect?.find((e) => 'status' in e)
+              const shows: CaptureStatus = record.status ?? 'ok'
+              if (
+                wanted &&
+                'status' in wanted &&
+                wanted.status !== shows &&
+                record.result !== 'failed'
+              )
+                fail(
+                  `The screen shows \`${shows}\`${shown.by ? ` (${label(shown.by)} is on it)` : ''}, and the step expects \`${wanted.status}\`.`,
+                )
             } catch (e) {
               log(`capture after step ${step.index} failed: ${message(e)}`)
               if (record.result !== 'failed')

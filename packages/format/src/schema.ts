@@ -63,13 +63,16 @@ const action = {
   maxProperties: 1,
 } as const
 
+const statuses = ['ok', 'empty-state', 'loading', 'error', 'auth-wall', 'not-found'] as const
+
 const expectation = {
   description:
-    'an expect has exactly one of `visible`, `notVisible` or `text`, and may have `timeout`',
+    'an expect has exactly one of `visible`, `notVisible`, `text` or `status`, and may have `timeout`',
   type: 'object',
   properties: {
     visible: selector,
     notVisible: selector,
+    status: { enum: statuses },
     text: {
       type: 'object',
       properties: { of: selector, equals: { type: 'string' } },
@@ -79,7 +82,12 @@ const expectation = {
     timeout,
   },
   additionalProperties: false,
-  oneOf: [{ required: ['visible'] }, { required: ['notVisible'] }, { required: ['text'] }],
+  oneOf: [
+    { required: ['visible'] },
+    { required: ['notVisible'] },
+    { required: ['text'] },
+    { required: ['status'] },
+  ],
 } as const
 
 const saveSource = {
@@ -232,6 +240,18 @@ const targetKeys = {
     minProperties: 1,
   },
   resetKeychain: { type: 'boolean' },
+  statuses: {
+    description:
+      '`statuses` lists, per status (`loading`, `error`, `auth-wall`, `empty-state`), the elements that mark it',
+    type: 'object',
+    properties: {
+      loading: { type: 'array', items: selector, minItems: 1 },
+      error: { type: 'array', items: selector, minItems: 1 },
+      'auth-wall': { type: 'array', items: selector, minItems: 1 },
+      'empty-state': { type: 'array', items: selector, minItems: 1 },
+    },
+    additionalProperties: false,
+  },
 } as const
 
 const target = {

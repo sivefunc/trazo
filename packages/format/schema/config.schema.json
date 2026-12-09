@@ -78,6 +78,97 @@
           "resetKeychain": {
             "type": "boolean"
           },
+          "statuses": {
+            "description": "`statuses` lists, per status (`loading`, `error`, `auth-wall`, `empty-state`), the elements that mark it",
+            "type": "object",
+            "properties": {
+              "loading": {
+                "type": "array",
+                "items": {
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "type": ["string", "object"],
+                  "minLength": 1,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
+                "minItems": 1
+              },
+              "error": {
+                "type": "array",
+                "items": {
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "type": ["string", "object"],
+                  "minLength": 1,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
+                "minItems": 1
+              },
+              "auth-wall": {
+                "type": "array",
+                "items": {
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "type": ["string", "object"],
+                  "minLength": 1,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
+                "minItems": 1
+              },
+              "empty-state": {
+                "type": "array",
+                "items": {
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "type": ["string", "object"],
+                  "minLength": 1,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false
+          },
           "screens": {
             "description": "`screens` says where the app lists its routes: `{ expoRouter: <folder> }`",
             "type": "object",
@@ -243,6 +334,97 @@
                 },
                 "resetKeychain": {
                   "type": "boolean"
+                },
+                "statuses": {
+                  "description": "`statuses` lists, per status (`loading`, `error`, `auth-wall`, `empty-state`), the elements that mark it",
+                  "type": "object",
+                  "properties": {
+                    "loading": {
+                      "type": "array",
+                      "items": {
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "type": ["string", "object"],
+                        "minLength": 1,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
+                      },
+                      "minItems": 1
+                    },
+                    "error": {
+                      "type": "array",
+                      "items": {
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "type": ["string", "object"],
+                        "minLength": 1,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
+                      },
+                      "minItems": 1
+                    },
+                    "auth-wall": {
+                      "type": "array",
+                      "items": {
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "type": ["string", "object"],
+                        "minLength": 1,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
+                      },
+                      "minItems": 1
+                    },
+                    "empty-state": {
+                      "type": "array",
+                      "items": {
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "type": ["string", "object"],
+                        "minLength": 1,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false,
+                        "minProperties": 1
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false

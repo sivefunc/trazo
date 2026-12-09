@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { isBaseline } from '@trazo/diff'
 import type { Config } from '@trazo/format'
 import { BUSY_MS, objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
@@ -134,6 +135,11 @@ function captureIn(model: Model, screen: string, profile: string, run: string, i
   if (!c) throw new HttpError(404, `No such capture of ${screen} on ${profile} in run ${run}.`)
   // Spec 6.5: a capture of a step that failed is never a baseline.
   if (c.result !== 'ok') throw new HttpError(400, 'A capture of a failed step cannot be accepted.')
+  if (!isBaseline(c.status))
+    throw new HttpError(
+      400,
+      `A capture that shows \`${c.status}\` cannot be accepted: it is never a baseline.`,
+    )
   return c
 }
 

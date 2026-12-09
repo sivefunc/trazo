@@ -25,6 +25,7 @@ const row = (index: number, screen: string, result = 'ok'): StepRow => ({
   error: null,
   masks: [],
   replaces: [],
+  status: 'ok',
 })
 const screens = (rows: StepRow[]) => rows.map((r) => `${r.index} ${r.screen}`)
 
