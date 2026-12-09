@@ -524,7 +524,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (shown.status !== 'ok') {
                 record.status = shown.status
                 if (capture)
-                  log(`step ${step.index}: ${shown.status} (${label(shown.by as Selector)})`)
+                  log(
+                    `${name} step ${step.index}: ${shown.status} (${label(shown.by as Selector)})`,
+                  )
               }
               // Only a step that names a screen is the baseline for the next arrival check:
               // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
