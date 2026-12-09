@@ -134,9 +134,26 @@ names the screen with `route:`:
 profile, as a gray placeholder under the map, and lists them as "Not visited" in the side list.
 Without `screens:` nothing changes.
 
+## `trazo shot`
+
+A picture of one view, for a report or a pull-request comment:
+
+```bash
+node packages/cli/src/main.ts shot 'map?whole' --out map.png --config examples/requests/flows.config.yaml
+node packages/cli/src/main.ts shot 'screen?screen=mobile/home' --out home.png --width 400 --config examples/requests/flows.config.yaml
+```
+
+It starts the local viewer on a free port, opens the view in headless Chromium at the width given
+(1280 by default, 800 px high), waits until the page says it is ready (`data-ready` on `<html>`,
+once the map is laid out and the images in sight have loaded), writes the PNG and stops both. The
+picture stays on the machine: nothing is uploaded. The view is what the address shows after `#`
+(`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole`,
+`map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The app must be built
+first (`bun run --cwd packages/viewer build`). The picture is of the local viewer, so it shows the
+Accept and Label buttons.
+
 ## Not in the viewer yet
 
-- **Shot mode**: rendering one view to a PNG for reports.
 - **Uploading**: `publish` writes a folder and stops.
 - The element tree of a capture is not shown on the screen page; `trazo screens` and
   `trazo diff --json` print it.

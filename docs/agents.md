@@ -205,6 +205,16 @@ given. Labels are kept; nothing is accepted. Nothing tells an agent from a perso
 and that run pair's `diff` exit 1 until a newer run exists. Exit 0 after a newer run does not mean the screen
 is fixed: look at its `diff`.
 
+## 7. A picture for a report
+
+```bash
+trazo shot 'screen?screen=mobile/profile' --out profile.png $C
+```
+
+`shot` writes a PNG of one viewer view (`map?whole`, `map?flow=<flow>`, `screen?screen=<target/screen>`,
+`review`, …) through headless Chromium, on this machine only. It starts and stops a local viewer
+for the picture; that is not a reason to open the viewer's accept routes.
+
 ## The sample's history
 
 `examples/requests/history/` makes a history to practise on: the sample at 8 versions, each with a

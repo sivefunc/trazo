@@ -27,6 +27,7 @@ import {
   PROFILES,
   platWord,
   RUNS,
+  SC,
   clamp,
   runId,
   type Change,
@@ -116,6 +117,23 @@ function initial(): AppState {
   }
 }
 
+/**
+ * The view the address names: `#map`, and for a picture of one view (`trazo shot`) a few options
+ * after `?`: `#map?whole`, `#map?flow=<flow>`, `#screen?screen=<target/screen>`.
+ */
+function fromAddress(): Partial<AppState> {
+  const [name = '', query = ''] = location.hash.slice(1).split('?')
+  const view = VIEWS.includes(name as View) ? (name as View) : 'overview'
+  const q = new URLSearchParams(query)
+  const out: Partial<AppState> = { view }
+  const flow = q.get('flow')
+  if (flow && FLOWS.some((f) => f.id === flow)) out.flow = flow
+  if (q.has('whole')) out.mapWhole = true
+  const screen = q.get('screen')
+  if (screen && SC[screen]) out.screen = screen
+  return out
+}
+
 const NAV: { v: View; label: string }[] = [
   { v: 'overview', label: 'Overview' },
   { v: 'map', label: 'Map' },
@@ -126,10 +144,7 @@ const NAV: { v: View; label: string }[] = [
 ]
 
 export function App() {
-  const [s, setS] = useState<AppState>(() => {
-    const h = location.hash.slice(1) as View
-    return { ...initial(), view: VIEWS.includes(h) ? h : 'overview' }
-  })
+  const [s, setS] = useState<AppState>(() => ({ ...initial(), ...fromAddress() }))
   const [help, setHelp] = useState(false)
   const [ask, setAsk] = useState<LabelAsk | null>(null)
   const busy = useRef(false)

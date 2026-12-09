@@ -942,6 +942,7 @@ function MapInner() {
         </div>
 
         <div className="canvas" ref={wrap}>
+          {!ready && <span data-busy="map" hidden />}
           {!scene && (
             <div className="empty" style={{ paddingTop: 80 }}>
               Laying out the map…

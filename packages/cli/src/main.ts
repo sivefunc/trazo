@@ -12,6 +12,7 @@ import { runCommand } from './run.ts'
 import { runsCommand } from './runs.ts'
 import { screensCommand } from './screens.ts'
 import { serveCommand } from './serve.ts'
+import { shotCommand } from './shot.ts'
 import { validateCommand } from './validate.ts'
 import { whyCommand } from './why.ts'
 
@@ -25,7 +26,8 @@ const usage = `Usage:
   trazo why <target/screen> [--profile p] [--env name] [--config path] [--json]
   trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--env name] [--config path] [--json]
   trazo serve [--port 4300] [--env name] [--config path]
-  trazo publish --out <dir> [--env name] [--config path] [--json]`
+  trazo publish --out <dir> [--env name] [--config path] [--json]
+  trazo shot <view> --out <file.png> [--width 1280] [--env name] [--config path] [--json]`
 
 const common = {
   config: { type: 'string' },
@@ -161,6 +163,7 @@ async function main(argv: string[]): Promise<number> {
       })
       return await publishCommand({ ...given(values), json: values.json, cwd })
     }
+    if (command === 'shot') return await shotCommand(rest, cwd)
     if (command === 'accept')
       throw new UsageError(
         'There is no accept command: only a person accepts a change, from the local viewer. Agents label it: `trazo label`.',

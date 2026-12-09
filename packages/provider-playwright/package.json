@@ -5,7 +5,8 @@
   "description": "Web provider: the app's web build and the sites, through Playwright.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shot": "./src/shot.ts"
   },
   "dependencies": {
     "@trazo/format": "workspace:*",
