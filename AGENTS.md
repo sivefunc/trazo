@@ -13,7 +13,9 @@ changing it.
   screen of `examples/requests/` in one read.
 - **No password fields.** PINs in the sample are plain numeric text fields, in the app and on the
   sites. Focusing a password field from automation can turn on the operating system's secure
-  input mode and block the machine's window manager.
+  input mode and block the machine's window manager. For products that have one, the web
+  provider never focuses it (spec 6.3); no code path, test or replay file may `fill`, click,
+  focus or press keys in an `<input type="password">`.
 - **No PII, ever.** No real ID cards, faces, names, addresses or photos of people in the repo,
   fixtures or screenshots. Fixtures are synthetic.
 - **Neutral, factual wording.** The repo is public: no people's names, internal project names or
@@ -91,6 +93,9 @@ Web:
 - Expo Router keeps earlier stack screens mounted and hidden on the web build, so every locator
   matches visible elements only.
 - The ARIA snapshot does not carry `data-testid`; the tree is a walk over the DOM.
+- A focused password field turns on secure input, also from headless Chromium. The web provider
+  sets a password field's value with the native setter and `input`/`change` events, refuses to
+  tap one, and after every action takes the focus from one the page focused, failing the step.
 
 Runs and servers (spec 6.4):
 

@@ -13,7 +13,15 @@ import type {
   StepResult,
 } from '@trazo/provider-api'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { either, label, locate } from './locate.ts'
+import {
+  blurPassword,
+  either,
+  isPassword,
+  label,
+  locate,
+  typeSecret,
+  writeStorage,
+} from './locate.ts'
 import { replayScript } from './replay.ts'
 import { domTree } from './tree.ts'
 
@@ -30,7 +38,18 @@ export function playwrightProvider(): Provider {
         name: 'playwright',
         version,
         platforms: ['web'],
-        actions: ['tap', 'click', 'type', 'scroll', 'back', 'upload', 'wait', 'open'],
+        // `localStorage`: a step's pairs, written before its `open`.
+        actions: [
+          'tap',
+          'click',
+          'type',
+          'scroll',
+          'back',
+          'upload',
+          'wait',
+          'open',
+          'localStorage',
+        ],
         selectors: ['text', 'id'],
       }
     },
@@ -148,12 +167,23 @@ class WebSession implements Session {
     const s = fill(step, values)
     const started = Date.now()
     try {
+      if (s.localStorage !== undefined) {
+        // The page is on the target's origin: `relaunch` loaded its base.
+        await this.p.evaluate(writeStorage, s.localStorage).catch((e: unknown) => {
+          throw new Error(`Could not write localStorage: ${firstLine(e)}`)
+        })
+        if (s.open === undefined) await this.p.reload()
+      }
       if (s.open !== undefined) {
         await this.p.goto(this.url(s.open)).catch((e: unknown) => {
           throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
         })
       }
-      for (const [i, a] of (s.do ?? []).entries()) await this.act(a, i + 1)
+      if (s.open !== undefined || s.localStorage !== undefined) await this.guard('Opening the page')
+      for (const [i, a] of (s.do ?? []).entries()) {
+        await this.act(a, i + 1)
+        await this.guard(`Action ${i + 1}`)
+      }
       for (const [i, e] of (s.expect ?? []).entries()) await this.check(e, i + 1)
       return { ok: true, ms: Date.now() - started, url: this.p.url() }
     } catch (e) {
@@ -167,6 +197,18 @@ class WebSession implements Session {
     }
   }
 
+  /**
+   * After every action: a password field the page focused itself (an `autoFocus`, a script)
+   * loses the focus at once, and the step fails naming it. Trazo never focuses one.
+   */
+  private async guard(what: string): Promise<void> {
+    const focused = await this.p.evaluate(blurPassword)
+    if (focused)
+      throw new Error(
+        `${what}: the page gave the focus to ${focused}, a password field; Trazo took it away. Remove the page's autofocus on it.`,
+      )
+  }
+
   private async act(a: Action, n: number): Promise<void> {
     const page = this.p
     const fail = (what: string) => (e: unknown) => {
@@ -176,10 +218,16 @@ class WebSession implements Session {
       await page.goBack().catch(fail('back'))
     } else if ('tap' in a || 'click' in a) {
       const sel = 'tap' in a ? a.tap : a.click
-      await (await locate(page, sel)).click().catch(fail(`tap ${label(sel)}`))
+      const loc = await locate(page, sel)
+      if (await loc.evaluate(isPassword).catch(fail(`tap ${label(sel)}`)))
+        throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
+      await loc.click().catch(fail(`tap ${label(sel)}`))
     } else if ('type' in a) {
       const loc = await locate(page, a.type.into)
-      await loc.fill(a.type.text).catch(fail(`type into ${label(a.type.into)}`))
+      const what = `type into ${label(a.type.into)}`
+      // A password field gets its value set, never the focus; any other field is filled.
+      if (!(await loc.evaluate(typeSecret, a.type.text).catch(fail(what))))
+        await loc.fill(a.type.text).catch(fail(what))
     } else if ('scroll' in a) {
       if (typeof a.scroll === 'object') {
         const to = a.scroll.to

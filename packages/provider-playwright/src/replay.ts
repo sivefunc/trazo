@@ -4,6 +4,7 @@
 
 import { resolve as resolvePath } from 'node:path'
 import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
+import { blurPassword, isPassword, typeSecret, writeStorage } from './locate.ts'
 
 export interface ReplaySetup {
   target: string
@@ -24,9 +25,9 @@ function loc(selector: Selector): string {
 
 function action(a: Action, configDir: string, height: number): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
-  if ('tap' in a) return `await ${loc(a.tap)}.click()`
-  if ('click' in a) return `await ${loc(a.click)}.click()`
-  if ('type' in a) return `await ${loc(a.type.into)}.fill(${j(a.type.text)})`
+  if ('tap' in a) return `await tapOn(${loc(a.tap)})`
+  if ('click' in a) return `await tapOn(${loc(a.click)})`
+  if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${j(a.type.text)})`
   if ('scroll' in a) {
     if (typeof a.scroll === 'object') return `await ${loc(a.scroll.to)}.scrollIntoViewIfNeeded()`
     return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.scroll === 'down' ? '' : '-'}${Math.round(height * 0.8)})`
@@ -56,6 +57,37 @@ function expectation(e: Expect): string {
   return `await textEquals(${loc(e.text.of)}, ${j(e.text.equals)}, ${timeout})`
 }
 
+/** A function's source; Node's type stripping leaves blanks where its types were, on the first line. */
+function source(fn: (...args: never[]) => unknown): string {
+  return String(fn).replace(/^[^\n]*/, (line) =>
+    line.replace(/\s+(?=[,)])/g, '').replace(/\)\s+\{/, ') {'),
+  )
+}
+
+/**
+ * The replay file's password rule, as the provider has it (spec 6.3): a password field gets its
+ * value without focus, is never tapped, and a focus the page gives one is taken away. The in-page
+ * functions are the provider's own (locate.ts), written as source.
+ */
+export const passwordHelpers = `const isPassword = ${source(isPassword)}
+const typeSecret = ${source(typeSecret)}
+const blurPassword = ${source(blurPassword)}
+const writeStorage = ${source(writeStorage)}
+// A password field gets its value set, never the focus; any other field is filled.
+async function typeInto(locator, text) {
+  if (await locator.evaluate(typeSecret, text)) return
+  await locator.fill(text)
+}
+async function tapOn(locator) {
+  if (await locator.evaluate(isPassword)) throw new Error('Trazo never taps a password field; type into it.')
+  await locator.click()
+}
+// After every action: a password field the page focused itself loses the focus, and the replay stops.
+async function guard(what) {
+  const focused = await page.evaluate(blurPassword)
+  if (focused) throw new Error(what + ': the page gave the focus to ' + focused + ', a password field; it was taken away.')
+}`
+
 export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): string {
   const join = (path: string) => `${setup.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   const body: string[] = []
@@ -64,8 +96,17 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
     if (step.first) body.push('', '// A new flow starts fresh.', 'await relaunch()')
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
+    if (step.localStorage !== undefined) {
+      body.push(`await page.evaluate(writeStorage, ${j(step.localStorage)})`)
+      if (step.open === undefined) body.push('await page.reload()')
+    }
     if (step.open !== undefined) body.push(`await page.goto(${j(join(step.open))})`)
-    for (const a of step.do ?? []) body.push(action(a, setup.configDir, setup.viewport.height))
+    if (step.open !== undefined || step.localStorage !== undefined)
+      body.push(`await guard('Opening the page')`)
+    for (const [i, a] of (step.do ?? []).entries()) {
+      body.push(action(a, setup.configDir, setup.viewport.height))
+      body.push(`await guard(${j(`Action ${i + 1}`)})`)
+    }
     for (const e of step.expect ?? []) body.push(expectation(e))
   }
 
@@ -100,6 +141,7 @@ async function textEquals(locator, want, timeout) {
     await new Promise((r) => setTimeout(r, 250))
   }
 }
+${passwordHelpers}
 async function relaunch() {
   await context?.close()
   context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''} })
