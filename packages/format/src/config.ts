@@ -32,11 +32,17 @@ interface RawConfig {
   servers?: ServerConfig[]
   environments?: Record<string, RawEnvironment>
   devices?: { physical?: 'allow' | 'refuse' }
+  network?: { allow: string[] }
 }
 
 /** `~/x` → the home folder's `x`; any other path as it is. */
 export function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
+}
+
+/** A `network.allow` entry as a URL's hostname reads it: lower case, the port left out. */
+export function hostOnly(entry: string): string {
+  return entry.toLowerCase().replace(/:\d+$/, '')
 }
 
 /** A target's `build` paths: `~/` expanded, then made absolute from the config's folder. */
@@ -166,6 +172,7 @@ export function loadConfig(file: string): Config {
   }
   if (raw.servers) config.servers = raw.servers
   if (raw.devices?.physical) config.devices = { physical: raw.devices.physical }
+  if (raw.network) config.network = { allow: [...new Set(raw.network.allow.map(hostOnly))] }
   if (envs.length > 0) {
     config.environments = {}
     for (const [name, e] of envs) {

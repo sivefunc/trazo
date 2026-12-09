@@ -132,6 +132,8 @@ export interface Config {
   servers?: ServerConfig[] // started if `ready` does not answer
   environments?: Record<string, EnvironmentConfig>
   devices?: { physical: 'allow' | 'refuse' } // `refuse`: Android runs on an emulator only
+  /** Web runs only: every request to a host not on `allow` is aborted. Hosts in lower case, no port. */
+  network?: { allow: string[] }
 }
 
 export interface Diagnostic {

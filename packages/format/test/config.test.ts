@@ -261,3 +261,27 @@ environments:
     ],
   )
 })
+
+test('`network.allow` lists hosts: off when left out, a port dropped, a bad entry refused', () => {
+  const site = 'targets:\n  site: { kind: site, url: http://127.0.0.1:4010/ }\n'
+  assert.equal(load(site).config?.network, undefined)
+  const on = load(
+    `network:\n  allow: [127.0.0.1, LocalHost, '127.0.0.1:4010', 10.0.2.2, '[::1]:8081']\n${site}`,
+  )
+  assert.deepEqual(on.diagnostics, [])
+  assert.deepEqual(on.config?.network, { allow: ['127.0.0.1', 'localhost', '10.0.2.2', '[::1]'] })
+  // An empty list blocks every host.
+  assert.deepEqual(load(`network: { allow: [] }\n${site}`).config?.network, { allow: [] })
+
+  const messages = (yaml: string) => load(yaml + site).diagnostics.map((d) => d.message)
+  assert.match(messages('network: { allow: [4010] }\n')[0] ?? '', /a host is an exact name or IP/)
+  for (const bad of ['http://127.0.0.1', '*.example.test', 'host/path'])
+    assert.match(
+      messages(`network: { allow: ['${bad}'] }\n`)[0] ?? '',
+      /a host is an exact name or IP/,
+      bad,
+    )
+  assert.match(messages('network: { allow: localhost }\n')[0] ?? '', /network/)
+  assert.match(messages('network: {}\n')[0] ?? '', /allow/)
+  assert.match(messages('network: { allow: [], block: [] }\n')[0] ?? '', /Unknown key `block`/)
+})
