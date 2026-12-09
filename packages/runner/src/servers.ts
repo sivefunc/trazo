@@ -206,8 +206,14 @@ async function stopGroup(child: ChildProcess): Promise<void> {
   } catch {
     return
   }
-  const timer = new Promise<'late'>((r) => setTimeout(() => r('late'), 5000))
-  if ((await Promise.race([exited, timer])) === 'late') {
+  // Cleared once the group exits: a pending timer would keep the run's process alive up to 5 s.
+  let late: ReturnType<typeof setTimeout> | undefined
+  const timer = new Promise<'late'>((r) => {
+    late = setTimeout(() => r('late'), 5000)
+  })
+  const first = await Promise.race([exited, timer])
+  clearTimeout(late)
+  if (first === 'late') {
     try {
       process.kill(-pid, 'SIGKILL')
     } catch {
