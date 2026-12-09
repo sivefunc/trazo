@@ -3,17 +3,17 @@
 // device named by `--device` is ever touched, and `restore` puts back every setting `prepare` changed.
 
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PhonePlatform } from './compile.ts'
 
 const exec = promisify(execFile)
 const BUFFER = 64 * 1024 * 1024
 
-async function out(cmd: string, args: string[]): Promise<string> {
-  const { stdout } = await exec(cmd, args, { timeout: 60_000, maxBuffer: BUFFER })
+async function out(cmd: string, args: string[], timeout = 60_000): Promise<string> {
+  const { stdout } = await exec(cmd, args, { timeout, maxBuffer: BUFFER })
   return stdout
 }
 
@@ -44,8 +44,25 @@ async function simulator(udid: string): Promise<SimDevice | undefined> {
     .find((d) => d.udid === udid)
 }
 
-/** Checks the device is there and running, and returns its profile name. */
-export async function checkDevice(platform: PhonePlatform, device: string): Promise<string> {
+/**
+ * An Android device is an emulator when `getprop ro.boot.qemu; getprop ro.kernel.qemu` prints 1
+ * on one of its two lines (newer images set the first, older ones the second), or when adb names
+ * it `emulator-<port>`.
+ */
+export function isEmulator(serial: string, qemu: string): boolean {
+  return /^1$/m.test(qemu) || serial.startsWith('emulator-')
+}
+
+/**
+ * Checks the device is there and running, and returns its profile name. With `physical:
+ * 'refuse'` (the config's `devices:`), an Android device that is not an emulator is refused: a
+ * physical phone on adb may be someone else's. iOS runs on simulators only in any case.
+ */
+export async function checkDevice(
+  platform: PhonePlatform,
+  device: string,
+  physical: 'allow' | 'refuse' = 'allow',
+): Promise<string> {
   if (platform === 'ios') {
     const sim = await simulator(device).catch(() => undefined)
     if (!sim) throw new Error(`No iOS simulator has the udid ${device}.`)
@@ -56,6 +73,18 @@ export async function checkDevice(platform: PhonePlatform, device: string): Prom
   }
   const state = await out('adb', ['-s', device, 'get-state']).catch(() => '')
   if (state.trim() !== 'device') throw new Error(`No Android device ${device} is ready on adb.`)
+  if (physical === 'refuse') {
+    const qemu = await out('adb', [
+      '-s',
+      device,
+      'shell',
+      'getprop ro.boot.qemu; getprop ro.kernel.qemu',
+    ])
+    if (!isEmulator(device, qemu))
+      throw new Error(
+        `${device} is a physical device, and the config says \`devices: { physical: refuse }\`.`,
+      )
+  }
   const model = await out('adb', ['-s', device, 'shell', 'getprop', 'ro.product.model'])
   return `android-${kebab(model.trim())}`
 }
@@ -295,4 +324,43 @@ export async function screenshot(platform: PhonePlatform, device: string): Promi
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+/** Bytes in a file, or in every file under a folder (an iOS `.app` is a folder). */
+async function sizeOf(path: string): Promise<number> {
+  const info = await stat(path)
+  if (!info.isDirectory()) return info.size
+  let total = 0
+  for (const entry of await readdir(path, { recursive: true, withFileTypes: true }))
+    if (entry.isFile()) total += (await stat(join(entry.parentPath, entry.name))).size
+  return total
+}
+
+/**
+ * Installs the target's build (the config's `build:`) on the device, replacing the app there.
+ * A missing file fails with its path. Returns the line for the run log.
+ */
+export async function install(
+  platform: PhonePlatform,
+  device: string,
+  path: string,
+): Promise<string> {
+  const info = await stat(path).catch(() => undefined)
+  if (!info)
+    throw new Error(
+      `The ${platform} build ${path} does not exist; build it, or fix \`build:\` in the config.`,
+    )
+  const size = await sizeOf(path)
+  // Installing a large build takes a while: up to 5 minutes.
+  if (platform === 'ios') await out('xcrun', ['simctl', 'install', device, path], 300_000)
+  else await out('adb', ['-s', device, 'install', '-r', path], 300_000)
+  return `installed ${basename(path)} (${(size / 1e6).toFixed(1)} MB, modified ${info.mtime.toISOString()})`
+}
+
+/** The command that wipes every keychain item on an iOS simulator, not only the app's. */
+export const keychainReset = (udid: string) => ['simctl', 'keychain', udid, 'reset']
+
+/** Wipes the simulator's whole keychain (the target's `resetKeychain`). */
+export async function resetKeychain(udid: string): Promise<void> {
+  await out('xcrun', keychainReset(udid))
 }

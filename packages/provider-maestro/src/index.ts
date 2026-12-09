@@ -29,7 +29,9 @@ import {
 import {
   adbShell,
   checkDevice,
+  install,
   prepare,
+  resetKeychain,
   restore,
   type Saved,
   screenshot,
@@ -80,7 +82,15 @@ export function maestroProvider(): Provider {
       const v = await getVersion()
       if (!versionSupported(v))
         throw new Error(`Maestro ${v} is not supported; install a 2.x version from 2.13.0 on.`)
-      const profile = await checkDevice(platform, opts.device)
+      const profile = await checkDevice(platform, opts.device, opts.physical)
+      // The build the config names, installed before anything else touches the device.
+      const build = target.build?.[platform]
+      if (build) opts.log(await install(platform, opts.device, build))
+      const keychain = platform === 'ios' && target.resetKeychain === true
+      if (keychain)
+        opts.log(
+          `resetKeychain wipes every keychain item on ${opts.device}, not only the app's, before each flow; use a simulator kept for test runs`,
+        )
       const saved: Saved = {}
       await prepare(platform, opts.device, saved).catch((e: unknown) => {
         opts.log(`The device could not be prepared: ${firstLine(e)}`)
@@ -102,6 +112,7 @@ export function maestroProvider(): Provider {
         saved,
         configDir: opts.configDir,
         runDir: opts.runDir,
+        keychain,
       })
     },
   }
@@ -117,6 +128,7 @@ interface Setup {
   saved: Saved // device settings before `prepare`
   configDir: string // `upload` files are relative to it
   runDir: string // the fresh copies of uploaded files go in its `media/` folder
+  keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
 }
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
@@ -150,6 +162,9 @@ class PhoneSession implements Session {
   }
 
   async relaunch(): Promise<void> {
+    // `clearState` leaves the app's keychain items: an app that keeps its session there would
+    // start signed in. The reset wipes the whole simulator's keychain (said at session start).
+    if (this.setup.keychain) await resetKeychain(this.setup.device)
     await this.run([launchApp(this.setup.appId)])
   }
 
@@ -271,7 +286,13 @@ class PhoneSession implements Session {
     if (flows.every((f) => f.length === 0)) return undefined
     return {
       file: `replay-${this.setup.target.name}-${this.setup.platform}.yaml`,
-      content: replayFlow(this.setup.appId, flows, this.ctx, (s) => this.usedText.get(s)),
+      content: replayFlow(
+        this.setup.appId,
+        flows,
+        this.ctx,
+        (s) => this.usedText.get(s),
+        this.setup.keychain ? this.setup.device : undefined,
+      ),
     }
   }
 

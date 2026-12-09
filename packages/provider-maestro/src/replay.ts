@@ -11,6 +11,7 @@ import {
   flowYaml,
   launchApp,
 } from './compile.ts'
+import { keychainReset } from './device.ts'
 
 /** For a step, the pieces (by index) that ran in their text form; none when left out. */
 export type UsedText = (step: ResolvedStep) => ReadonlySet<number> | undefined
@@ -20,6 +21,8 @@ export function replayFlow(
   flows: ResolvedStep[][],
   ctx: CompileContext,
   usedText: UsedText = () => undefined,
+  /** The simulator whose keychain the run wiped before each flow (`resetKeychain`), to say so. */
+  keychain?: string,
 ): string {
   const commands: Command[] = []
   for (const steps of flows) {
@@ -56,5 +59,9 @@ export function replayFlow(
     uploads && ctx.platform === 'ios'
       ? '# The photo picker takes the newest photo, and the simulator dates a photo by its file:\n# before running this by hand, copy each addMedia file to a new file and point addMedia at it.\n'
       : ''
-  return `${note}${flowYaml(appId, commands)}`
+  // Maestro cannot wipe the keychain; the run did it with simctl before each flow.
+  const reset = keychain
+    ? `# Before each flow the run wiped the simulator's whole keychain (resetKeychain), not only the app's:\n#   xcrun ${keychainReset(keychain).join(' ')}\n`
+    : ''
+  return `${reset}${note}${flowYaml(appId, commands)}`
 }

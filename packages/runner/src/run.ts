@@ -291,7 +291,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         return open
       }
       try {
-        const startOpts = { runDir, log, configDir: config.dir }
+        const startOpts = {
+          runDir,
+          log,
+          configDir: config.dir,
+          physical: config.devices?.physical ?? 'allow',
+        }
         open.session = await provider.start(
           target,
           on,

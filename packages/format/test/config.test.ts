@@ -244,6 +244,12 @@ environments:
     lines('targets:\n  api: { kind: backend, url: http://x/, build: { android: a.apk } }\n'),
     ['2:41 build-kind `build:` is for app targets, and `api` is a backend.'],
   )
+  assert.deepEqual(
+    lines(
+      'devices: { physical: refuse }\ntargets:\n  web: { kind: site, url: http://x/, resetKeychain: true }\n',
+    ),
+    ['3:38 keychain-kind `resetKeychain:` is for app targets, and `web` is a site.'],
+  )
   // The schema: a fromEnv name is upper case, and an environment takes no unknown key.
   assert.deepEqual(
     load(

@@ -71,6 +71,7 @@ export interface TargetConfig {
   url?: string // site and backend: base URL
   viewport?: { width: number; height: number } // web only; app default 390x844, site default 1440x900
   build?: { ios?: string; android?: string } // app only: the .app and .apk installed when a session starts
+  resetKeychain?: boolean // app only: wipe the iOS simulator's whole keychain before each flow
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */
@@ -114,6 +115,7 @@ export interface Config {
   repos: Record<string, string> // name -> folder (relative to the config); commits recorded per run
   servers?: ServerConfig[] // started if `ready` does not answer
   environments?: Record<string, EnvironmentConfig>
+  devices?: { physical: 'allow' | 'refuse' } // `refuse`: Android runs on an emulator only
 }
 
 export interface Diagnostic {

@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import {
   appLocalesOf,
+  checkDevice,
   driversFor,
+  isEmulator,
   prepare,
   restore,
   type Saved,
@@ -29,6 +31,9 @@ if [ "$4" = settings ] && [ "$5" = get ]; then
   esac
 fi
 if [ "$4" = pidof ] && [ -f "${dir}/driver-up" ]; then echo 8676; fi
+if [ "$3" = get-state ]; then echo device; fi
+if [ "$4" = getprop ] && [ "$5" = ro.product.model ]; then echo "Pixel 7"; fi
+case "$4" in "getprop ro.boot.qemu"*) cat "${dir}/qemu" ;; esac
 if [ "$4" = cmd ] && [ "$6" = get-app-locales ]; then
   case "$7" in
     com.google.android.photopicker) echo "Locales for $7 for user 0 are []" ;;
@@ -110,4 +115,34 @@ test('on Android, a driver left on the device is force-stopped, and nothing is d
     '-s emulator-5554 shell am force-stop dev.mobile.maestro',
     '-s emulator-5554 shell am force-stop dev.mobile.maestro.test',
   ])
+})
+
+test('an emulator answers 1 on one of the two qemu lines, or has an emulator serial', () => {
+  for (const qemu of ['1\n\n', '\n1\n']) {
+    assert.equal(isEmulator('R58N1234ABC', qemu), true, JSON.stringify(qemu))
+    assert.equal(isEmulator('emulator-5554', qemu), true, JSON.stringify(qemu))
+  }
+  assert.equal(isEmulator('R58N1234ABC', '\n\n'), false)
+  assert.equal(isEmulator('emulator-5554', '\n\n'), true)
+  // A property that merely contains 1 is not the flag.
+  assert.equal(isEmulator('R58N1234ABC', '10\n\n'), false)
+})
+
+test('`physical: refuse` refuses a phone on adb, and `allow` (the default) never asks', async () => {
+  writeFileSync(join(dir, 'qemu'), '\n\n')
+  writeFileSync(calls, '')
+  await assert.rejects(
+    checkDevice('android', 'R58N1234ABC', 'refuse'),
+    /R58N1234ABC is a physical device, and the config says `devices: \{ physical: refuse \}`\./,
+  )
+  assert.equal(await checkDevice('android', 'emulator-5554', 'refuse'), 'android-pixel-7')
+  writeFileSync(join(dir, 'qemu'), '1\n\n')
+  assert.equal(await checkDevice('android', 'R58N1234ABC', 'refuse'), 'android-pixel-7')
+  assert.equal((readFileSync(calls, 'utf8').match(/qemu/g) ?? []).length, 6) // 3 checks, 2 props each
+
+  writeFileSync(join(dir, 'qemu'), '\n\n')
+  writeFileSync(calls, '')
+  assert.equal(await checkDevice('android', 'R58N1234ABC'), 'android-pixel-7')
+  assert.equal(await checkDevice('android', 'R58N1234ABC', 'allow'), 'android-pixel-7')
+  assert.ok(!readFileSync(calls, 'utf8').includes('qemu'), '`allow` reads no qemu property')
 })

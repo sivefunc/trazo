@@ -31,6 +31,7 @@ interface RawConfig {
   repos?: Record<string, string>
   servers?: ServerConfig[]
   environments?: Record<string, RawEnvironment>
+  devices?: { physical?: 'allow' | 'refuse' }
 }
 
 /** `~/x` → the home folder's `x`; any other path as it is. */
@@ -79,14 +80,23 @@ export function loadConfig(file: string): Config {
       key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
     errors.push({ file: path, ...pos, severity: 'error', code, message })
   }
-  for (const [name, t] of Object.entries(raw.targets))
-    if (t.build !== undefined && t.kind !== 'app')
-      add(
-        ['targets', name],
-        'build',
-        'build-kind',
-        `\`build:\` is for app targets, and \`${name}\` is ${t.kind === 'site' ? 'a site' : 'a backend'}.`,
-      )
+  /** `build:` and `resetKeychain:` are for app targets only. */
+  const appOnly = (
+    at: string[],
+    name: string,
+    t: Partial<TargetConfig>,
+    kind: TargetConfig['kind'],
+  ) => {
+    for (const key of ['build', 'resetKeychain'] as const)
+      if (t[key] !== undefined && kind !== 'app')
+        add(
+          at,
+          key,
+          `${key === 'build' ? 'build' : 'keychain'}-kind`,
+          `\`${key}:\` is for app targets, and \`${name}\` is ${kind === 'site' ? 'a site' : 'a backend'}.`,
+        )
+  }
+  for (const [name, t] of Object.entries(raw.targets)) appOnly(['targets', name], name, t, t.kind)
   const envs = Object.entries(raw.environments ?? {})
   if (envs.length > 0) {
     const defaults = envs.filter(([, e]) => e.default === true)
@@ -130,13 +140,7 @@ export function loadConfig(file: string): Config {
             'env-target',
             `There is no target named \`${target}\`; an environment changes targets, it cannot add one.`,
           )
-        else if (override.build !== undefined && t.kind !== 'app')
-          add(
-            ['environments', name, 'targets', target],
-            'build',
-            'build-kind',
-            `\`build:\` is for app targets, and \`${target}\` is ${t.kind === 'site' ? 'a site' : 'a backend'}.`,
-          )
+        else appOnly(['environments', name, 'targets', target], target, override, t.kind)
       }
     }
   }
@@ -159,6 +163,7 @@ export function loadConfig(file: string): Config {
     repos,
   }
   if (raw.servers) config.servers = raw.servers
+  if (raw.devices?.physical) config.devices = { physical: raw.devices.physical }
   if (envs.length > 0) {
     config.environments = {}
     for (const [name, e] of envs) {

@@ -13,6 +13,7 @@ export interface StartOptions {
   runDir: string // where the session may write files (logs)
   log: (line: string) => void
   configDir: string // upload paths are relative to it
+  physical?: 'allow' | 'refuse' // the config's `devices: { physical }`; `refuse`: an Android emulator only
 }
 
 export interface Provider {

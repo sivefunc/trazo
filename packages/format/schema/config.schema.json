@@ -74,6 +74,9 @@
             },
             "additionalProperties": false,
             "minProperties": 1
+          },
+          "resetKeychain": {
+            "type": "boolean"
           }
         },
         "required": ["kind"],
@@ -117,6 +120,15 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "devices": {
+      "type": "object",
+      "properties": {
+        "physical": {
+          "enum": ["allow", "refuse"]
+        }
+      },
+      "additionalProperties": false
     },
     "environments": {
       "type": "object",
@@ -216,6 +228,9 @@
                   },
                   "additionalProperties": false,
                   "minProperties": 1
+                },
+                "resetKeychain": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false

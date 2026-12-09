@@ -226,6 +226,7 @@ const targetKeys = {
     additionalProperties: false,
     minProperties: 1,
   },
+  resetKeychain: { type: 'boolean' },
 } as const
 
 const target = {
@@ -301,6 +302,11 @@ export const configSchema = {
       additionalProperties: false,
     },
     repos: { type: 'object', additionalProperties: { type: 'string', minLength: 1 } },
+    devices: {
+      type: 'object',
+      properties: { physical: { enum: ['allow', 'refuse'] } },
+      additionalProperties: false,
+    },
     environments: {
       type: 'object',
       propertyNames: {

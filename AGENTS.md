@@ -87,6 +87,10 @@ iOS:
 - The photo picker's grid is found by `id: PXGGridLayout-Info`, which does not depend on the
   device's language. The simulator dates an added photo by its file, so each upload adds a fresh
   copy.
+- `clearState` leaves an app's keychain items, so an app that keeps its session there can start a
+  flow signed in. `resetKeychain: true` on the target wipes the simulator's whole keychain before
+  each flow (`xcrun simctl keychain <udid> reset`): every app's items, so use a simulator kept for
+  test runs.
 
 Web:
 
