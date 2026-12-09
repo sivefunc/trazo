@@ -63,5 +63,11 @@ export function replayFlow(
   const reset = keychain
     ? `# Before each flow the run wiped the simulator's whole keychain (resetKeychain), not only the app's:\n#   xcrun ${keychainReset(keychain).join(' ')}\n`
     : ''
-  return `${reset}${note}${flowYaml(appId, commands)}`
+  // A secret reaches the replay hidden as `<secret NAME>`; Maestro reads `${NAME}` from `-e NAME=…`.
+  const yaml = flowYaml(appId, commands).replace(/<secret ([A-Za-z_][A-Za-z0-9_]*)>/g, '$${$1}')
+  const names = [...new Set([...yaml.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))]
+  const secrets = names.length
+    ? `# Typed secrets come from the environment, as in the run: maestro test ${names.map((n) => `-e ${n}=…`).join(' ')} <this file>\n`
+    : ''
+  return `${reset}${note}${secrets}${yaml}`
 }

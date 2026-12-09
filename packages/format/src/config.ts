@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { checkYaml, keyPosition, positionOf } from './check.ts'
@@ -190,6 +190,8 @@ export interface Selected {
   config: Config
   env?: string // undefined when the config has no environments
   storeDir: string // absolute: <store>/<env>, or <store> without environments
+  /** Set when `<store>` still holds a store from before environments, which no command reads. */
+  notice?: string
 }
 
 /**
@@ -223,7 +225,14 @@ export function selectEnvironment(config: Config, name: string | undefined): Sel
   const applied: Config = { ...config, targets, store }
   if (config.servers && env.servers)
     applied.servers = config.servers.filter((s) => env.servers?.includes(s.name))
-  return { config: applied, env: env.name, storeDir: resolve(config.dir, store) }
+  const storeDir = resolve(config.dir, store)
+  const selected: Selected = { config: applied, env: env.name, storeDir }
+  // A store made before the config had environments sits at the root, where nothing reads it
+  // now. Say so, and leave the files to the user: moving them is their call.
+  const root = resolve(config.dir, config.store)
+  if (existsSync(join(root, 'store.sqlite')) && !existsSync(join(storeDir, 'store.sqlite')))
+    selected.notice = `The store at ${root} is from before environments, and no command reads it now. To keep its history, move it into ${storeDir}: store.sqlite (with its -shm and -wal files), objects and runs.`
+  return selected
 }
 
 /** Below this length a secret is refused: masking is by value, and a short one hides common text. */

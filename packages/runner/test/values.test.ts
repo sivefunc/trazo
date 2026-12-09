@@ -2,7 +2,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResolvedStep } from '@trazo/format'
-import { asValue, atPath, fillStep, savers, substitute, ValueError } from '../src/values.ts'
+import {
+  asValue,
+  atPath,
+  fillStep,
+  maskText,
+  savers,
+  substitute,
+  ValueError,
+} from '../src/values.ts'
 
 const at = { file: 'x.flow.yaml', line: 3, col: 5 }
 
@@ -48,4 +56,20 @@ test('a dot path reaches into arrays; a missing part is undefined', () => {
   assert.equal(asValue(atPath(json, 'name')), 'Ana')
   assert.equal(atPath(json, 'items.2.id'), undefined)
   assert.equal(atPath(json, 'name.first'), undefined)
+})
+
+test('a secret is hidden raw, JSON-escaped and URL-encoded', () => {
+  const secrets = new Map([['staff@example.test', 'STAFF_EMAIL']])
+  assert.equal(
+    maskText(
+      'as=staff@example.test url=/s?u=staff%40example.test low=staff%40example.test',
+      secrets,
+    ),
+    'as=<secret STAFF_EMAIL> url=/s?u=<secret STAFF_EMAIL> low=<secret STAFF_EMAIL>',
+  )
+  const slashes = new Map([['a/b c&d', 'PATHY']])
+  assert.equal(
+    maskText('q=a%2Fb%20c%26d and q=a%2fb%20c%26d', slashes),
+    'q=<secret PATHY> and q=<secret PATHY>',
+  )
 })

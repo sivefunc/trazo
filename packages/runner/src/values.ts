@@ -96,7 +96,7 @@ export function asValue(v: unknown): string | undefined {
 /**
  * Hides every secret in a text: each value becomes `<secret NAME>`, NAME its variable. The
  * longest goes first, so a secret that holds another is hidden whole. Also its JSON-escaped form,
- * as a replay file writes it.
+ * as a replay file writes it, and its URL-encoded form, as a step's URL holds it.
  */
 export function maskText(text: string, secrets: ReadonlyMap<string, string>): string {
   let out = text
@@ -105,6 +105,12 @@ export function maskText(text: string, secrets: ReadonlyMap<string, string>): st
     out = out.replaceAll(value, shown)
     const escaped = JSON.stringify(value).slice(1, -1)
     if (escaped !== value) out = out.replaceAll(escaped, shown)
+    // And as a URL carries it (`a%40example.test`), in either case of its escapes.
+    const encoded = encodeURIComponent(value)
+    if (encoded !== value) {
+      out = out.replaceAll(encoded, shown)
+      if (encoded.toLowerCase() !== encoded) out = out.replaceAll(encoded.toLowerCase(), shown)
+    }
   }
   return out
 }

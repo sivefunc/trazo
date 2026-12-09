@@ -31,6 +31,7 @@ export function open(given: string | undefined, cwd: string, env?: string): Open
   } catch (e) {
     throw new UsageError((e as Error).message)
   }
+  if (selected.notice) process.stderr.write(`${selected.notice}\n`)
   return { config: selected.config, store: openStore(selected.storeDir) }
 }
 
