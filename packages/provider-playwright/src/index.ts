@@ -186,18 +186,10 @@ class WebSession implements Session {
   }
 
   async relaunch(): Promise<void> {
-    if (this.mobile && this.context && this.page) {
-      // The app: same context, cookies and storage cleared, the app loaded again.
-      await this.context.clearCookies()
-      await this.page
-        .evaluate(() => {
-          localStorage.clear()
-          sessionStorage.clear()
-        })
-        .catch(() => {}) // about:blank has no storage
-    } else {
-      await this.open() // a site: a new context, logged out
-    }
+    // A new context, for the app as for a site: logged out, with nothing a flow left behind. Clearing
+    // localStorage in the running page was not enough: a page can write it again before it unloads
+    // (an app saving its draft on `pagehide`), and IndexedDB, caches and service workers were kept.
+    await this.open()
     this.console = []
     await this.p.goto(this.base)
   }
