@@ -4,6 +4,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
+import { diffImages } from '@trazo/diff'
 import { maskRects, pngWidth } from '@trazo/diff/masks'
 import {
   type CaptureStatus,
@@ -27,6 +28,7 @@ import {
 import { runBackend } from './backend.ts'
 import { type Commit, commits } from './commits.ts'
 import { siteScreen } from './screens.ts'
+import { impossiblePath } from './guard.ts'
 import { createServers } from './servers.ts'
 import { statusOf } from './status.ts'
 import { asValue, atPath, fillStep, maskDeep, maskText, savers, ValueError } from './values.ts'
@@ -353,6 +355,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       return open
     }
 
+    // The deep-link guard runs once per run per target and route.
+    const guarded = new Set<string>()
     for (const name of opts.flows) {
       const flow = flows.get(name)
       if (!flow) continue
@@ -503,6 +507,25 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                   new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),
                   'json',
                 )
+                if (target.deepLinkGuard && filled.open !== undefined && record.result !== 'failed')
+                  await deepLinkGuard({
+                    session,
+                    step: filled,
+                    open: filled.open,
+                    target,
+                    phone: record.platform === 'ios' || record.platform === 'android',
+                    png,
+                    masks: record.masks ?? [],
+                    guarded,
+                    log,
+                    settleMs: opts.settleMs ?? SETTLE_MS,
+                  }).then(
+                    (notFound) => {
+                      if (notFound) record.status = 'not-found'
+                    },
+                    (e: unknown) =>
+                      fail(`The deep-link guard could not open the page again: ${message(e)}`),
+                  )
               }
               // `expect: [{ status: … }]`: the step fails when the capture shows another status.
               const wanted = filled.expect?.find((e) => 'status' in e)
@@ -631,6 +654,58 @@ async function settle(
       return tree
     }
   }
+}
+
+/**
+ * The deep-link guard (spec 6.4): once per run per route, opens the step's route with an id that
+ * cannot exist, captures it, and opens the real one again. True when the two pictures differ by
+ * nothing the pixel diff counts (masks left out): the real page is then a "not found" page.
+ * Throws when the real page cannot be opened again, since the flow would go on elsewhere.
+ */
+async function deepLinkGuard(g: {
+  session: Session
+  step: ResolvedStep
+  open: string
+  target: TargetConfig
+  phone: boolean
+  png: Uint8Array
+  masks: [number, number, number, number][]
+  guarded: Set<string>
+  log: (line: string) => void
+  settleMs: number
+}): Promise<boolean> {
+  const probe = impossiblePath(g.open)
+  if (!probe) return false
+  const key = `${g.target.name}|${probe.route}`
+  if (g.guarded.has(key)) return false
+  g.guarded.add(key)
+  if (g.phone && g.target.kind === 'app' && !g.target.scheme) {
+    g.log(`deep-link guard: ${g.target.name} ${probe.route} skipped, the target has no \`scheme\``)
+    return false
+  }
+  const only = (open: string): ResolvedStep => ({
+    on: g.step.on,
+    flow: g.step.flow,
+    index: g.step.index,
+    at: g.step.at,
+    open,
+  })
+  const tried = await g.session.step(only(probe.path), {})
+  let same = false
+  if (tried.ok) {
+    await settle(g.session, await g.session.tree(), g.settleMs, () => {})
+    const d = await diffImages(g.png, await g.session.screenshot(), { masks: g.masks })
+    same = d.changed.length === 0 && d.moved.length === 0 && !d.sizeChanged
+  } else g.log(`deep-link guard: ${probe.path} did not open: ${tried.error ?? 'no reason given'}`)
+  const back = await g.session.step(only(g.open), {})
+  if (!back.ok) throw new Error(back.error ?? `${g.open} did not open`)
+  await settle(g.session, await g.session.tree(), g.settleMs, () => {})
+  g.log(
+    same
+      ? `deep-link guard: ${g.target.name} ${probe.route} with an id that cannot exist (${probe.path}) looks the same; step ${g.step.index} is marked not-found`
+      : `deep-link guard: ${g.target.name} ${probe.route} differs with an id that cannot exist`,
+  )
+  return same
 }
 
 function label(selector: Selector): string {

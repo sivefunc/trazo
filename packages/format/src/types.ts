@@ -86,6 +86,8 @@ export interface TargetConfig {
   screens?: { expoRouter: string } // app only: where its routes are listed (an Expo Router `app/` folder)
   /** Per status, elements that mark a capture as it, checked in this order; none means `ok`. */
   statuses?: Partial<Record<MatchedStatus, Selector[]>>
+  /** Open each route with a parameter once per run with an id that cannot exist (spec 6.4). */
+  deepLinkGuard?: boolean
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */

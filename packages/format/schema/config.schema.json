@@ -169,6 +169,9 @@
             },
             "additionalProperties": false
           },
+          "deepLinkGuard": {
+            "type": "boolean"
+          },
           "screens": {
             "description": "`screens` says where the app lists its routes: `{ expoRouter: <folder> }`",
             "type": "object",
@@ -425,6 +428,9 @@
                     }
                   },
                   "additionalProperties": false
+                },
+                "deepLinkGuard": {
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false

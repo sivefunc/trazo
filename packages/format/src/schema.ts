@@ -252,6 +252,7 @@ const targetKeys = {
     },
     additionalProperties: false,
   },
+  deepLinkGuard: { type: 'boolean' },
 } as const
 
 const target = {

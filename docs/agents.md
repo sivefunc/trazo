@@ -71,6 +71,11 @@ expect:
   - status: ok # fails when the screen shows a spinner or an error the config lists
 ```
 
+With `deepLinkGuard: true` on a target, a step that opens a path with an id (`open: /requests/${requestId}`)
+also opens it once per run with an id that cannot exist; when both look the same, the capture is
+`not-found`: the page under test was likely a "does not exist" page. Read the run log line before
+trusting such a capture.
+
 `route: /requests/[id]` on an app step with `screen:` says which route of the app that screen is.
 Phones record no URL, so without it the viewer cannot tell that a phone run reached the route
 (the viewer draws routes no step reached in gray when the config lists them, `screens:`).

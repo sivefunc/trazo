@@ -25,9 +25,15 @@ targets:
     web: http://127.0.0.1:8081
     # The viewer draws the routes in this folder that no step reached as gray placeholders.
     screens: { expoRouter: mobile/app }
+    # A capture that shows one of these is `empty-state` (a badge in the viewer), not `ok`.
+    statuses:
+      empty-state: [{ id: home-empty }, { id: requests-empty }]
   backoffice:
     kind: site
     url: http://127.0.0.1:4010/backoffice
+    # Each page opened with an id is also opened once per run with an id that cannot exist: when
+    # both look the same, the capture is `not-found`.
+    deepLinkGuard: true
   partner:
     kind: site
     url: http://127.0.0.1:4010/partner
