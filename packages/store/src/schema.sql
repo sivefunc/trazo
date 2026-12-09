@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS accepted (
   accepted_by TEXT NOT NULL,
   at TEXT NOT NULL,
   note TEXT,
-  run TEXT -- the run whose capture was accepted; NULL in rows written before it was kept
+  run TEXT, -- the run whose capture was accepted; NULL in rows written before it was kept
+  landmarks TEXT -- JSON: the arrival check's selectors taken from it when accepted; NULL in older rows
 );
 
 CREATE TABLE IF NOT EXISTS labels (

@@ -55,6 +55,10 @@ accepts (spec 6.8).
   was accepted from). For a possible split, each new
   screen's capture is accepted, in one request and one transaction: all of them or none. A
   screen that is gone has no capture, so it is labeled instead.
+  Accept also keeps 2 to 5 landmarks picked from the capture's element tree (stable ids and short
+  texts, none inside the step's masks). A run checks that it landed on the screen with them when
+  the flow step lists no `landmarks:` of its own. The screen page's "Landmarks" panel shows the
+  ones in use on the shown profile and where they come from.
 - **Undo accept** (in the "⋯" menu) removes those rows, all in one transaction; each screen goes
   back to the capture accepted before it.
 - **Label as bug / intended** asks for a reason and writes a row to `labels`, by `person`. Labels

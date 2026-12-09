@@ -8,7 +8,7 @@ import { BUSY_MS, flowRunState, objectPath, runState } from '@trazo/store'
 import { computeChanges, type Shot, sinceAccepted } from './changes.ts'
 import { repoLogs } from './commits.ts'
 import { expoRouterRoutes, pathUnder, routeMatches } from './coverage.ts'
-import type { Capture, Coverage, Model, ModelChange, ModelRun, Visit } from './types.ts'
+import type { Capture, Coverage, Landmark, Model, ModelChange, ModelRun, Visit } from './types.ts'
 
 export interface BuildOptions {
   config: Config
@@ -319,6 +319,16 @@ async function fromDb(
   const log = opts.gitLog === false ? [] : await repoLogs(runs, repos)
 
   const coverage = coverageOf(config, loaded, steps)
+  // The landmarks the flow files list per screen: they win over an accepted capture's (spec 6.4).
+  const flowLandmarks = new Map<string, { items: Landmark[]; flow: string }>()
+  for (const f of loaded.values())
+    for (const st of f.steps)
+      if (
+        st.screen !== undefined &&
+        st.landmarks?.length &&
+        !flowLandmarks.has(`${st.on}/${st.screen}`)
+      )
+        flowLandmarks.set(`${st.on}/${st.screen}`, { items: st.landmarks, flow: f.name })
 
   const model: Model = {
     readOnly: opts.readOnly,
@@ -335,13 +345,17 @@ async function fromDb(
     }),
     runs,
     flows,
-    screens: [...screens].map(([key, s]) => ({
-      key,
-      target: s.target,
-      name: s.name,
-      title: s.name,
-      profiles: [...s.profiles],
-    })),
+    screens: [...screens].map(([key, s]) => {
+      const lm = flowLandmarks.get(key)
+      return {
+        key,
+        target: s.target,
+        name: s.name,
+        title: s.name,
+        profiles: [...s.profiles],
+        ...(lm ? { landmarks: lm } : {}),
+      }
+    }),
     captures,
     visits,
     changes,
@@ -411,14 +425,16 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
       .all() as unknown as (Model['labels'][number] & { target: string })[]
   ).map(({ target, ...l }) => ({ ...l, screen: `${target}/${l.screen}` }))
   // A store from before acceptances kept their run has no such column (opened read-only).
-  const hasRun = (db.prepare('PRAGMA table_info(accepted)').all() as { name: string }[]).some(
-    (c) => c.name === 'run',
+  const acceptedCols = new Set(
+    (db.prepare('PRAGMA table_info(accepted)').all() as { name: string }[]).map((c) => c.name),
   )
+  const hasRun = acceptedCols.has('run')
   const accepted = (
     db
       .prepare(
         `SELECT target, screen, profile, image, tree, accepted_by AS "by", at, note,
-                ${hasRun ? 'run' : 'NULL'} AS run
+                ${hasRun ? 'run' : 'NULL'} AS run,
+                ${acceptedCols.has('landmarks') ? 'landmarks' : 'NULL'} AS landmarks
          FROM accepted ORDER BY at`,
       )
       .all() as unknown as {
@@ -431,6 +447,7 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
       at: string
       note: string | null
       run: string | null
+      landmarks: string | null
     }[]
   ).map((a) => ({
     screen: `${a.target}/${a.screen}`,
@@ -441,6 +458,7 @@ export function readDecisions(db: DatabaseSync): Pick<Model, 'labels' | 'accepte
     at: a.at,
     ...(a.note ? { note: a.note } : {}),
     ...(a.run ? { run: a.run } : {}),
+    ...(a.landmarks ? { landmarks: JSON.parse(a.landmarks) as Landmark[] } : {}),
   }))
   return { labels, accepted }
 }

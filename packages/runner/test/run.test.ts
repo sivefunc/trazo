@@ -471,3 +471,50 @@ test('a secret leaves no trace in the run log, the replay file, errors or the st
   assert.match(runLog.split('\n')[0] ?? '', /environment staging$/)
   assert.equal(r.runDir.startsWith(join(config.dir, '.trazo', 'staging', 'runs')), true)
 })
+
+test("a step with no landmarks checks the accepted capture's; the flow's own win", async () => {
+  const config = project({ f: [step('form'), step('done', '    landmarks: [done]\n')] })
+  const { store, steps } = fakeStore()
+  const asked: string[] = []
+  const lines: string[] = []
+  store.accepted = (target, screen, profile) => {
+    asked.push(`${target}/${screen}/${profile}`)
+    return { landmarks: ['Sign in'], run: 'r0' }
+  }
+  await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider(),
+    store,
+    log: (l) => lines.push(l),
+  })
+  assert.deepEqual(brief(steps), [
+    '1 start failed: Landed on the wrong screen: "Sign in" is missing (a landmark from the capture accepted in run r0).',
+    '2 form not-run',
+    '3 done not-run',
+  ])
+  assert.deepEqual(asked, ['mobile/start/web-390'])
+  assert.ok(
+    lines.some((l) => l.includes('landmarks of mobile/start from the capture accepted in run r0')),
+  )
+
+  // The flow's own landmarks are checked, and the accepted capture is not asked.
+  const second = fakeStore()
+  second.store.accepted = () => {
+    throw new Error('asked for a step that lists its own landmarks')
+  }
+  const only = project({ g: [step('done', '    landmarks: [done]\n')] })
+  writeFileSync(
+    join(only.dir, 'flows', 'g.flow.yaml'),
+    'name: g\ntitle: g\nsteps:\n  - on: mobile\n    screen: done\n    landmarks: [done]\n',
+  )
+  await run({
+    ...quick,
+    config: loadConfig(only.file),
+    flows: ['g'],
+    providers: fakeProvider(),
+    store: second.store,
+  })
+  assert.deepEqual(brief(second.steps), ['1 done ok'])
+})

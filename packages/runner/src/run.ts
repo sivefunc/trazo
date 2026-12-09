@@ -94,6 +94,15 @@ export interface StoreWriter {
   addStep(flowRunId: number, step: StepRecord): void
   finishFlowRun(flowRunId: number, result: FlowOutcome): void
   finishRun(runId: string, result: FlowOutcome, finished: string): void
+  /**
+   * The screen's accepted capture, for its landmarks (spec 6.4): the arrival check uses them when
+   * the step lists none. Optional: without it only the flow's own landmarks are checked.
+   */
+  accepted?(
+    target: string,
+    screen: string,
+    profile: string,
+  ): { landmarks?: Selector[] | null; run?: string | null } | undefined
 }
 
 export interface RunOptions {
@@ -357,6 +366,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
 
     // The deep-link guard runs once per run per target and route.
     const guarded = new Set<string>()
+    // Screens whose landmarks from an accepted capture were named in the log already.
+    const told = new Set<string>()
     for (const name of opts.flows) {
       const flow = flows.get(name)
       if (!flow) continue
@@ -475,12 +486,30 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               const before = last.get(target.name)
               if (record.result !== 'failed' && step.screen !== undefined) {
                 const mustChange = before?.screen !== undefined && before.screen !== step.screen
+                // The flow's own landmarks win; else those kept with the accepted capture.
+                let landmarks = filled.landmarks ?? []
+                let from: string | undefined
+                if (landmarks.length === 0) {
+                  const a = store.accepted?.(target.name, step.screen, session.profile)
+                  if (a?.landmarks?.length) {
+                    landmarks = a.landmarks
+                    from = `the capture accepted in run ${a.run ?? 'an earlier run'}`
+                    const key = `${target.name}/${step.screen}/${session.profile}`
+                    if (!told.has(key)) {
+                      told.add(key)
+                      log(
+                        `landmarks of ${target.name}/${step.screen} from ${from}: ${landmarks.map(label).join(', ')}`,
+                      )
+                    }
+                  }
+                }
                 tree = await arrival(
                   session,
-                  filled.landmarks ?? [],
+                  landmarks,
                   mustChange ? before.text : undefined,
                   fail,
                   opts.arrivalMs ?? ARRIVAL_MS,
+                  from,
                 )
               }
               tree ??= await session.tree()
@@ -608,6 +637,8 @@ async function arrival(
   previous: string | undefined,
   fail: (error: string) => void,
   waitMs: number,
+  /** Where the landmarks came from, when not from the flow file. */
+  from?: string,
 ): Promise<ElementNode> {
   const until = Date.now() + waitMs
   for (;;) {
@@ -619,7 +650,9 @@ async function arrival(
       if (!changed)
         fail('The screen did not change after this step; a tap may have landed on something else.')
       else if (missing !== undefined)
-        fail(`Landed on the wrong screen: ${label(missing)} is missing.`)
+        fail(
+          `Landed on the wrong screen: ${label(missing)} is missing${from ? ` (a landmark from ${from})` : ''}.`,
+        )
       return tree
     }
     await new Promise((r) => setTimeout(r, 250))

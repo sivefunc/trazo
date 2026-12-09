@@ -24,6 +24,7 @@ const added: [table: string, column: string, type: string][] = [
   ['runs', 'pid', 'INTEGER'],
   ['accepted', 'run', 'TEXT'],
   ['steps', 'status', 'TEXT'], // NULL in rows from before: those captures read `ok`
+  ['accepted', 'landmarks', 'TEXT'], // NULL in rows from before: they give no landmarks
 ]
 
 export type Rect = [x: number, y: number, w: number, h: number]
@@ -109,7 +110,15 @@ export interface AcceptedRow {
   note: string | null
   /** The run whose capture was accepted; null in rows written before it was kept. */
   run?: string | null
+  /**
+   * The arrival check's landmarks, taken from the capture when a person accepted it, so no agent
+   * changes them; null or absent in rows from before.
+   */
+  landmarks?: Selector[] | null
 }
+
+/** A landmark as the flow format writes it: visible text, or `{ id }`. */
+export type Selector = string | { id: string; text?: string } | { text: string }
 
 export interface LabelRow {
   target: string
@@ -311,13 +320,17 @@ export class Store {
 
   /** The screen's latest accepted capture, or undefined. Written by the viewer. */
   accepted(target: string, screen: string, profile: string): AcceptedRow | undefined {
-    return this.db
+    const row = this.db
       .prepare(
-        `SELECT target, screen, profile, image, tree, accepted_by AS acceptedBy, at, note, run
+        `SELECT target, screen, profile, image, tree, accepted_by AS acceptedBy, at, note, run,
+                landmarks
          FROM accepted WHERE target = ? AND screen = ? AND profile = ?
          ORDER BY at DESC, rowid DESC LIMIT 1`,
       )
-      .get(target, screen, profile) as AcceptedRow | undefined
+      .get(target, screen, profile) as
+      (Omit<AcceptedRow, 'landmarks'> & { landmarks: string | null }) | undefined
+    if (!row) return undefined
+    return { ...row, landmarks: row.landmarks ? (JSON.parse(row.landmarks) as Selector[]) : null }
   }
 
   /** Accept a capture as the screen's expected look. Only the viewer's `serve` calls this. */
@@ -333,8 +346,8 @@ export class Store {
   acceptAll(rows: AcceptedRow[]): void {
     this.transaction(() => {
       const insert = this.db.prepare(
-        `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note, run)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO accepted (target, screen, profile, image, tree, accepted_by, at, note, run, landmarks)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       for (const a of rows) {
         const now = this.accepted(a.target, a.screen, a.profile)
@@ -349,6 +362,7 @@ export class Store {
           a.at,
           a.note,
           a.run ?? null,
+          a.landmarks?.length ? JSON.stringify(a.landmarks) : null,
         )
       }
     })

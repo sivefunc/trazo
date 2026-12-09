@@ -327,3 +327,38 @@ test('a store made before capture statuses gets the column, and its steps read o
   )
   store.close()
 })
+
+test('an accepted row keeps its landmarks; a row from before the column has none', () => {
+  const path = join(dir, 'migrate-landmarks')
+  const old = openStore(path)
+  const row = {
+    target: 'mobile',
+    screen: 'home',
+    profile: 'web-390',
+    image: 'i',
+    tree: 't',
+    acceptedBy: 'person',
+    at: '2026-12-08T00:00:00.000Z',
+    note: null,
+    run: 'r1',
+  }
+  old.accept(row)
+  old.close()
+  const db = new DatabaseSync(join(path, 'store.sqlite'))
+  db.exec('ALTER TABLE accepted DROP COLUMN landmarks')
+  db.close()
+  const store = openStore(path)
+  assert.equal(store.accepted('mobile', 'home', 'web-390')?.landmarks, null)
+  store.accept({
+    ...row,
+    image: 'j',
+    run: 'r2',
+    at: '2026-12-08T01:00:00.000Z',
+    landmarks: [{ id: 'home-new' }, 'My requests'],
+  })
+  assert.deepEqual(store.accepted('mobile', 'home', 'web-390')?.landmarks, [
+    { id: 'home-new' },
+    'My requests',
+  ])
+  store.close()
+})

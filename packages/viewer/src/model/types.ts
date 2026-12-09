@@ -20,7 +20,15 @@ export interface Model {
     category: string
     targets: string[]
   }[]
-  screens: { key: string; target: string; name: string; title: string; profiles: string[] }[] // key = target/name
+  screens: {
+    key: string // target/name
+    target: string
+    name: string
+    title: string
+    profiles: string[]
+    /** the landmarks a flow step lists for it (the first that lists any), and that flow */
+    landmarks?: { items: Landmark[]; flow: string }
+  }[]
   captures: Capture[]
   visits: Visit[] // the order each flow visited screens, per run
   changes: ModelChange[]
@@ -44,6 +52,8 @@ export interface Model {
     note?: string
     /** the run whose capture was accepted; absent in rows from before it was kept */
     run?: string
+    /** the arrival check's landmarks taken from it when it was accepted */
+    landmarks?: Landmark[]
   }[]
   /** the commits between the commits the runs recorded, per repo, from `git log` at build time */
   log: RepoLog[]
@@ -53,6 +63,9 @@ export interface Model {
    */
   coverage?: Coverage[]
 }
+
+/** A landmark as the flow format writes it: visible text, or `{ id }`. */
+export type Landmark = string | { id: string; text?: string } | { text: string }
 
 export interface Coverage {
   target: string

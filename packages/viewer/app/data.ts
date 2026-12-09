@@ -6,6 +6,7 @@ import { latestCapture, runOrder, runsAgo, visitAt, visitScreens } from '../src/
 import type {
   Capture,
   ChangeKind,
+  Landmark,
   Model,
   ModelChange,
   ModelRun,
@@ -516,6 +517,30 @@ export const acceptedFrom = (screen: string, profile: string, image: string): nu
       .filter((n) => n > 0),
   ),
 ]
+/**
+ * The landmarks the arrival check uses for a screen on a profile, and where they come from
+ * (spec 6.4): a flow step's own list wins; else the list kept with the latest accepted capture.
+ */
+export function landmarksFor(
+  screen: string,
+  profile: string,
+):
+  | { from: 'flow'; flow: string; items: Landmark[] }
+  | { from: 'accepted'; run: number; items: Landmark[] }
+  | null {
+  const own = M.screens.find((x) => x.key === screen)?.landmarks
+  if (own) return { from: 'flow', flow: own.flow, items: own.items }
+  const last = M.accepted.filter((a) => a.screen === screen && a.profile === profile).at(-1)
+  if (!last?.landmarks?.length) return null
+  return { from: 'accepted', run: last.run ? runNo(last.run) : 0, items: last.landmarks }
+}
+/** A landmark as one line of text. */
+export const landmarkText = (l: Landmark): string =>
+  typeof l === 'string'
+    ? `"${l}"`
+    : 'id' in l
+      ? `id ${l.id}${l.text ? ` "${l.text}"` : ''}`
+      : `"${l.text}"`
 export const canAccept = (c: Change): boolean => !M.readOnly && acceptTargets(c).length > 0
 /**
  * A person's decision: accepted, or a label a person gave (an agent's label is advice, not a

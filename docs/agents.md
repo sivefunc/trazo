@@ -57,6 +57,11 @@ pixel diff ignores, such as a clock:
   landmarks: ['Messages', { id: chat-input }]
 ```
 
+A step with no `landmarks:` uses the ones a person's accept kept for that screen (picked from the
+accepted capture's element tree), so most steps need none; list them only to override. The run
+log says when a step's landmarks come from an accepted capture. Only a person's accept in the
+viewer writes them: an agent cannot.
+
 When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
 of leaving it to guess.
 

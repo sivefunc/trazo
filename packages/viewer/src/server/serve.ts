@@ -6,14 +6,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { isBaseline } from '@trazo/diff'
-import type { Config } from '@trazo/format'
+import { isBaseline, isPhone, pickLandmarks, scaleOf, toTreeUnits } from '@trazo/diff'
+import { pngWidth } from '@trazo/diff/masks'
+import type { Config, Selector } from '@trazo/format'
 import { BUSY_MS, objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
 import { type Built, build, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
 import { capturesOf, latestIn } from '../model/query.ts'
-import type { Model } from '../model/types.ts'
+import type { Capture, Model } from '../model/types.ts'
 
 export interface ServeOptions {
   config: Config
@@ -124,6 +125,27 @@ function partsOf(
     const image = typeof o.image === 'string' && o.image ? o.image : undefined
     return { screen: text(o, 'screen'), profile: text(o, 'profile'), ...(image ? { image } : {}) }
   })
+}
+
+/**
+ * 2 to 5 landmarks from an accepted capture's element tree, with its step's masks left out; none
+ * when the tree or the step cannot be read.
+ */
+function landmarksOf(store: ReturnType<typeof openStore>, c: Capture | undefined): Selector[] {
+  if (!c?.tree) return []
+  try {
+    const tree = JSON.parse(new TextDecoder().decode(store.read(c.tree))) as Parameters<
+      typeof pickLandmarks
+    >[0]
+    const row = store
+      .steps(c.run)
+      .find((s) => s.runFlow === c.flow && s.index === c.step && s.image === c.image)
+    const scale = scaleOf(tree, pngWidth(store.read(c.image)))
+    const masks = row?.masks.length && scale ? toTreeUnits(row.masks, scale) : []
+    return pickLandmarks(tree, { phone: isPhone(row?.platform ?? ''), masks })
+  } catch {
+    return []
+  }
 }
 
 /** The capture a person accepts: the one with that image in the run, else the run's last one. */
@@ -262,8 +284,10 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           const run = text(b, 'run')
           const at = new Date().toISOString()
           const note = typeof b.note === 'string' && b.note ? b.note : null
+          const rowsIn: Capture[] = []
           const rows = partsOf(b).map((p) => {
             const c = captureIn(model, p.screen, p.profile, run, p.image)
+            rowsIn.push(c)
             const { target, name } = split(p.screen)
             return {
               target,
@@ -277,7 +301,13 @@ export async function serve(opts: ServeOptions): Promise<Served> {
               run,
             }
           })
-          await write((store) => store.acceptAll(rows))
+          // The arrival check's landmarks are taken now, from the accepted capture, and kept
+          // with it: a later run uses them and no agent changes them (spec 6.4).
+          await write((store) =>
+            store.acceptAll(
+              rows.map((r, i) => ({ ...r, landmarks: landmarksOf(store, rowsIn[i]) })),
+            ),
+          )
           for (const r of rows)
             log(`accepted ${r.target}/${r.screen} (${r.profile}) from run ${run}`)
           return json(res, 200, { ok: true })

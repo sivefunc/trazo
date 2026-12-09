@@ -15,6 +15,8 @@ import {
   isAcceptedImage,
   acceptedFrom,
   isSite,
+  landmarkText,
+  landmarksFor,
   profFor,
   runNo,
   sizeOf,
@@ -200,6 +202,7 @@ export function ScreenView() {
   const flows = flowsThrough(n, to, pk)
   const commits = commitsBetween(from, to)
   const pkn = profFor(n, pk)
+  const marks = site ? null : landmarksFor(n, pkn)
   /* one capture per run: the run's last, the one the map and the diff show */
   const history = capturesOf(M, n, pkn).filter((c, i, all) => all[i + 1]?.run !== c.run)
   const profs = site ? [] : PROF_KEYS.filter((p) => sc.profiles.includes(p))
@@ -391,6 +394,36 @@ export function ScreenView() {
               )}
             </div>
           </div>
+          {!site && (
+            <div className="panel">
+              <div className="ph">
+                <h2 className="h2">Landmarks</h2>
+                <span className="faint" style={{ fontSize: 12 }}>
+                  what tells the run it reached this screen
+                </span>
+              </div>
+              <div style={{ padding: '10px 16px 14px', fontSize: 13 }}>
+                {marks ? (
+                  <>
+                    <div className="faint" style={{ marginBottom: 6 }}>
+                      {marks.from === 'flow'
+                        ? `Listed in flow ${marks.flow}.`
+                        : `Taken from the capture accepted${marks.run ? ` in run ${marks.run}` : ''} on ${profWord(pkn)}.`}
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {marks.items.map((l) => (
+                        <li key={landmarkText(l)}>{landmarkText(l)}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <span className="faint">
+                    None: no flow lists any, and no accepted capture on {profWord(pkn)} keeps any.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <Disclosure className="panel">
             <Disclosure.Heading>
               <Button slot="trigger" variant="ghost" className="ph-trigger">
