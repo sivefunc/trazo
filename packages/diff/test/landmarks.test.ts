@@ -77,3 +77,53 @@ test('an id with any digit, and day, month and moment words in Spanish, are neve
     'Marcar como leída',
   ])
 })
+
+const screen = (...children: ElementNode[]): ElementNode => ({ role: 'group', children })
+const id = (y: number, name: string, ...children: ElementNode[]): ElementNode => ({
+  ...n([0, y, 100, 20], undefined, name),
+  children,
+})
+
+// Silent if wrong: a landmark from one visit's state (the empty list of a new person)
+// fails every later visit that does not share it, saying it landed on the wrong screen.
+test("what a status marks, and what another visit lacks, is not the screen's own", () => {
+  const home = screen(
+    id(0, 'home-offline'), // a banner the status selector names: comes and goes
+    id(20, 'home-greeting'),
+    id(40, 'home-new-request'),
+    id(60, 'home-list'), // not on the other visit
+    id(80, 'home-empty', n([0, 80, 100, 20], 'No requests yet')),
+    n([0, 100, 100, 20], 'Requests'),
+  )
+  const other = screen(
+    id(0, 'home-greeting'),
+    id(20, 'home-new-request'),
+    n([0, 40, 9, 9], 'Requests'),
+  )
+  assert.deepEqual(
+    pickLandmarks(home, {
+      phone: false,
+      statuses: [{ id: 'home-empty' }, { id: 'home-offline' }, 'Nothing here'],
+      visits: [other],
+    }),
+    [{ id: 'home-greeting' }, { id: 'home-new-request' }, 'Requests'],
+  )
+})
+
+// Silent if wrong: a native container id on every screen (`RNSScreen`, a
+// toolbar) tells nothing about which screen this is, and may come and go.
+test("what is on half of the target's other screens or more is the app's frame, not a landmark", () => {
+  const frame = (...own: ElementNode[]) => screen(id(0, 'Toolbar'), id(10, 'RNSScreen', ...own))
+  const home = frame(id(20, 'home-greeting'), id(40, 'home-new-request'), id(60, 'tab-bar'))
+  const others = [
+    frame(id(20, 'requests-list'), id(60, 'tab-bar')),
+    frame(id(20, 'profile-name')),
+    frame(id(20, 'chat-input')),
+    screen(id(20, 'login-pin')), // the login has no frame
+  ]
+  assert.deepEqual(pickLandmarks(home, { phone: false, others }), [
+    { id: 'home-greeting' },
+    { id: 'home-new-request' },
+    { id: 'tab-bar' }, // on 1 of 4 other screens: kept
+  ])
+})

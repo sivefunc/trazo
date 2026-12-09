@@ -129,20 +129,45 @@ function partsOf(
 
 /**
  * 2 to 5 landmarks from an accepted capture's element tree, with its step's masks left out; none
- * when the tree or the step cannot be read.
+ * when the tree or the step cannot be read. Only what is the screen's own (spec 6.4): nothing a
+ * target's `statuses:` selector marks, only what every `ok` capture of the screen in that run
+ * shows, and nothing on half or more of the target's other screens (their latest capture).
  */
-function landmarksOf(store: ReturnType<typeof openStore>, c: Capture | undefined): Selector[] {
+function landmarksOf(
+  store: ReturnType<typeof openStore>,
+  model: Model,
+  config: Config,
+  c: Capture | undefined,
+): Selector[] {
   if (!c?.tree) return []
   try {
-    const tree = JSON.parse(new TextDecoder().decode(store.read(c.tree))) as Parameters<
-      typeof pickLandmarks
-    >[0]
+    const treeOf = (hash: string) =>
+      JSON.parse(new TextDecoder().decode(store.read(hash))) as Parameters<typeof pickLandmarks>[0]
+    const tree = treeOf(c.tree)
     const row = store
       .steps(c.run)
       .find((s) => s.runFlow === c.flow && s.index === c.step && s.image === c.image)
     const scale = scaleOf(tree, pngWidth(store.read(c.image)))
     const masks = row?.masks.length && scale ? toTreeUnits(row.masks, scale) : []
-    return pickLandmarks(tree, { phone: isPhone(row?.platform ?? ''), masks })
+    const { target } = split(c.screen)
+    const ok = (x: Capture) => x.result === 'ok' && x.status === undefined && x.tree
+    const visits = capturesOf(model, c.screen, c.profile)
+      .filter((x) => x.run === c.run && x !== c && ok(x))
+      .map((x) => treeOf(x.tree as string))
+    const others = model.screens
+      .filter((s) => s.target === target && s.key !== c.screen)
+      .flatMap((s) => {
+        const last = capturesOf(model, s.key, c.profile).filter(ok).at(-1)
+        return last ? [treeOf(last.tree as string)] : []
+      })
+    const statuses = Object.values(config.targets[target]?.statuses ?? {}).flat()
+    return pickLandmarks(tree, {
+      phone: isPhone(row?.platform ?? ''),
+      masks,
+      statuses,
+      visits,
+      others,
+    })
   } catch {
     return []
   }
@@ -305,7 +330,10 @@ export async function serve(opts: ServeOptions): Promise<Served> {
           // with it: a later run uses them and no agent changes them (spec 6.4).
           await write((store) =>
             store.acceptAll(
-              rows.map((r, i) => ({ ...r, landmarks: landmarksOf(store, rowsIn[i]) })),
+              rows.map((r, i) => ({
+                ...r,
+                landmarks: landmarksOf(store, model, config, rowsIn[i]),
+              })),
             ),
           )
           for (const r of rows)
