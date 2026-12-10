@@ -59,6 +59,10 @@ Phones (spec 6.3, 6.4):
   Trazo escapes both; a hand-written Maestro selector must escape `(`, `$`, `+` and the like.
 - A capture can land mid-transition (the screen before still sliding out, a keyboard rising).
   Trazo waits for two equal tree reads in a row, up to 3 s, before the screenshot.
+- An app moves a button above the keyboard on its own clock, late under load: a tap right after
+  typing landed on the keyboard's 0 key and typed it. After `type`, a tap waits until the screen
+  shows its element clear of the keyboard (up to 5 s; then the step fails naming it). It costs one
+  more `run` call per typed field that a tap follows.
 - Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the
   Android driver app). `stop` now stops it; check `pgrep -fl maestro` after a cut run.
 - Device prep changes device settings (status bar, error dialogs, the picker's language, with

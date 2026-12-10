@@ -135,3 +135,43 @@ export function showsText(payload: string | Payload, pattern: string): boolean {
     [r.txt, r.a11y, r.val].some((t) => t !== undefined && re.test(t)) || (r.c ?? []).some(hit)
   return parse(payload).elements.some(hit)
 }
+
+// The keyboard's own nodes, the ones the diff leaves out (`packages/diff/src/tree.ts`): on Android
+// the ids of its window, on iOS the nodes it puts inside the app's window. Not iOS's `Toolbar`: an
+// app's bar above the keyboard is named so too, and one spans the whole screen.
+const KEYBOARD =
+  /^[\w.]*(inputmethod|honeyboard)[\w.]*:|^android:id\/(inputArea$|input_method_)|^inputView$|^UIKeyboardLayout/
+
+type Box = [number, number, number, number]
+
+/**
+ * Whether the keyboard covers the middle of the element `sel` names, where Maestro taps it.
+ * Undefined when the screen shows no such element with bounds: Maestro then looks for it as always.
+ * An `{ id, text }` selector is found by the id, else by the text; a key of the keyboard is never
+ * the element (a `tap: '0'` would otherwise wait on the key).
+ */
+export function underKeyboard(payload: string | Payload, sel: Selector): boolean | undefined {
+  const keyboard: Box[] = []
+  let byId: Box | undefined
+  let byText: Box | undefined
+  const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
+  // A flow's text is literal: Maestro gets it escaped, so it matches the whole value, any case.
+  const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
+  const walk = (r: Raw) => {
+    const box = parseBounds(r.b)
+    if (r.rid !== undefined && KEYBOARD.test(r.rid.trim())) {
+      if (box) keyboard.push(box)
+      return
+    }
+    if (box && id !== undefined && byId === undefined && r.rid?.trim() === id) byId = box
+    if (box && text !== undefined && byText === undefined)
+      if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
+    for (const c of r.c ?? []) walk(c)
+  }
+  for (const e of parse(payload).elements) walk(e)
+  const target = byId ?? byText
+  if (!target) return undefined
+  const x = target[0] + target[2] / 2
+  const y = target[1] + target[3] / 2
+  return keyboard.some(([kx, ky, kw, kh]) => x >= kx && x < kx + kw && y >= ky && y < ky + kh)
+}

@@ -61,7 +61,7 @@ import {
 } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { eraseCount, normalize, showsId, showsText } from './tree.ts'
+import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -190,6 +190,15 @@ export interface Setup {
  * minutes between the runner's read and the next phone step, and the app can change by itself.
  */
 const SCREEN_MS = 1000
+
+/**
+ * How long a tap after typing waits for the keyboard to leave its element, in ms, and how often the
+ * screen is read meanwhile. The app moves a button above the keyboard on its own clock: Maestro
+ * tapped where the button was before, on the keyboard's 0 key (2026-12-10, an iOS login under
+ * load), and typed a 0 instead of going on.
+ */
+export const KEYBOARD_WAIT_MS = 5000
+export const KEYBOARD_READ_MS = 250
 
 /**
  * How long, after `openLink` on iOS, the screen is looked at for «Open in "<app>"?», in ms: what a
@@ -323,8 +332,33 @@ export class PhoneSession implements Session {
       const count = readable(raw, (r) => eraseCount(r, p.of)) ?? ERASE_CHARACTERS
       if (count > 0) batch.push({ what: p.what, commands: [eraseText(count)] })
     }
+    // Text typed in this step that no screen read has followed yet: the keyboard is up, and the
+    // app may still be moving what the next tap aims at out from under it.
+    let typing = false
+    /** Waits until the keyboard is off the element `sel` names; returns why it never was. */
+    const offKeyboard = async (p: Extract<Piece, { kind: 'run' }>, sel: Selector) => {
+      typing = false
+      const seen = await look()
+      if ('failed' in seen) return seen.failed
+      const deadline = this.now() + KEYBOARD_WAIT_MS
+      let raw = seen.raw
+      while (readable(raw, (r) => underKeyboard(r, sel)) === true) {
+        if (this.now() >= deadline)
+          return `${capital(p.what)}: ${label(sel)} is still under the keyboard after ${KEYBOARD_WAIT_MS / 1000} s; a tap there would press a key.`
+        await this.sleep(KEYBOARD_READ_MS)
+        raw = await this.m.inspect().catch(() => null)
+        this.screen = raw === null ? undefined : { raw, at: this.now() }
+      }
+      return undefined
+    }
     for (let i = 0; i < pieces.length; i++) {
       const p = pieces[i] as Piece
+      if (p.kind === 'run' && typing && p.touches !== undefined) {
+        const failed = await offKeyboard(p, p.touches)
+        if (failed) return done(failed)
+      }
+      if (p.kind === 'run' && p.commands.some((c) => typeof c === 'object' && 'inputText' in c))
+        typing = true
       if (p.kind === 'run' && p.hint === undefined) {
         // `type` taps its field, then erases it: the field is read before the tap, so tap, erase
         // and text go in one call. Focusing a field does not change what it shows.

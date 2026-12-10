@@ -14,7 +14,12 @@ import { DevicePrep } from '../src/prep.ts'
  * `fails`: a `run` call whose YAML matches it fails, as Maestro does when it finds nothing.
  * `now`: the session's clock (ms).
  */
-function session(inspect: () => Promise<string>, fails?: RegExp, now?: () => number) {
+function session(
+  inspect: () => Promise<string>,
+  fails?: RegExp,
+  now?: () => number,
+  sleep?: (ms: number) => Promise<void>,
+) {
   const sent: string[] = []
   let reads = 0
   const maestro = {
@@ -43,6 +48,7 @@ function session(inspect: () => Promise<string>, fails?: RegExp, now?: () => num
     keychain: false,
     prep,
     ...(now ? { now } : {}),
+    ...(sleep ? { sleep } : {}),
   })
   return { s, sent, reads: () => reads }
 }
@@ -202,4 +208,60 @@ test('a screen read more than 1 s before the step is read again', async () => {
   t = 2001 // older than 1 s: read again
   await old.s.step(step('name'), {})
   assert.equal(old.reads(), 3)
+})
+
+const KEYBOARD = {
+  rid: 'com.google.android.inputmethod.latin:id/keyboard_holder',
+  b: '[0,600][400,900]',
+}
+const button = (y: number) => ({ rid: 'go', txt: 'Go', b: `[0,${y}][400,${y + 60}]` })
+const login = steps({ type: { into: { id: 'name' }, text: 'Ana' } }, { tap: { id: 'go' } })
+
+// Silent if wrong: Maestro taps where the button was before the app moved it above the keyboard,
+// presses the key there, and the field reads "Ana0" while the step fails one screen later as "the
+// wrong screen" (2026-12-10, an iOS login under load).
+test('a tap after typing waits until the keyboard is off its element', async () => {
+  let t = 0
+  const answers = [
+    screen([field('name'), button(700)]), // before the field's tap: no keyboard yet
+    screen([field('name', 'Ana'), button(700), KEYBOARD]), // the keyboard is up, the button not moved
+    screen([field('name', 'Ana'), button(700), KEYBOARD]),
+    screen([field('name', 'Ana'), button(520), KEYBOARD]), // moved above it
+  ]
+  let n = 0
+  const late = session(
+    async () => answers[Math.min(n++, answers.length - 1)] ?? '',
+    undefined,
+    () => t,
+    async (ms) => {
+      t += ms
+    },
+  )
+  assert.equal((await late.s.step(login, {})).ok, true)
+  // The text first, then the tap alone, once a read shows the button clear of the keyboard.
+  assert.deepEqual(late.sent.map(commandsOf), [
+    [{ tapOn: { id: 'name' } }, { inputText: 'Ana' }],
+    [{ tapOn: { id: 'go' } }],
+  ])
+  assert.equal(late.reads(), 4)
+
+  // It never moves: the step fails naming the element, and the key is never pressed.
+  const covered = session(
+    async () => screen([field('name', 'Ana'), button(700), KEYBOARD]),
+    undefined,
+    () => t,
+    async (ms) => {
+      t += ms
+    },
+  )
+  const r = await covered.s.step(login, {})
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : r.error, /go.* is still under the keyboard after 5 s/)
+  assert.equal(covered.sent.length, 1)
+
+  // Nothing typed: the tap joins the call as before, with no read for the keyboard.
+  const plain = session(async () => screen([button(700), KEYBOARD]))
+  assert.equal((await plain.s.step(steps({ tap: { id: 'go' } }, { tap: 'Next' }), {})).ok, true)
+  assert.equal(plain.sent.length, 1)
+  assert.equal(plain.reads(), 0)
 })

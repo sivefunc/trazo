@@ -40,6 +40,9 @@ export type Command = string | Record<string, unknown>
  * `openIn`: on iOS, after `openLink`, answering «Open in "<app>"?» when it shows. The provider reads
  * the screen for the question and sends `answer` only when it is there; `commands` is Maestro's own
  * conditional answer, for the replay file and for a step whose screen cannot be read.
+ * `touches`: the element an action's tap lands on (`tap`, `click`, `longPress`, the field of a
+ * `type`, the element a `swipe` starts on). After typing, the provider waits until the keyboard is
+ * off it before the tap (`underKeyboard`).
  */
 export type Piece =
   | {
@@ -49,6 +52,7 @@ export type Piece =
       fallback?: Command[]
       of?: { id: string; text?: string } // the selector `fallback` is for
       hint?: string
+      touches?: Selector
     }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
@@ -155,6 +159,12 @@ function actionSelector(a: Action): Selector | undefined {
   if ('wait' in a) return 'for' in a.wait ? a.wait.for : undefined
   if ('scroll' in a) return typeof a.scroll === 'object' ? a.scroll.to : undefined
   return undefined
+}
+
+/** Whether the action's tap lands on its selector's element: `wait` and `scroll` only look for it. */
+function touches(a: Action): boolean {
+  if (a === 'back' || 'back' in a) return false
+  return 'tap' in a || 'click' in a || 'longPress' in a || 'type' in a || 'swipe' in a
 }
 
 function actionName(a: Action): string {
@@ -439,6 +449,7 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     }
     const sel = actionSelector(a)
     const piece: Piece = { kind: 'run', what, commands }
+    if (sel !== undefined && touches(a)) piece.touches = sel
     if (sel !== undefined && hasFallback(sel)) {
       piece.fallback = action(a, ctx, true)
       piece.of = sel as { id: string; text?: string }

@@ -452,6 +452,7 @@ test('longPress holds the element; with { id, text } its fallback holds the text
       commands: [{ longPressOn: { id: 'row-1' } }],
       fallback: [{ longPressOn: 'Row 1' }],
       of: { id: 'row-1', text: 'Row 1' },
+      touches: { id: 'row-1', text: 'Row 1' },
     },
   ])
   assert.deepEqual(commands(compileStep(step({ do: [{ longPress: 'Hold me (1)' }] }), android)), [
