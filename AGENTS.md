@@ -77,6 +77,9 @@ Android:
 
 - The system photo picker has labels and no ids, in its own language. Trazo sets the picker apps
   alone to English for the run (per-app languages, Android 13 and later) and puts them back.
+- The Files picker (DocumentsUI) opens on "Recent", which lists the photo library's files by
+  name (`android:id/title`). `upload` with `picker: files` adds the file with `addMedia`, so the
+  file must be an image or a video.
 - A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
   library has to find the file, then the picker's copy of the library has to catch up. Trazo scans
   the file and syncs the picker (`content call … scan_file`, `sync_providers`), then waits until
@@ -91,6 +94,12 @@ iOS:
 - The photo picker's grid is found by `id: PXGGridLayout-Info`, which does not depend on the
   device's language. The simulator dates an added photo by its file, so each upload adds a fresh
   copy.
+- The Files picker (`upload` with `picker: files`) shows what is in the simulator's On My iPhone,
+  the Files app's `group.com.apple.FileProvider.LocalStorage` folder, which
+  `xcrun simctl get_app_container <udid> com.apple.DocumentsApp groups` lists (asked for the group
+  itself, simctl fails). A file's cell id is `<name without extension>, <extension>`. "Browse"
+  and "On My iPhone" follow the simulator's language: English only. `stop` removes the copies;
+  after a `kill -9`, look in that folder.
 - `clearState` leaves an app's keychain items, so an app that keeps its session there can start a
   flow signed in. `resetKeychain: true` on the target wipes the simulator's whole keychain before
   each flow (`xcrun simctl keychain <udid> reset`): every app's items, so use a simulator kept for

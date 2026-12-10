@@ -96,6 +96,12 @@ the iOS picker is found by an id, and for the run Trazo sets the Android picker 
 (Android 13 and later), then puts its language back. On Android 12 or older the device language
 must be English.
 
+When the app opens the system Files picker instead (a document picker), add `picker: files`:
+`upload: { into, file, picker: files }`. On iOS Trazo copies the file into the simulator's On My
+iPhone, opens "Browse" and picks the file by its name, and removes the copy when the run ends; the
+simulator must be in English. On Android it adds the file to the photo library and picks it by its
+name in the picker's "Recent"; there the file must be an image or a video. The web ignores `picker`.
+
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
 trazo validate examples/requests/flows/requests/new-request.flow.yaml $C
