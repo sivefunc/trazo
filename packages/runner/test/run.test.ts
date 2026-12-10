@@ -32,7 +32,7 @@ function project(flows: Record<string, string[]>) {
   return loadConfig(join(dir, 'flows.config.yaml'))
 }
 
-type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still'
+type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still' | 'loads'
 
 /**
  * A session whose screen is the text of the last named step. `behave` says what a step does
@@ -43,16 +43,22 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
   let broken: Behavior | undefined
   // 'slides': the screen is still sliding in for the next reads (its x goes 30, 20, 10, 0).
   // 'never-still': it moves on every read.
+  // 'loads': a list arrives 60 ms after the step, as a web page's fetch does; a read is instant.
   let moving = 0
+  let loadsAt = 0
   let forever = false
   let x = 0
   const tree = (): ElementNode => {
     if (forever) x += 1
     else x = moving > 0 ? moving-- * 10 : 0
+    const list: ElementNode[] =
+      loadsAt && Date.now() >= loadsAt
+        ? [{ role: 'text', text: 'list', bounds: [0, 20, 100, 10], children: [] }]
+        : []
     return {
       role: 'group',
       bounds: [0, 0, 100, 100],
-      children: [{ role: 'text', text: screen, bounds: [x, 0, 100, 10], children: [] }],
+      children: [{ role: 'text', text: screen, bounds: [x, 0, 100, 10], children: [] }, ...list],
     }
   }
   const session: Session = {
@@ -67,6 +73,7 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
       if (b !== 'stay' && s.screen !== undefined) screen = s.screen
       moving = b === 'slides' ? 3 : 0
       forever = b === 'never-still'
+      loadsAt = b === 'loads' ? Date.now() + 60 : 0
       return { ok: true, ms: 1 }
     },
     async screenshot() {
@@ -337,6 +344,26 @@ test('a capture waits for the screen to stand still, and gives up on one that ne
   })
   assert.equal(r2.result, 'ok')
   assert.ok(Date.now() - started < 3000, 'a screen that never stands still does not hold the run')
+})
+
+test('settle: quick still keeps two reads a pause apart when a read is instant (a list that loads after the screen)', async () => {
+  const config = project({ f: [step('form')] })
+  const { store, puts } = fakeStore()
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider({ 'f:2': 'loads' }),
+    store,
+    speed: { name: 'fast', shortcuts: 'once', animations: 'off', settle: 'quick' },
+  })
+  assert.equal(r.result, 'ok')
+  const settled = JSON.parse(new TextDecoder().decode(puts.at(-1))) as ElementNode
+  assert.deepEqual(
+    settled.children.map((c) => c.text),
+    ['form', 'list'],
+    'two reads made back to back called the screen still before its list arrived',
+  )
 })
 
 /** A project with environments: `local` (the default), `staging` and `live` (protected). */

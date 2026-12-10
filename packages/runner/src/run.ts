@@ -210,6 +210,8 @@ export function needsCaller(flow: Flow, flows: ReadonlyMap<string, Flow>): strin
 const ARRIVAL_MS = 5000
 const SETTLE_MS = 3000
 const SETTLE_POLL_MS = 150
+/** How long the last tree read took, by session: `settle: quick` waits only the rest of SETTLE_POLL_MS. */
+const readMs = new WeakMap<Session, number>()
 /** On a signal, how long the sessions get to stop, and how long the caller gets to print. */
 const STOP_MS = 10_000
 const EXIT_GRACE_MS = 1000
@@ -747,8 +749,11 @@ async function arrival(
  * and on a phone that can be in the middle of a transition: the screen before it, and its
  * keyboard, still sliding out, so a capture shows both. The tree is read again until two reads
  * in a row are the same, bounds included. A screen that never stands still (a clock, a spinner)
- * is kept as it is when the time is up, and the log says so. `quick` (speed spec 3.4): the first
- * read after `first` is made at once, without the pause.
+ * is kept as it is when the time is up, and the log says so. `quick` (speed spec 3.4): the pause
+ * between two reads is only what a read does not already take. Two reads count as the same screen
+ * only when they are SETTLE_POLL_MS apart: on a phone a read takes longer than that, so no pause is
+ * added; a web page's read takes milliseconds, and two reads back to back called a list still
+ * loading "still" (the capture then showed the list and its tree did not).
  */
 async function settle(
   session: Session,
@@ -760,9 +765,12 @@ async function settle(
   const until = Date.now() + waitMs
   let tree = first
   let shape = JSON.stringify(tree)
-  for (let i = 0; ; i++) {
-    if (!(quick && i === 0)) await new Promise((r) => setTimeout(r, SETTLE_POLL_MS))
+  for (;;) {
+    const pause = quick ? SETTLE_POLL_MS - (readMs.get(session) ?? 0) : SETTLE_POLL_MS
+    if (pause > 0) await new Promise((r) => setTimeout(r, pause))
+    const started = Date.now()
     const next = await session.tree()
+    readMs.set(session, Date.now() - started)
     const nextShape = JSON.stringify(next)
     if (nextShape === shape) return next
     tree = next

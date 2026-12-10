@@ -217,6 +217,11 @@ run with the same store finds the file.
   `settle: quick` the first comparison is with a read made at once, without the first 150 ms pause.
 - What a flow waits for with `wait:` is the flow's: no profile shortens it.
 - As built: the deep-link guard's still-screen waits (6.4) take the same shorter start.
+- As built, corrected 2026-12-10 after the first web runs: «at once» held only where a read is slow. A web page's read
+  takes milliseconds, so two reads back to back agreed while a list was still loading; the screenshot, taken a
+  moment later, showed the list and the saved tree did not (the diff then reported it removed). Now two reads
+  are always 150 ms apart: `settle: quick` waits only what the last read did not already take, which on a phone
+  is nothing.
 
 ### 3.5 Waits of the product
 
