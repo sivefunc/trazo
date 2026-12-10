@@ -13,8 +13,11 @@ import {
   loadFlows,
   type Platform,
   type ResolvedStep,
+  FULL,
   resolve,
   type Selector,
+  Shortcuts,
+  type SpeedProfile,
   type TargetConfig,
 } from '@trazo/format'
 import {
@@ -67,6 +70,7 @@ export interface RunResult {
   runId: string
   runDir: string
   result: FlowOutcome
+  speed: SpeedProfile
   /** The signal that interrupted the run. */
   signal?: 'SIGINT' | 'SIGTERM'
   /** Why the run stopped early: an error that was not a step's own failure (a store write, say). */
@@ -92,6 +96,7 @@ export interface StoreWriter {
     machine: string
     platform: Platform
     pid: number
+    speed: string
   }): void
   addCommit(runId: string, commit: Commit): void
   addFlowRun(runId: string, flow: { name: string; hash: string }): number
@@ -130,6 +135,8 @@ export interface RunOptions {
   values?: Record<string, string>
   /** Secret values -> their variable's name. The run log, replay files and errors show `<secret NAME>`. */
   secrets?: ReadonlyMap<string, string>
+  /** The speed profile (`speedProfile`); `full` when left out. */
+  speed?: SpeedProfile
 }
 
 /**
@@ -217,6 +224,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     opts.log?.(line)
   }
   if (opts.env !== undefined) log(`environment ${opts.env}`)
+  const speed = opts.speed ?? FULL
+  log(
+    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}`,
+  )
+  const quick = speed.settle === 'quick'
 
   const { flows } = loadFlows(config)
   for (const name of opts.flows) {
@@ -231,7 +243,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
 
   const servers = createServers(config.dir, runDir, log)
   const sessions = new Map<string, Open>()
-  const result: RunResult = { runId, runDir, result: 'ok', flows: [], replay: [] }
+  const result: RunResult = { runId, runDir, result: 'ok', speed, flows: [], replay: [] }
+  // Which flow each whole `use:` runs: the flow or its shortcut, decided in run order.
+  const shortcuts = new Shortcuts(flows, platform, speed.shortcuts)
   // With `network.allow` the run always says what it blocked, also when nothing.
   if (config.network) result.blocked = { requests: 0, hosts: {} }
 
@@ -333,6 +347,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       machine: hostname(),
       platform,
       pid: process.pid,
+      speed: speed.name,
     })
     created = true
     for (const c of await commits(config.repos, config.dir, log)) store.addCommit(runId, c)
@@ -357,6 +372,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           configDir: config.dir,
           physical: config.devices?.physical ?? 'allow',
           ...(config.network ? { network: config.network } : {}),
+          speed: { animations: speed.animations, settle: speed.settle },
         }
         open.session = await provider.start(
           target,
@@ -392,7 +408,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         result.skipped.push({ name, reason })
         continue
       }
-      const steps = resolve(name, flows, platform)
+      const steps = resolve(name, flows, platform, shortcuts)
       const from = opts.from ?? 1
       const to = opts.to ?? steps.length
       const saved = savers(steps)
@@ -412,6 +428,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       }
       let failed = false
       log(`flow ${name}: ${steps.length} steps on ${platform}`)
+      for (const note of shortcuts.take()) log(note)
 
       for (const step of steps) {
         if (step.index > to) break
@@ -535,7 +552,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               }
               tree ??= await session.tree()
               if (capture) {
-                tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log)
+                tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log, quick)
                 // The address once the screen is still: a tap's client-side navigation
                 // lands after the step returns. A site's screen name stays on the step's own URL.
                 if (session.url) record.url = hide(session.url())
@@ -585,6 +602,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                     guarded,
                     log,
                     settleMs: opts.settleMs ?? SETTLE_MS,
+                    quick,
                   }).then(
                     (notFound) => {
                       if (notFound) record.status = 'not-found'
@@ -701,19 +719,21 @@ async function arrival(
  * and on a phone that can be in the middle of a transition: the screen before it, and its
  * keyboard, still sliding out, so a capture shows both. The tree is read again until two reads
  * in a row are the same, bounds included. A screen that never stands still (a clock, a spinner)
- * is kept as it is when the time is up, and the log says so.
+ * is kept as it is when the time is up, and the log says so. `quick` (speed spec 3.4): the first
+ * read after `first` is made at once, without the pause.
  */
 async function settle(
   session: Session,
   first: ElementNode,
   waitMs: number,
   log: (line: string) => void,
+  quick = false,
 ): Promise<ElementNode> {
   const until = Date.now() + waitMs
   let tree = first
   let shape = JSON.stringify(tree)
-  for (;;) {
-    await new Promise((r) => setTimeout(r, SETTLE_POLL_MS))
+  for (let i = 0; ; i++) {
+    if (!(quick && i === 0)) await new Promise((r) => setTimeout(r, SETTLE_POLL_MS))
     const next = await session.tree()
     const nextShape = JSON.stringify(next)
     if (nextShape === shape) return next
@@ -743,6 +763,7 @@ async function deepLinkGuard(g: {
   guarded: Set<string>
   log: (line: string) => void
   settleMs: number
+  quick: boolean
 }): Promise<boolean> {
   const probe = impossiblePath(g.open)
   if (!probe) return false
@@ -763,13 +784,13 @@ async function deepLinkGuard(g: {
   const tried = await g.session.step(only(probe.path), {})
   let same = false
   if (tried.ok) {
-    await settle(g.session, await g.session.tree(), g.settleMs, () => {})
+    await settle(g.session, await g.session.tree(), g.settleMs, () => {}, g.quick)
     const d = await diffImages(g.png, await g.session.screenshot(), { masks: g.masks })
     same = d.changed.length === 0 && d.moved.length === 0 && !d.sizeChanged
   } else g.log(`deep-link guard: ${probe.path} did not open: ${tried.error ?? 'no reason given'}`)
   const back = await g.session.step(only(g.open), {})
   if (!back.ok) throw new Error(back.error ?? `${g.open} did not open`)
-  await settle(g.session, await g.session.tree(), g.settleMs, () => {})
+  await settle(g.session, await g.session.tree(), g.settleMs, () => {}, g.quick)
   g.log(
     same
       ? `deep-link guard: ${g.target.name} ${probe.route} with an id that cannot exist (${probe.path}) looks the same; step ${g.step.index} is marked not-found`

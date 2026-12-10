@@ -1,4 +1,4 @@
-import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import type { Platform, ResolvedStep, Selector, SpeedProfile, TargetConfig } from '@trazo/format'
 
 export interface ProviderInfo {
   name: string // "maestro", "playwright"
@@ -16,6 +16,12 @@ export interface StartOptions {
   physical?: 'allow' | 'refuse' // the config's `devices: { physical }`; `refuse`: an Android emulator only
   /** The config's `network`: a web session aborts every request to a host not on `allow`. */
   network?: { allow: string[] }
+  /**
+   * The run's speed profile, what providers act on (speed spec 3.3, 3.4): `animations: off` turns
+   * the device's animations down in its prep, `settle: quick` shortens a tap's wait. Left out: on,
+   * normal.
+   */
+  speed?: Pick<SpeedProfile, 'animations' | 'settle'>
 }
 
 export interface Provider {

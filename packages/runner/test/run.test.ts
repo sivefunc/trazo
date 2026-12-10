@@ -618,3 +618,62 @@ test('with `network.allow` the provider gets the list and the run sums what it b
   })
   assert.deepEqual(none.blocked, { requests: 0, hosts: {} })
 })
+
+// Silent if wrong: with one shortcut state per flow instead of per run, `once` would sign in in
+// full in every flow, and the run would pass as slow as before.
+test('shortcuts once: the run signs in in full once, then through the shortcut; the profile is said and kept', async () => {
+  const dir = mkdtempSync(join(root, 'p-'))
+  writeFileSync(
+    join(dir, 'flows.config.yaml'),
+    'flows: flows\nstore: .trazo\ntargets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n',
+  )
+  mkdirSync(join(dir, 'flows'))
+  const files: Record<string, string> = {
+    'sign-in': `steps:\n${step('welcome')}${step('home')}`,
+    'sign-in-quick': `shortcut: sign-in\nsteps:\n${step('home')}`,
+    pay: `steps:\n${step('cart')}  - use: sign-in\n${step('paid')}`,
+    send: `steps:\n  - use: sign-in\n${step('sent')}`,
+  }
+  for (const [name, body] of Object.entries(files))
+    writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), `name: ${name}\ntitle: ${name}\n${body}`)
+  const config = loadConfig(join(dir, 'flows.config.yaml'))
+  const base = fakeProvider().playwright
+  let given: unknown
+  const provider: Provider = {
+    info: () => base.info(),
+    async start(target, platform, o) {
+      given = o.speed
+      return base.start(target, platform, o)
+    },
+  }
+  const { store } = fakeStore()
+  let speed: string | undefined
+  store.createRun = (r) => {
+    speed = r.speed
+  }
+  const speedProfile = { name: 'fast', shortcuts: 'once', animations: 'off', settle: 'quick' } as const
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['pay', 'send', 'pay'],
+    providers: { playwright: provider },
+    store,
+    speed: speedProfile,
+  })
+  assert.equal(r.result, 'ok')
+  assert.deepEqual(
+    r.flows.map((f) => f.steps.map((s) => `${s.flow}:${s.screen}`).join(' ')),
+    [
+      'pay:cart sign-in:welcome sign-in:home pay:paid',
+      'sign-in-quick:home send:sent',
+      'pay:cart sign-in-quick:home pay:paid',
+    ],
+  )
+  assert.deepEqual(r.speed, speedProfile)
+  assert.equal(speed, 'fast')
+  assert.deepEqual(given, { animations: 'off', settle: 'quick' })
+  const log = readFileSync(join(r.runDir, 'run.log'), 'utf8')
+  assert.match(log.split('\n')[0] ?? '', /speed fast: shortcuts once, animations off, settle quick$/)
+  assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
+  assert.equal(log.match(/use: sign-in through the shortcut sign-in-quick \(1 step instead of 2\)/g)?.length, 2)
+})
