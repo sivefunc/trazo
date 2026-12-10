@@ -65,6 +65,12 @@ Phones (spec 6.3, 6.4):
   relaunch and keeps the values from before its first run. A run killed with `kill -9`
   cannot: check `settings get global sysui_demo_allowed` and `hide_error_dialogs` on Android, and
   `xcrun simctl status_bar <udid> clear` on iOS.
+- With `animations: off` (speed spec 3.3) the prep also turns Android's animation scales to 0 and the
+  iOS simulator's Reduce Motion on. A run killed with `kill -9` leaves them so; put them back by hand:
+  `adb -s <serial> shell settings put global window_animation_scale 1`, the same for
+  `transition_animation_scale` and `animator_duration_scale` (1 is Android's default), and
+  `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled` (or
+  `defaults write … -bool YES` if Reduce Motion was on before).
 - On iOS, Maestro gives a control with a role (a radio, a switch) its state as `text` and `value`
   ("radio button, unchecked") and its name as the accessibility text. The tree names it by the
   accessibility text, so a landmark finds it by what it says.

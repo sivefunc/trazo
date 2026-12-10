@@ -64,6 +64,14 @@ speed:
   finding (an animation that used to be caught half way) or a profile bug; the diff and the viewer treat it as
   any other difference.
 - `validate` checks the keys and their values, and that `default` names a profile.
+- As built: `default` and `profiles` are both optional, and `default: full` is allowed. A profile name is
+  kebab-case. A `full:` under `profiles` is an error on its key (`speed-full`), and so is a `default` that names no
+  profile (`speed-default`); an unknown key or value is a schema error on its line. `--speed` with an unknown name
+  is a usage error that lists the profiles. The run log's first lines are `environment <name>` (with
+  environments) and `speed fast: shortcuts once, animations off, settle quick`; the second also goes to stderr
+  with the `server` and `session` lines. `--json` has `speed` as the whole profile (`name`, `shortcuts`,
+  `animations`, `settle`); `runs.speed` keeps the name, `full` included. A profile does not change the capture's
+  profile name (`ios-iphone-17-pro`), so a `full` and a `fast` round are compared screen by screen.
 
 ### 3.2 Shortcuts: the parent once, the rest by a shortcut
 
@@ -102,6 +110,24 @@ steps:
 - **The log**, once per replacement: `use: sign-in through the shortcut sign-in-shortcut (2 steps instead of 5)`,
   and for the full one under `once`: `use: sign-in in full (the first in this run; later ones take sign-in-shortcut)`.
 - A shortcut flow can be run by name like any flow: that is how a person checks it still lands on its screen.
+- As built:
+  - **"First" is decided when a flow starts.** The runner resolves each flow's steps when the flow starts, with
+    one shortcut state for the whole run. Under `once`, the first flow whose steps hold a whole `use: sign-in`
+    runs it in full, even when that flow then fails before reaching it (its steps read `not run`); the later
+    flows take the shortcut.
+  - **What counts as a use.** Only a `use:` that has steps on the run's platform after `only:`. A `from:` cut
+    inside `sign-in` is not a use: it does not count as the first. Nested `use:` steps are decided from the
+    outside in: when the outer one takes its shortcut, the ones inside it are never met.
+  - **The log lines** follow the flow's `flow <name>: N steps on <platform>` line. The step counts are of each
+    flow on the platform, without shortcuts inside them, and one step reads `1 step`. The line for a platform
+    where the shortcut has no steps, once per run: `use: sign-in in full: its shortcut sign-in-shortcut has no
+    steps on android`. `--from` and `--to` count the steps as the run resolves them with the profile.
+  - **validate.** Every error is on the `shortcut:` line. Two shortcuts for one flow is an error on each,
+    naming the other. "Pulls in" follows `from:` and `use:` through every flow they pull in. The last screens are
+    compared as `<target>/<screen>` of the last step of each, and the values as the names each one saves, on
+    each platform both have steps on.
+  - **Not checked:** that the shortcut lists the environments of the flows that use `sign-in`. A run on an
+    environment the shortcut does not list still takes it.
 
 Why `use:` and not `from:`: the flows that sign in differ in what they set up before (each its own seeded
 record) and share only the sign-in, which `use:` already expresses. A `from:` gets it for free when its parent
@@ -125,15 +151,33 @@ With `animations: off`, the device prep (6.4) also:
 
 A run killed with `kill -9` cannot put these back; the gotcha in `AGENTS.md` lists the commands.
 
+As built: the profile reaches the providers as `StartOptions.speed` (`animations` and `settle` only). The
+settings are part of the same prep as the status bar: at the session's start, again after every relaunch (keeping
+the values from before the first prep), and `stop` puts them back. Android reads each scale with `settings get
+global`; `null` is deleted at `stop`. On iOS a `ReduceMotionEnabled` that `defaults read` says "does not exist"
+is deleted at `stop`; any other read failure records nothing, so `stop` leaves the key alone (as for the
+keyboard key, 6.4). Each flow's relaunch comes after the prep, so the app starts with Reduce Motion on. The web
+provider sets `reducedMotion` on every context it creates (at the start and at each relaunch), and the replay
+script does the same. Not checked on a device yet: that the iOS 27 simulator's apps follow the key written this
+way.
+
 ### 3.4 Waits
 
-- **Maestro's own wait after a tap.** After a tap, Maestro waits for the screen to settle and can retry a tap
-  when the screen did not change. With `settle: quick`, the provider writes each `tapOn` with
-  `waitToSettleTimeoutMs: 500` and `retryTapIfNoChange: false` (both in Maestro 2.13). Trazo checks the arrival
+- **Maestro's own wait after a tap.** After a tap, Maestro waits for the screen to settle. With `settle: quick`,
+  the provider writes each `tapOn` with `waitToSettleTimeoutMs: 500` (in Maestro 2.13). Trazo checks the arrival
   itself after the step (6.4), so a tap that did nothing still fails the step.
+  - `retryTapIfNoChange` is not written: it is already `false` by default in Maestro 2.13.0 (`Orchestra.kt`,
+    line 440), so writing it would change nothing.
+  - The effect is small. `waitToSettleTimeoutMs` bounds only Maestro's fallback that compares hierarchies; it
+    does not bound the fixed checks before it (on iOS up to 3 s of comparing two screenshots, on Android a 750
+    ms window check). It shortens only the settles of a screen that never goes still.
+  - As built: every `tapOn` the provider writes gets it, also the «Open in» answer inside `runFlow`, the
+    picker's taps and the text form of an `{ id, text }` retry. A bare text selector becomes `{ text }`. The
+    replay file is compiled with the same options, so it taps as the run did.
 - **Trazo's still-screen wait** stays: it keeps a keyboard or the screen before out of a capture. With
   `settle: quick` the first comparison is with a read made at once, without the first 150 ms pause.
 - What a flow waits for with `wait:` is the flow's: no profile shortens it.
+- As built: the deep-link guard's still-screen waits (6.4) take the same shorter start.
 
 ### 3.5 Waits of the product
 
@@ -142,6 +186,32 @@ animation the app draws itself. Trazo does not reach into the product. The short
 fast way": its steps can call a test endpoint or open a test-only route with parameters, and the product, in
 its test build or test backend only, decides what they do. A wait that comes from the test setup being
 different from production (a background worker that does not run) is fixed in the setup, not in a profile.
+
+### 3.6 Fewer Maestro calls per step
+
+Every `run` call costs a fixed time besides its commands: on iOS about 1.3 s after the last request to the device,
+which fits Maestro's crash check at the end of each flow (`simctl spawn … log show`; measured on one iOS round and
+inferred from Maestro's code, not timed alone). Each call is one flow for
+Maestro, so the provider sends a step's commands in as few calls as give the same result. This is not a profile
+setting: it holds for every run.
+
+- **`type`.** It taps the field, erases what the field shows, then types. The field used to be read after the
+  tap, so a `type` took 3 calls: the tap, the erase, the text (with what followed it). Now the field is read
+  before the tap, and the three go in one call. Focusing a field does not change what it shows.
+- **`{ id, text }` selectors.** Such a piece used to run in its own call, so that only it was retried with the
+  text: 1 call when the id was found, and when it was not, a second call after Maestro's own wait for the id (17
+  s). Now the screen says which form Maestro will find: the id when an element has it, else the text when one
+  shows it. That form joins the call. When neither shows yet (the element comes later), the piece runs alone and
+  is retried as before. The replay file writes the form the run used.
+- **Which screen.** The screen read last, until the next `run` call. The runner reads it after every step (the
+  arrival check and the still-screen wait), so a step's first decision reads nothing again. After a call inside
+  the step, the screen is read again: an earlier action may have changed it.
+- **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
+  hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.
+- **Errors.** A call that holds one action's commands fails with that action's name (`Action 2, type #name:
+  …`); a call that holds several says `The step: …`, with Maestro's message.
+- **What this can miss.** A field that shows another text once focused, or a screen that changes by itself
+  between the runner's read and the step. Erasing more than the field holds is harmless; fewer would leave text.
 
 ## 4. What is measured before and after
 
