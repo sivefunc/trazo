@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { type ElementNode, findBy, textOf } from '@trazo/provider-api'
-import { eraseCount, normalize, parseBounds } from '../src/tree.ts'
+import { eraseCount, normalize, parseBounds, underKeyboard } from '../src/tree.ts'
 
 const dir = new URL('fixtures/', import.meta.url)
 const read = (name: string) => readFileSync(new URL(name, dir), 'utf8')
@@ -117,4 +117,60 @@ test('ios: a labeled element is text whether or not it holds an empty child', ()
   assert.equal(role([{ b: '[190,530][200,540]' }]), 'text')
   // A child that says something keeps it a group.
   assert.equal(role([{ a11y: 'Arrow' }]), 'group')
+})
+
+const b = (x: number, y: number, w: number, h: number) => `[${x},${y}][${x + w},${y + h}]`
+const button = (y: number) => ({ rid: 'go', txt: 'Go', b: b(55, y, 970, 148) })
+// Shapes read on an Android API 36 emulator and an iOS 27.2 simulator (2026-12-10).
+const latin = (name: string, box: string, c?: unknown[]) => ({
+  rid: `com.google.android.inputmethod.latin:id/${name}`,
+  b: box,
+  ...(c ? { c } : {}),
+})
+// The keyboard window as the emulator gives it: two frames as tall as the screen, then the keys.
+const androidKeyboard = {
+  rid: 'android:id/inputArea',
+  b: b(0, 136, 1080, 2264),
+  c: [
+    latin('0_resource_name_obfuscated', b(0, 136, 1080, 2264), [
+      latin('keyboard_holder', b(0, 1517, 1080, 757), [
+        latin('keyboard_header_view_holder', b(0, 1517, 1080, 116), [
+          latin('0_resource_name_obfuscated', b(5, 1517, 1070, 116)),
+        ]),
+        latin('0_resource_name_obfuscated', b(0, 1633, 1080, 641), [
+          latin('key_pos_number_line1_1', b(5, 1654, 267, 155)),
+          latin('key_pos_ime_action', b(807, 2119, 268, 155)),
+        ]),
+      ]),
+    ]),
+  ],
+}
+const iosKeyboard = [
+  { rid: 'inputView', b: b(0, 572, 402, 302) },
+  {
+    rid: 'UIKeyboardLayoutStar Preview',
+    b: b(0, 589, 402, 227),
+    c: [{ txt: '0', b: b(137, 758, 132, 54) }],
+  },
+]
+const screen = (platform: string, elements: unknown[]) =>
+  JSON.stringify({ ui_schema: { platform }, elements })
+
+// Silent if wrong: on Android the keyboard window's frame covers the whole screen, so every tap after
+// typing waited 5 s and failed; on iOS a tap under the keys pressed one.
+test('underKeyboard: the box around the keyboard keys, not its window frame', () => {
+  const go = { id: 'go' }
+  assert.equal(underKeyboard(screen('android', [button(1339), androidKeyboard]), go), false)
+  assert.equal(underKeyboard(screen('android', [button(1700), androidKeyboard]), go), true)
+  // The frame with no keys in it is no keyboard.
+  const frame = { rid: 'android:id/inputArea', b: b(0, 136, 1080, 2264) }
+  assert.equal(underKeyboard(screen('android', [button(1700), frame]), go), false)
+  const iosButton = { rid: 'go', txt: 'Go', b: b(21, 772, 360, 56) }
+  assert.equal(underKeyboard(screen('ios', [iosButton, ...iosKeyboard]), go), true)
+  const moved = { ...iosButton, b: b(21, 456, 360, 56) }
+  assert.equal(underKeyboard(screen('ios', [moved, ...iosKeyboard]), go), false)
+  // By text; a key is never the element; an element not on the screen is undefined.
+  assert.equal(underKeyboard(screen('ios', [moved, ...iosKeyboard]), 'go'), false)
+  assert.equal(underKeyboard(screen('ios', [moved, ...iosKeyboard]), '0'), undefined)
+  assert.equal(underKeyboard(screen('ios', iosKeyboard), go), undefined)
 })

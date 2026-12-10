@@ -148,21 +148,37 @@ type Box = [number, number, number, number]
  * Whether the keyboard covers the middle of the element `sel` names, where Maestro taps it.
  * Undefined when the screen shows no such element with bounds: Maestro then looks for it as always.
  * An `{ id, text }` selector is found by the id, else by the text; a key of the keyboard is never
- * the element (a `tap: '0'` would otherwise wait on the key).
+ * the element (a `tap: '0'` would otherwise wait on the key). The keyboard is the box around its
+ * innermost nodes, the keys and bars: on Android its window starts with containers as tall as the
+ * screen under the status bar (`android:id/inputArea`), which cover the app's whole screen as
+ * boxes while the keys take the bottom (2026-12-10: every tap after typing waited, then failed).
  */
 export function underKeyboard(payload: string | Payload, sel: Selector): boolean | undefined {
-  const keyboard: Box[] = []
+  const keys: Box[] = []
   let byId: Box | undefined
   let byText: Box | undefined
   const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
   // A flow's text is literal: Maestro gets it escaped, so it matches the whole value, any case.
   const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
-  const walk = (r: Raw) => {
+  const isKeyboard = (r: Raw) => r.rid !== undefined && KEYBOARD.test(r.rid.trim())
+  /** A keyboard node's innermost keyboard nodes with bounds; itself when it holds none. */
+  const inner = (r: Raw): Box[] => {
+    const below = (r.c ?? []).flatMap((c) => (isKeyboard(c) ? inner(c) : innerOf(c)))
+    if (below.length > 0) return below
+    // Android's frame of the keyboard window, with no keys in it, is no keyboard on the screen.
+    if (r.rid?.trim() === 'android:id/inputArea') return []
     const box = parseBounds(r.b)
-    if (r.rid !== undefined && KEYBOARD.test(r.rid.trim())) {
-      if (box) keyboard.push(box)
+    return box ? [box] : []
+  }
+  // Keyboard nodes under a node that is not one (iOS keys have no id).
+  const innerOf = (r: Raw): Box[] =>
+    (r.c ?? []).flatMap((c) => (isKeyboard(c) ? inner(c) : innerOf(c)))
+  const walk = (r: Raw) => {
+    if (isKeyboard(r)) {
+      keys.push(...inner(r))
       return
     }
+    const box = parseBounds(r.b)
     if (box && id !== undefined && byId === undefined && r.rid?.trim() === id) byId = box
     if (box && text !== undefined && byText === undefined)
       if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
@@ -171,7 +187,12 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
   for (const e of parse(payload).elements) walk(e)
   const target = byId ?? byText
   if (!target) return undefined
+  if (keys.length === 0) return false
+  const left = Math.min(...keys.map((k) => k[0]))
+  const top = Math.min(...keys.map((k) => k[1]))
+  const right = Math.max(...keys.map((k) => k[0] + k[2]))
+  const bottom = Math.max(...keys.map((k) => k[1] + k[3]))
   const x = target[0] + target[2] / 2
   const y = target[1] + target[3] / 2
-  return keyboard.some(([kx, ky, kw, kh]) => x >= kx && x < kx + kw && y >= ky && y < ky + kh)
+  return x >= left && x < right && y >= top && y < bottom
 }
