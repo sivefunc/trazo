@@ -265,3 +265,44 @@ test('a tap after typing waits until the keyboard is off its element', async () 
   assert.equal(plain.sent.length, 1)
   assert.equal(plain.reads(), 0)
 })
+
+// Silent if wrong: a `type` that ends a `capture: false` step has no screen read after it, and the
+// next step's first tap lands where the button was, on a key.
+test('a tap in the step after typing is checked too, until a relaunch', async () => {
+  let t = 0
+  const clock = {
+    now: () => t,
+    sleep: async (ms: number) => {
+      t += ms
+    },
+  }
+  const covered = async () => screen([field('name', 'Ana'), button(700), KEYBOARD])
+  const typeOnly: ResolvedStep = { ...step('name'), capture: false }
+  const tap = steps({ tap: { id: 'go' } })
+
+  const next = session(covered, undefined, clock.now, clock.sleep)
+  assert.equal((await next.s.step(typeOnly, {})).ok, true)
+  const r = await next.s.step(tap, {})
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : (r.error ?? ''), /go.* is still under the keyboard after 5 s/)
+  assert.equal(next.sent.length, 1, 'the tap is never sent')
+
+  // Once checked, the next tap is not; a relaunch clears it too.
+  const clear = session(
+    async () => screen([field('name', 'Ana'), button(520), KEYBOARD]),
+    undefined,
+    clock.now,
+    clock.sleep,
+  )
+  assert.equal((await clear.s.step(typeOnly, {})).ok, true)
+  const before = clear.reads()
+  assert.equal((await clear.s.step(tap, {})).ok, true)
+  assert.equal(clear.reads(), before + 1)
+  assert.equal((await clear.s.step(tap, {})).ok, true)
+  assert.equal(clear.reads(), before + 1)
+
+  const relaunched = session(covered, undefined, clock.now, clock.sleep)
+  assert.equal((await relaunched.s.step(typeOnly, {})).ok, true)
+  await relaunched.s.relaunch()
+  assert.equal((await relaunched.s.step(tap, {})).ok, true)
+})

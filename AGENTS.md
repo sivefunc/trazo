@@ -61,7 +61,8 @@ Phones (spec 6.3, 6.4):
   Trazo waits for two equal tree reads in a row, up to 3 s, before the screenshot.
 - An app moves a button above the keyboard on its own clock, late under load: a tap right after
   typing landed on the keyboard's 0 key and typed it. After `type`, a tap waits until the screen
-  shows its element clear of the keyboard (up to 5 s; then the step fails naming it). It costs a
+  shows its element clear of the keyboard (up to 5 s; then the step fails naming it), also when that tap
+  comes in a later step; a relaunch clears it. It costs a
   screen read and one more `run` call per typed field that a tap follows: the text goes alone, then
   the tap (about 1 s on the iOS simulator). The keyboard is the box around its innermost
   nodes: on Android `android:id/inputArea` is as tall as the screen, and counting it made every tap

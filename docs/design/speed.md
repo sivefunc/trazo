@@ -280,7 +280,11 @@ setting: it holds for every run.
   makes the box the whole screen (not seen on a device; every stored Android tree gave the keys' box). Each box
   is not tested on its own, since a tap between two keys would count as clear. A small stray node away from the
   keys still stretches the box.
-  An element the screen does not show is left to Maestro's own wait, as before.
+  An element the screen does not show is left to Maestro's own wait, as before. As built later the same day: the
+  mark that text was typed lives on the session, not the step, so a `type` that ends a step (a `capture: false`
+  step has no screen read after it) still checks the next step's first touch. It clears when a touch is checked
+  or the app relaunches, not on the runner's read after a captured step: the screen is still then, but the
+  keyboard is up, and the check reuses that read when it is under 1 s old.
 - **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
   hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.
 - **Errors.** A call that holds one action's commands fails with that action's name (`Action 2, type #name:

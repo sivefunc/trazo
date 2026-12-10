@@ -242,6 +242,15 @@ export class PhoneSession implements Session {
    * it again, while it is younger than `SCREEN_MS`.
    */
   private screen: { raw: string; at: number } | undefined
+  /**
+   * Text was typed and no touch has been checked against the keyboard since: the keyboard is up,
+   * and the app may still be moving what the next touch aims at out from under it. On the session,
+   * not the step: a `type` that ends a `capture: false` step has no screen read after it, and the
+   * next step's first tap would go unchecked. The runner's read after a captured step does not clear
+   * it: the screen is still then, but the keyboard is still up, and the check is what keeps a tap
+   * off a key; it reuses that read (`SCREEN_MS`), so it costs nothing more. A relaunch clears it.
+   */
+  private typing = false
   private now: () => number
   private sleep: (ms: number) => Promise<void>
 
@@ -275,6 +284,7 @@ export class PhoneSession implements Session {
     // the flow before (spec 6.4).
     const permissions = start?.permissions ?? {}
     await this.run([launchApp(this.setup.appId, this.setup.platform, permissions)])
+    this.typing = false // the app starts again, with no keyboard up
     // `clearState` relaunches the app, which can bring the live status bar back.
     await this.setup.prep.again()
     this.launches.push(permissions)
@@ -336,12 +346,9 @@ export class PhoneSession implements Session {
       const count = readable(raw, (r) => eraseCount(r, p.of)) ?? ERASE_CHARACTERS
       if (count > 0) batch.push({ what: p.what, commands: [eraseText(count)] })
     }
-    // Text typed in this step that no screen read has followed yet: the keyboard is up, and the
-    // app may still be moving what the next tap aims at out from under it.
-    let typing = false
     /** Waits until the keyboard is off the element `sel` names; returns why it never was. */
     const offKeyboard = async (p: Extract<Piece, { kind: 'run' }>, sel: Selector) => {
-      typing = false
+      this.typing = false
       const seen = await look()
       if ('failed' in seen) return seen.failed
       const deadline = this.now() + KEYBOARD_WAIT_MS
@@ -357,12 +364,12 @@ export class PhoneSession implements Session {
     }
     for (let i = 0; i < pieces.length; i++) {
       const p = pieces[i] as Piece
-      if (p.kind === 'run' && typing && p.touches !== undefined) {
+      if (p.kind === 'run' && this.typing && p.touches !== undefined) {
         const failed = await offKeyboard(p, p.touches)
         if (failed) return done(failed)
       }
       if (p.kind === 'run' && p.commands.some((c) => typeof c === 'object' && 'inputText' in c))
-        typing = true
+        this.typing = true
       if (p.kind === 'run' && p.hint === undefined) {
         // `type` taps its field, then erases it: the field is read before the tap, so tap, erase
         // and text go in one call. Focusing a field does not change what it shows.
