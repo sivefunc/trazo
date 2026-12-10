@@ -459,6 +459,15 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       let failed = false
       log(`flow ${name}: ${steps.length} steps on ${platform}`)
       for (const note of shortcuts.take()) log(note)
+      // Only the flow that is run sets them, at its app's relaunch: the next flow starts from the
+      // provider's default again (spec 6.4).
+      const permissions = flow.permissions
+      if (permissions)
+        log(
+          `flow ${name}: permissions ${Object.entries(permissions)
+            .map(([k, v]) => `${k} ${v}`)
+            .join(', ')}`,
+        )
 
       for (const step of steps) {
         if (step.index > to) break
@@ -516,7 +525,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (!relaunched.has(target.name)) {
                 relaunched.add(target.name)
                 last.delete(target.name)
-                await session.relaunch()
+                await session.relaunch(
+                  target.kind === 'app' && permissions ? { permissions } : undefined,
+                )
                 open.ran.push([])
               }
               // The replay file never sees a secret: the step as it ran, its secrets hidden.

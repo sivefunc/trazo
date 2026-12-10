@@ -1,4 +1,11 @@
-import type { Platform, ResolvedStep, Selector, SpeedProfile, TargetConfig } from '@trazo/format'
+import type {
+  FlowPermissions,
+  Platform,
+  ResolvedStep,
+  Selector,
+  SpeedProfile,
+  TargetConfig,
+} from '@trazo/format'
 
 export interface ProviderInfo {
   name: string // "maestro", "playwright"
@@ -49,8 +56,12 @@ export interface ReplayFile {
 
 export interface Session {
   profile: string // for example "ios-iphone-17-pro", "android-pixel-7", "web-390", "site-1440"
-  /** Start of each flow: the app fresh (state cleared); a site: a new context, logged out. */
-  relaunch(): Promise<void>
+  /**
+   * Start of each flow: the app fresh (state cleared); a site: a new context, logged out. An app's
+   * `permissions` are the running flow's (spec 6.4), for this start only: left out, a phone app
+   * gets every permission and a browser none, as before.
+   */
+  relaunch(start?: { permissions?: FlowPermissions }): Promise<void>
   /** Runs `open`, `do` and `expect` of one step, with `${name}` already substituted or in `values`. */
   step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>
   screenshot(): Promise<Uint8Array> // PNG

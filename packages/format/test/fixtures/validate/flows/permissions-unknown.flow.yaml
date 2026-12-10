@@ -1,0 +1,6 @@
+name: permissions-unknown
+title: Names a permission Trazo does not know
+permissions: { bluetooth: deny }
+steps:
+  - on: mobile
+    screen: welcome

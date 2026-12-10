@@ -1,0 +1,17 @@
+# `permissions:` gives the app, at this flow's start, what a person can refuse. Only this flow's
+# start: the next flow starts with every permission again. iOS only: Android 13 and later and the
+# web give the photo picker without a permission, so there the app never sees a "no".
+name: photo-denied
+title: Person with photos turned off sees how to turn them on
+description: Ana starts a request with the app's photo permission off; "Add photo" says how to turn it on and adds nothing.
+from: new-request@new-photos
+permissions: { photos: deny }
+steps:
+  - on: mobile
+    only: [ios]
+    screen: new-photos-denied
+    do:
+      - tap: { id: photos-add }
+    expect:
+      - text: { of: { id: photos-count }, equals: 0 of 3 }
+    landmarks: [{ id: photos-denied }, { id: photos-add }]

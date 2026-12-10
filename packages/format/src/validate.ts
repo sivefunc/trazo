@@ -172,6 +172,7 @@ export function validate(
           )
       }
     }
+    checkPermissions(flow, flows, add)
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     // Checked on its own, a flow's `needs` count as saved: the flow that pulls it in saves them,
     // which the check of that flow covers (its resolved steps hold this one's).
@@ -215,6 +216,34 @@ function checkNeeds(flow: Flow, flows: Map<string, Flow>, add: Add): void {
         `This shortcut needs \`${name}\`, which \`${real.name}\` does not need: a flow that uses \`${real.name}\` does not have to save it.`,
       )
   }
+}
+
+/**
+ * `permissions:` (spec 6.4): only the flow given to `trazo run` sets them, so on a flow another one
+ * pulls in they are ignored there; and an iOS simulator cannot be given `notifications`.
+ */
+function checkPermissions(flow: Flow, flows: Map<string, Flow>, add: Add): void {
+  if (!flow.permissions) return
+  const pos = flowPositions(flow)
+  const at = { file: flow.file, ...(pos.permissions ?? pos.name) }
+  const onIos = flow.steps.some((s) => s.only === undefined || s.only.includes('ios'))
+  if (flow.permissions.notifications !== undefined && onIos)
+    add(
+      at,
+      'warning',
+      'permissions-notifications',
+      'iOS simulators ignore `notifications`: Maestro cannot set it there, so the app gets what the simulator has.',
+    )
+  const pullers = [...flows.values()]
+    .filter((f) => f.from?.flow === flow.name || f.steps.some((s) => s.use === flow.name))
+    .map((f) => `\`${f.name}\``)
+  if (pullers.length > 0)
+    add(
+      at,
+      'warning',
+      'permissions-pulled',
+      `${pullers.join(', ')} pull${pullers.length === 1 ? 's' : ''} this flow in through \`from:\` or \`use:\`; there its \`permissions:\` are ignored: the permissions of the flow given to \`trazo run\` apply.`,
+    )
 }
 
 /** The flows a flow pulls in through `from:` and `use:`, and theirs, by name. */

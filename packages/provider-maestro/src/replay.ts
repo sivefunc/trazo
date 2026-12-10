@@ -3,7 +3,7 @@
 // of an `{ id, text }` selector is written in its text form, as it ran.
 
 import { resolve as resolvePath } from 'node:path'
-import type { Action, ResolvedStep } from '@trazo/format'
+import type { Action, FlowPermissions, ResolvedStep } from '@trazo/format'
 import {
   type Command,
   type CompileContext,
@@ -28,10 +28,12 @@ export function replayFlow(
   keychain?: string,
   /** The device the run used, for the commands the replay file says to run first. */
   device = '<udid>',
+  /** Each flow's permissions, as its relaunch got them; a flow left out gets the default. */
+  permissions: readonly FlowPermissions[] = [],
 ): string {
   const commands: Command[] = []
-  for (const steps of flows) {
-    if (steps.length > 0) commands.push(launchApp(appId))
+  for (const [i, steps] of flows.entries()) {
+    if (steps.length > 0) commands.push(launchApp(appId, ctx.platform, permissions[i]))
     for (const step of steps) {
       let pieces: ReturnType<typeof compileStep>
       try {

@@ -432,3 +432,33 @@ steps:
     ],
   )
 })
+
+test('permissions: an unknown name is an error; notifications with iOS and a pulled-in flow are warnings', () => {
+  assert.deepEqual(of('permissions-unknown'), [
+    {
+      line: 3,
+      severity: 'error',
+      code: 'schema-additionalProperties',
+      message: 'Unknown key `bluetooth` in `permissions`.',
+    },
+  ])
+  assert.deepEqual(of('permissions-base'), [
+    {
+      line: 3,
+      severity: 'warning',
+      code: 'permissions-notifications',
+      message:
+        'iOS simulators ignore `notifications`: Maestro cannot set it there, so the app gets what the simulator has.',
+    },
+    {
+      line: 3,
+      severity: 'warning',
+      code: 'permissions-pulled',
+      message:
+        '`permissions-from` pulls this flow in through `from:` or `use:`; there its `permissions:` are ignored: the permissions of the flow given to `trazo run` apply.',
+    },
+  ])
+  // The flow that is run sets them: nothing to say on it.
+  assert.deepEqual(of('permissions-from'), [])
+  assert.deepEqual(of('permissions-web'), [])
+})

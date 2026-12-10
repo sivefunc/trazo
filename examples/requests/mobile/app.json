@@ -28,6 +28,14 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Photos you pick are added to your request.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "./plugins/ios-min-target.js",
       "./plugins/android-cleartext.js"
     ]

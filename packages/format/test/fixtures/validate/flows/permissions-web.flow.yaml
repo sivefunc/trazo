@@ -1,0 +1,7 @@
+name: permissions-web
+title: Notifications on a web-only flow are not a warning
+permissions: { notifications: allow }
+steps:
+  - on: mobile
+    only: [web]
+    screen: welcome

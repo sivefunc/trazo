@@ -20,6 +20,8 @@ export interface ReplaySetup {
   mobile: boolean
   configDir: string
   reducedMotion?: boolean // the run's `animations: off`
+  /** What each flow's relaunch granted (`browserPermissions`), in order; left out: nothing. */
+  permissions?: readonly string[][]
 }
 
 const j = (v: unknown) => JSON.stringify(v)
@@ -112,9 +114,17 @@ async function guard(what) {
 export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): string {
   const join = (path: string) => `${setup.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   const body: string[] = []
-  for (const step of flows.flatMap((steps) => steps.map((s, i) => ({ ...s, first: i === 0 })))) {
-    // Each flow starts fresh.
-    if (step.first) body.push('', '// A new flow starts fresh.', 'await relaunch()')
+  const steps = flows.flatMap((list, n) => list.map((s, i) => ({ ...s, first: i === 0, n })))
+  for (const step of steps) {
+    // Each flow starts fresh, with the permissions its run granted.
+    if (step.first) {
+      const grant = setup.permissions?.[step.n] ?? []
+      body.push(
+        '',
+        '// A new flow starts fresh.',
+        `await relaunch(${grant.length ? j(grant) : ''})`,
+      )
+    }
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
     body.push(`await guard('Before the step')`)
@@ -179,9 +189,9 @@ async function textEquals(locator, want, timeout) {
   }
 }
 ${passwordHelpers}
-async function relaunch() {
+async function relaunch(permissions = []) {
   await context?.close()
-  context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''}${setup.reducedMotion ? ", reducedMotion: 'reduce'" : ''} })
+  context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''}${setup.reducedMotion ? ", reducedMotion: 'reduce'" : ''}, permissions })
   context.setDefaultTimeout(15000)
   page = await context.newPage()
   await page.goto(base)

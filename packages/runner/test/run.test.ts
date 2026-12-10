@@ -16,8 +16,11 @@ after(() => rmSync(root, { recursive: true, force: true }))
 const step = (screen: string | undefined, extra = '') =>
   `  - on: mobile\n${screen ? `    screen: ${screen}\n` : ''}    do:\n      - tap: Next\n${extra}`
 
-/** A project with one app target and these flows (name → YAML steps). */
-function project(flows: Record<string, string[]>) {
+/**
+ * A project with one app target and these flows (name → YAML steps). `head` adds lines to a
+ * flow's top, by name (`permissions: …`).
+ */
+function project(flows: Record<string, string[]>, head: Record<string, string> = {}) {
   const dir = mkdtempSync(join(root, 'p-'))
   writeFileSync(
     join(dir, 'flows.config.yaml'),
@@ -27,7 +30,7 @@ function project(flows: Record<string, string[]>) {
   for (const [name, steps] of Object.entries(flows))
     writeFileSync(
       join(dir, 'flows', `${name}.flow.yaml`),
-      `name: ${name}\ntitle: ${name}\nsteps:\n  - on: mobile\n    screen: start\n${steps.join('')}`,
+      `name: ${name}\ntitle: ${name}\n${head[name] ?? ''}steps:\n  - on: mobile\n    screen: start\n${steps.join('')}`,
     )
   return loadConfig(join(dir, 'flows.config.yaml'))
 }
@@ -37,8 +40,10 @@ type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'ne
 /**
  * A session whose screen is the text of the last named step. `behave` says what a step does
  * instead, by `flow:index`: stay on the screen, fail, or break the tree read or the screenshot.
+ * `calls` hears every session call in order: `relaunch <its argument>`, `step f:i`, `tree`,
+ * `screenshot`, `read`.
  */
-function fakeProvider(behave: Record<string, Behavior> = {}) {
+function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = []) {
   let screen = ''
   let broken: Behavior | undefined
   // 'slides': the screen is still sliding in for the next reads (its x goes 30, 20, 10, 0).
@@ -63,10 +68,12 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
   }
   const session: Session = {
     profile: 'web-390',
-    async relaunch() {
+    async relaunch(start) {
+      calls.push(`relaunch ${JSON.stringify(start ?? null)}`)
       screen = ''
     },
     async step(s: ResolvedStep) {
+      calls.push(`step ${s.flow}:${s.index}`)
       const b = behave[`${s.flow}:${s.index}`]
       broken = b === 'tree-throws' || b === 'shot-throws' ? b : undefined
       if (b === 'fail') return { ok: false, error: 'Next is not on the screen.', ms: 1 }
@@ -77,14 +84,17 @@ function fakeProvider(behave: Record<string, Behavior> = {}) {
       return { ok: true, ms: 1 }
     },
     async screenshot() {
+      calls.push('screenshot')
       if (broken === 'shot-throws') throw new Error('the device went away')
       return new Uint8Array([x])
     },
     async tree() {
+      calls.push('tree')
       if (broken === 'tree-throws') throw new Error('inspect_screen timed out')
       return tree()
     },
     async read() {
+      calls.push('read')
       return ''
     },
     replay() {
@@ -758,4 +768,40 @@ test('a flow with needs: is refused before anything starts, naming the flows tha
     },
   )
   assert.equal(created, false)
+})
+
+test('the permissions of a flow go to its own relaunch only; the next flow starts from the default', async () => {
+  const config = project(
+    { denied: [step('form')], plain: [step('form')], pulls: [step('form')] },
+    { denied: 'permissions: { camera: deny, location: unset }\n', pulls: 'from: denied@form\n' },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  const lines: string[] = []
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['denied', 'plain', 'pulls', 'denied'],
+    providers: fakeProvider({}, calls),
+    store,
+    log: (l) => lines.push(l),
+  })
+  assert.equal(r.result, 'ok')
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    [
+      'relaunch {"permissions":{"camera":"deny","location":"unset"}}',
+      'relaunch null',
+      // `pulls` runs `denied`'s steps through `from:`, with its own permissions: none.
+      'relaunch null',
+      'relaunch {"permissions":{"camera":"deny","location":"unset"}}',
+    ],
+  )
+  assert.deepEqual(
+    lines.filter((l) => l.includes('permissions')),
+    [
+      'flow denied: permissions camera deny, location unset',
+      'flow denied: permissions camera deny, location unset',
+    ],
+  )
 })

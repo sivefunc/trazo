@@ -102,6 +102,26 @@ iPhone, opens "Browse" and picks the file by its name, and removes the copy when
 simulator must be in English. On Android it adds the file to the photo library and picks it by its
 name in the picker's "Recent"; there the file must be an image or a video. The web ignores `picker`.
 
+`permissions:` on a flow gives the app, at that flow's start, what a person can refuse:
+`allow`, `deny` or `unset` (the app never asked, so the system asks when it does) for `camera`,
+`contacts`, `location`, `microphone`, `photos`, `calendar` and `notifications`. Off when left out:
+on a phone the app gets every permission, in a browser none.
+
+```yaml
+name: photo-denied
+from: new-request@new-photos
+permissions: { photos: deny }
+```
+
+They hold for that flow's own start only: the next flow starts with every permission again. Only
+the flow given to `trazo run` sets them; a flow it pulls in through `from:` or `use:` runs with
+its permissions, and `validate` warns on a flow with `permissions:` that another one pulls in. The
+run log names them once per flow. On iOS `location: deny` is sent as `never` (Maestro cannot take
+`deny` there), and the simulator ignores `notifications` (`validate` warns). On Android a `deny` or
+`unset` is a revoke, so the app's request shows the system's question, which a step answers. The
+web grants only `allow` for `camera`, `microphone`, `location` and `notifications`; `contacts`,
+`photos` and `calendar` have no web meaning and are skipped with a log line.
+
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
 trazo validate examples/requests/flows/requests/new-request.flow.yaml $C

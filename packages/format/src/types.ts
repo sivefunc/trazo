@@ -70,6 +70,17 @@ export interface Step {
   at: { file: string; line: number; col: number } // filled by the parser
 }
 
+/**
+ * A permission a flow's app can be given at its start (`permissions:` on a flow). The names are
+ * those Maestro maps on both phones; the web maps the ones a browser has (spec 6.4).
+ */
+export type PermissionName =
+  'camera' | 'contacts' | 'location' | 'microphone' | 'photos' | 'calendar' | 'notifications'
+/** `unset`: as on a new phone, the app has never asked, so the system asks when it does. */
+export type PermissionValue = 'allow' | 'deny' | 'unset'
+/** What a flow's app gets when it starts. Every name not listed stays `allow` on phones. */
+export type FlowPermissions = Partial<Record<PermissionName, PermissionValue>>
+
 export interface Flow {
   name: string
   title: string
@@ -81,6 +92,11 @@ export interface Flow {
   shortcut?: string
   /** Values it reads that the flow pulling it in (`use:`, `from:`) saves; it never runs alone. */
   needs?: string[]
+  /**
+   * What the app gets at this flow's start (spec 6.4). Only the flow given to `trazo run` sets them:
+   * a flow pulled in by `from:` or `use:` runs with the permissions of the flow that pulls it in.
+   */
+  permissions?: FlowPermissions
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes

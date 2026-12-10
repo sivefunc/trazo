@@ -1,0 +1,6 @@
+name: permissions-base
+title: Starts with the camera denied and notifications off
+permissions: { camera: deny, notifications: deny }
+steps:
+  - on: mobile
+    screen: welcome

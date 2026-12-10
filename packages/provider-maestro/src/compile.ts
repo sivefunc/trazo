@@ -2,7 +2,15 @@
 // replay file is the same commands one after another.
 
 import { basename, extname, resolve as resolvePath } from 'node:path'
-import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
+import type {
+  Action,
+  FlowPermissions,
+  PermissionName,
+  PermissionValue,
+  ResolvedStep,
+  ScreenExpect,
+  Selector,
+} from '@trazo/format'
 import { stringify } from 'yaml'
 
 export type PhonePlatform = 'ios' | 'android'
@@ -417,13 +425,29 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
   return pieces
 }
 
+/** The value iOS takes for `location`, by the flow's value (`xcrun simctl privacy`, through Maestro). */
+const IOS_LOCATION = { allow: 'always', deny: 'never', unset: 'unset' } as const
+
 /**
  * The start of every flow: the app fresh, with every permission it asks for granted up front
  * (spec 6.4), so no permission dialog stands between a step and its screen. Maestro grants all
- * when `permissions` is left out; it is written out so the run does not rest on that default.
+ * when `permissions` is left out; it is written out so the run does not rest on that default. A
+ * flow's `permissions:` go over it, by name:
+ * - iOS `location` goes through `simctl privacy`, which takes `always`, `inuse`, `never` and
+ *   `unset`, and Maestro 2.13 throws on `deny` (LocalSimulatorUtils.kt): `deny` is sent as `never`.
+ * - Android `photos` is Maestro's `medialibrary`.
  */
-export function launchApp(appId: string): Command {
-  return { launchApp: { appId, clearState: true, permissions: { all: 'allow' } } }
+export function launchApp(
+  appId: string,
+  platform: PhonePlatform,
+  given: FlowPermissions = {},
+): Command {
+  const permissions: Record<string, string> = { all: 'allow' }
+  for (const [name, value] of Object.entries(given) as [PermissionName, PermissionValue][]) {
+    const key = platform === 'android' && name === 'photos' ? 'medialibrary' : name
+    permissions[key] = platform === 'ios' && name === 'location' ? IOS_LOCATION[value] : value
+  }
+  return { launchApp: { appId, clearState: true, permissions } }
 }
 
 /** Commands as the YAML body of a Maestro flow. */

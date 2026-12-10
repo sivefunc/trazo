@@ -133,6 +133,9 @@ const maskItem = {
 
 const platform = { enum: ['ios', 'android', 'web'] } as const
 
+// `unset`: the app has never asked, so the system asks when it does (a new phone).
+const permission = { enum: ['allow', 'deny', 'unset'] } as const
+
 const stepKeys = {
   on: { type: 'string', minLength: 1 },
   screen: {
@@ -248,6 +251,22 @@ export const flowSchema = {
       },
       minItems: 1,
       uniqueItems: true,
+    },
+    permissions: {
+      description:
+        "`permissions` gives the app, at the flow's start, `allow`, `deny` or `unset` per name: camera, contacts, location, microphone, photos, calendar, notifications",
+      type: 'object',
+      properties: {
+        camera: permission,
+        contacts: permission,
+        location: permission,
+        microphone: permission,
+        photos: permission,
+        calendar: permission,
+        notifications: permission,
+      },
+      additionalProperties: false,
+      minProperties: 1,
     },
     steps: { type: 'array', items: step, minItems: 1 },
   },

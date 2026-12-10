@@ -4,7 +4,7 @@
 
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 import { basename, join, resolve as resolvePath } from 'node:path'
-import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import type { FlowPermissions, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
   type ElementNode,
   findBy,
@@ -192,6 +192,8 @@ export class PhoneSession implements Session {
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
+  /** The permissions of each relaunch that went through, in order: one per flow, for the replay file. */
+  private launches: FlowPermissions[] = []
   /**
    * The screen as last read (`inspect_screen`'s answer) and when (`now()`), until the next `run`
    * call: the runner reads it after each step, so the next step can decide from it without reading
@@ -223,13 +225,17 @@ export class PhoneSession implements Session {
     return this.m.run(flowYaml(this.setup.appId, commands))
   }
 
-  async relaunch(): Promise<void> {
+  async relaunch(start?: { permissions?: FlowPermissions }): Promise<void> {
     // `clearState` leaves the app's keychain items: an app that keeps its session there would
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
     if (this.setup.keychain) await resetKeychain(this.setup.device)
-    await this.run([launchApp(this.setup.appId)])
+    // Every launch sets every permission: the flow's own, the rest `allow`. So none is left from
+    // the flow before (spec 6.4).
+    const permissions = start?.permissions ?? {}
+    await this.run([launchApp(this.setup.appId, this.setup.platform, permissions)])
     // `clearState` relaunches the app, which can bring the live status bar back.
     await this.setup.prep.again()
+    this.launches.push(permissions)
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -498,6 +504,7 @@ export class PhoneSession implements Session {
         (s) => this.usedText.get(s),
         this.setup.keychain ? this.setup.device : undefined,
         this.setup.device,
+        this.launches,
       ),
     }
   }

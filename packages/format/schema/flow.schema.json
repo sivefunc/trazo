@@ -46,6 +46,35 @@
       "minItems": 1,
       "uniqueItems": true
     },
+    "permissions": {
+      "description": "`permissions` gives the app, at the flow's start, `allow`, `deny` or `unset` per name: camera, contacts, location, microphone, photos, calendar, notifications",
+      "type": "object",
+      "properties": {
+        "camera": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "contacts": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "location": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "microphone": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "photos": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "calendar": {
+          "enum": ["allow", "deny", "unset"]
+        },
+        "notifications": {
+          "enum": ["allow", "deny", "unset"]
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
     "steps": {
       "type": "array",
       "items": {

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { resolve as resolvePath } from 'node:path'
 import type {
   Action,
+  FlowPermissions,
   Platform,
   ResolvedStep,
   ScreenExpect,
@@ -38,6 +39,7 @@ import {
   typeSecret,
   writeStorage,
 } from './locate.ts'
+import { browserPermissions } from './permissions.ts'
 import { replayScript } from './replay.ts'
 import { domTree } from './tree.ts'
 
@@ -130,6 +132,8 @@ class WebSession implements Session {
   private page: Page | undefined
   private console: string[] = []
   private blockedHosts = new Map<string, number>()
+  /** What each relaunch granted, in order: one per flow, for the replay script. */
+  private launches: string[][] = []
 
   constructor(browser: Browser, target: TargetConfig, base: string, opts: StartOptions) {
     this.browser = browser
@@ -142,10 +146,12 @@ class WebSession implements Session {
     this.profile = `${this.mobile ? 'web' : 'site'}-${this.viewport.width}`
   }
 
-  async open(): Promise<void> {
+  /** A new context; `grant`: the browser permissions the flow allows (a new context has none). */
+  async open(grant: string[] = []): Promise<void> {
     await this.context?.close()
     this.context = await this.browser.newContext({
       viewport: this.viewport,
+      ...(grant.length > 0 ? { permissions: grant } : {}),
       ...(this.mobile ? { deviceScaleFactor: 2, isMobile: true } : {}),
       // `animations: off` (speed spec 3.3): the page sees `prefers-reduced-motion: reduce`.
       ...(this.opts.speed?.animations === 'off' ? { reducedMotion: 'reduce' as const } : {}),
@@ -201,11 +207,18 @@ class WebSession implements Session {
     return `${this.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   }
 
-  async relaunch(): Promise<void> {
+  async relaunch(start?: { permissions?: FlowPermissions }): Promise<void> {
+    // The flow's permissions hold for this context only: the next relaunch starts with none.
+    const { grant, skipped } = browserPermissions(start?.permissions)
+    if (skipped.length > 0)
+      this.opts.log(
+        `permissions: ${skipped.join(', ')} not given on the web, which has no such permission`,
+      )
     // A new context, for the app as for a site: logged out, with nothing a flow left behind. Clearing
     // localStorage in the running page was not enough: a page can write it again before it unloads
     // (an app saving its draft on `pagehide`), and IndexedDB, caches and service workers were kept.
-    await this.open()
+    await this.open(grant)
+    this.launches.push(grant)
     this.console = []
     await this.p.goto(this.base)
   }
@@ -390,6 +403,7 @@ class WebSession implements Session {
         mobile: this.mobile,
         configDir: this.opts.configDir,
         reducedMotion: this.opts.speed?.animations === 'off',
+        permissions: this.launches,
       }),
     }
   }

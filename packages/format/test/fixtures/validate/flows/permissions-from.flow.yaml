@@ -1,0 +1,7 @@
+name: permissions-from
+title: Starts where permissions-base reaches welcome
+from: permissions-base@welcome
+permissions: { contacts: allow }
+steps:
+  - on: mobile
+    screen: home

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkYaml, type Pos, positionOf } from './check.ts'
-import type { Config, Diagnostic, Flow, Step } from './types.ts'
+import type { Config, Diagnostic, Flow, FlowPermissions, Step } from './types.ts'
 
 // Where `name:` and `from:` sit in each parsed flow, for diagnostics that are not about a step.
 interface Positions {
@@ -12,6 +12,7 @@ interface Positions {
   shortcut?: Pos
   needs?: Pos[]
   environments?: Pos[]
+  permissions?: Pos
 }
 const positions = new WeakMap<Flow, Positions>()
 
@@ -37,6 +38,7 @@ interface RawFlow {
   shortcut?: string
   needs?: string[]
   environments?: string[]
+  permissions?: FlowPermissions
   steps: Omit<Step, 'at'>[]
 }
 
@@ -83,6 +85,10 @@ export function parseFlow(
   if (raw.environments !== undefined) {
     flow.environments = raw.environments
     pos.environments = raw.environments.map((_, i) => positionOf(doc, lines, ['environments', i]))
+  }
+  if (raw.permissions !== undefined) {
+    flow.permissions = raw.permissions
+    pos.permissions = positionOf(doc, lines, ['permissions'])
   }
   if (raw.from !== undefined) {
     const at = raw.from.lastIndexOf('@')

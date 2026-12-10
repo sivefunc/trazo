@@ -1,6 +1,7 @@
 // new-photos
-import { launchImageLibraryAsync } from 'expo-image-picker'
+import { launchImageLibraryAsync, requestMediaLibraryPermissionsAsync } from 'expo-image-picker'
 import { router } from 'expo-router'
+import { useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
 import { useSession } from '../../../src/session'
 import { Button, Screen, Title } from '../../../src/ui'
@@ -9,9 +10,14 @@ const MAX_PHOTOS = 3
 
 export default function NewPhotos() {
   const { draft, updateDraft } = useSession()
+  const [denied, setDenied] = useState(false)
 
-  // The native photo library on iOS and Android; a file input on the web build.
+  // The native photo library on iOS and Android; a file input on the web build. Only iOS can
+  // refuse: Android 13 and later and the web give the picker without a permission.
   async function addPhoto() {
+    const permission = await requestMediaLibraryPermissionsAsync()
+    setDenied(!permission.granted)
+    if (!permission.granted) return
     const result = await launchImageLibraryAsync({ base64: true, quality: 0.3 })
     const picked = result.assets?.[0]?.base64
     if (!result.canceled && picked) updateDraft({ photos: [...draft.photos, picked] })
@@ -33,6 +39,11 @@ export default function NewPhotos() {
           />
         ))}
       </View>
+      {denied && (
+        <Text testID="photos-denied">
+          Photos are turned off for this app. Turn them on in Settings to add one.
+        </Text>
+      )}
       <Button
         testID="photos-add"
         label="Add photo"
