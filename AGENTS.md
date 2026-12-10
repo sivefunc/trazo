@@ -104,6 +104,11 @@ iOS:
   flow signed in. `resetKeychain: true` on the target wipes the simulator's whole keychain before
   each flow (`xcrun simctl keychain <udid> reset`): every app's items, so use a simulator kept for
   test runs.
+- A window that shows the simulator (Simulator, Xcode's device window) connects the Mac's
+  keyboard to it; iOS then shrinks its own keyboard to the bar above it and keeps it so after the
+  window closes and the simulator restarts. A field then keeps its focus after a tap elsewhere.
+  The prep turns `AutomaticMinimizationEnabled` off (`simctl spawn <udid> defaults`) and `stop`
+  puts it back. Quitting Xcode's device window also shuts down the simulator.
 
 Web:
 
