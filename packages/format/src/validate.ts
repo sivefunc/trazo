@@ -173,10 +173,48 @@ export function validate(
       }
     }
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
-    checkValues(flow, flows, add, givenValues(flow, config))
+    // Checked on its own, a flow's `needs` count as saved: the flow that pulls it in saves them,
+    // which the check of that flow covers (its resolved steps hold this one's).
+    checkValues(flow, flows, add, [...givenValues(flow, config), ...(flow.needs ?? [])])
+    checkNeeds(flow, flows, add)
     checkShortcut(flow, flows, add, broken)
   }
   return out
+}
+
+/**
+ * `needs:`: a name the flow's steps never read, its own or those it pulls in, is a warning. A
+ * shortcut may need only what its flow needs: a flow that uses that flow saves nothing else.
+ */
+function checkNeeds(flow: Flow, flows: Map<string, Flow>, add: Add): void {
+  if (!flow.needs) return
+  const pos = flowPositions(flow)
+  const at = (i: number) => ({ file: flow.file, ...(pos.needs?.[i] ?? pos.name) })
+  const used = new Set<string>()
+  for (const p of allPlatforms) {
+    try {
+      for (const step of resolve(flow.name, flows, p)) for (const v of valuesUsed(step)) used.add(v)
+    } catch {
+      return // a missing flow, screen or a cycle: reported on its own line
+    }
+  }
+  const real = flow.shortcut === undefined ? undefined : flows.get(flow.shortcut)
+  for (const [i, name] of flow.needs.entries()) {
+    if (!used.has(name))
+      add(
+        at(i),
+        'warning',
+        'needs-unused',
+        `No step reads \`${name}\`, so the flow does not need it from the flow that pulls it in.`,
+      )
+    if (real && !real.needs?.includes(name))
+      add(
+        at(i),
+        'error',
+        'shortcut-needs',
+        `This shortcut needs \`${name}\`, which \`${real.name}\` does not need: a flow that uses \`${real.name}\` does not have to save it.`,
+      )
+  }
 }
 
 /** The flows a flow pulls in through `from:` and `use:`, and theirs, by name. */

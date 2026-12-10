@@ -10,6 +10,7 @@ interface Positions {
   name: Pos
   from?: Pos
   shortcut?: Pos
+  needs?: Pos[]
   environments?: Pos[]
 }
 const positions = new WeakMap<Flow, Positions>()
@@ -34,6 +35,7 @@ interface RawFlow {
   description?: string
   from?: string
   shortcut?: string
+  needs?: string[]
   environments?: string[]
   steps: Omit<Step, 'at'>[]
 }
@@ -73,6 +75,10 @@ export function parseFlow(
   if (raw.shortcut !== undefined) {
     flow.shortcut = raw.shortcut
     pos.shortcut = positionOf(doc, lines, ['shortcut'])
+  }
+  if (raw.needs !== undefined) {
+    flow.needs = raw.needs
+    pos.needs = raw.needs.map((_, i) => positionOf(doc, lines, ['needs', i]))
   }
   if (raw.environments !== undefined) {
     flow.environments = raw.environments

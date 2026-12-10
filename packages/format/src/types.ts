@@ -78,6 +78,8 @@ export interface Flow {
   environments?: string[] // the environments it may run on besides the default
   /** This flow stands in for `use: <shortcut>` when the run's speed profile says so (speed spec 3.2). */
   shortcut?: string
+  /** Values it reads that the flow pulling it in (`use:`, `from:`) saves; it never runs alone. */
+  needs?: string[]
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes

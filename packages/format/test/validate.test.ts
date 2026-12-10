@@ -356,3 +356,63 @@ test('a shortcut that ends elsewhere on a platform, or does not save a value of 
     ],
   )
 })
+
+// `needs:` (speed spec 3.2): values a flow reads from the flow that pulls it in.
+const signin = `name: signin
+title: Sign in
+needs: [account, pin]
+steps:
+  - on: api
+    call: { method: POST, path: '/login/\${account}', body: { pin: '\${pin}' } }
+    save: { token: { json: token } }
+  - on: mobile
+    screen: home
+    open: /enter
+`
+const caller = (saves: string) => `name: app-home
+title: Sign in
+steps:
+  - on: api
+    call: { method: POST, path: /test/seed }
+    save: { ${saves} }
+  - use: signin
+`
+
+test('needs: count as saved in the flow alone; the flow that uses it must still save them', () => {
+  assert.deepEqual(
+    check(plainConfig, {
+      signin,
+      'app-home': caller('account: { json: c }, pin: { json: p }'),
+    }),
+    [],
+  )
+  // Silent if wrong: a caller that forgets a value would pass validate and fail at run time.
+  assert.deepEqual(check(plainConfig, { signin, 'app-home': caller('account: { json: c }') }), [
+    'signin.flow.yaml:6 value-before-save The value `pin` is used before any earlier step saves it.',
+  ])
+})
+
+test('needs: a shortcut needs only what its flow needs; a name no step reads is a warning', () => {
+  const quick = (needs: string) => `name: signin-shortcut
+title: Quick
+shortcut: signin
+needs: [${needs}]
+steps:
+  - on: api
+    call: { method: POST, path: '/test/session/\${account}' }
+    save: { token: { json: token } }
+  - on: mobile
+    screen: home
+    open: '/enter?\${phone}'
+`
+  assert.deepEqual(check(plainConfig, { signin, 'signin-shortcut': quick('account, phone') }), [
+    'signin-shortcut.flow.yaml:4 shortcut-needs This shortcut needs `phone`, which `signin` does not need: a flow that uses `signin` does not have to save it.',
+  ])
+  assert.deepEqual(
+    check(plainConfig, { signin, 'signin-shortcut': quick('account, pin, phone') }),
+    [
+      'signin-shortcut.flow.yaml:4 needs-unused No step reads `pin`, so the flow does not need it from the flow that pulls it in.',
+      'signin-shortcut.flow.yaml:4 shortcut-needs This shortcut needs `phone`, which `signin` does not need: a flow that uses `signin` does not have to save it.',
+    ],
+  )
+})

@@ -220,6 +220,16 @@ export const flowSchema = {
       type: 'string',
       pattern: kebab,
     },
+    needs: {
+      type: 'array',
+      items: {
+        description: 'a value name is letters, digits and `_`, and does not start with a digit',
+        type: 'string',
+        pattern: valueName,
+      },
+      minItems: 1,
+      uniqueItems: true,
+    },
     environments: {
       type: 'array',
       items: {

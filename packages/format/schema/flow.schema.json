@@ -26,6 +26,16 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
     },
+    "needs": {
+      "type": "array",
+      "items": {
+        "description": "a value name is letters, digits and `_`, and does not start with a digit",
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "environments": {
       "type": "array",
       "items": {
