@@ -195,13 +195,13 @@ test('on Android a document is pushed to Download and a photo added, by their ow
   assert.ok(photoAgain, sent.join('\n'))
   assert.ok(log.some((l) => l.includes('added a photo named proof.png')))
   assert.ok(during.some((l) => l.includes('external/images/media') && l.includes("'proof.png'")))
-  // Nothing is removed while the run goes on; at stop, each file and its row, by name.
+  // Nothing is removed while the run goes on; at stop, each file and its row, by its path.
   assert.ok(!during.some((l) => /delete|rm -f/.test(l)))
   await s.stop()
   assert.deepEqual(calls().slice(during.length), [
-    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='proof.png'"; rm -f '/sdcard/Pictures/proof.png'`,
-    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='${photoAgain}'"; rm -f '/sdcard/Pictures/${photoAgain}'`,
-    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='document.pdf'"; rm -f '/sdcard/Download/document.pdf'`,
-    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${other}'"; rm -f '/sdcard/Download/${other}'`,
+    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_data='$(realpath '/sdcard/Pictures/proof.png')'"; rm -f '/sdcard/Pictures/proof.png'`,
+    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_data='$(realpath '/sdcard/Pictures/${photoAgain}')'"; rm -f '/sdcard/Pictures/${photoAgain}'`,
+    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_data='$(realpath '/sdcard/Download/document.pdf')'"; rm -f '/sdcard/Download/document.pdf'`,
+    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_data='$(realpath '/sdcard/Download/${other}')'"; rm -f '/sdcard/Download/${other}'`,
   ])
 })

@@ -204,10 +204,19 @@ export async function waitForLibrary(opts: {
  * the file. One string, for `adb shell`, which joins its arguments into one: the `where` clause
  * stays one quoted argument. Undefined for a name Trazo never puts on a device (`safeName`),
  * which is never removed.
+ *
+ * The row is found by its path (`_data`), not its name: a copy keeps its file's own name, so the app
+ * can save a file by that name during the run in another folder (a folder inside Download,
+ * Documents), and a delete by `_display_name` would take the app's row too. The path holds only
+ * Trazo's copy: it was free when Trazo put the file there (`takenCommand`). It is written as the
+ * scan writes it, the `realpath` of `/sdcard/…` (on an emulator `/storage/emulated/0/…`). Not by the
+ * `_id`: no wait keeps it (they read rows by name), an `addMedia` photo no step waits for is never
+ * read at all, and the path needs nothing kept from `place` to `stop`.
  */
 export function removeCommand(folder: Folder, name: string): string | undefined {
   if (!SAFE.test(name)) return undefined
-  return `content delete --uri content://media/external/${TABLE[folder]} --where "_display_name='${name}'"; rm -f '/sdcard/${folder}/${name}'`
+  const path = `/sdcard/${folder}/${name}`
+  return `content delete --uri content://media/external/${TABLE[folder]} --where "_data='$(realpath '${path}')'"; rm -f '${path}'`
 }
 
 /** Whether Trazo may put a file named `name` on a device: removed at `stop` and queried by name. */

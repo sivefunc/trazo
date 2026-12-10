@@ -112,8 +112,8 @@ Android:
   already has one by it, in any letter case, or another file of the run took it: then it is
   numbered, `<ms>-<n>.<ext>`. The same document again in the run keeps the name (a photo is
   numbered: `addMedia` would add a second one). `stop` removes
-  every file `upload` put on the device (Download and Pictures), with its media row, and none that
-  was there before; after a `kill -9`, look there for the uploaded files' names.
+  every file `upload` put on the device (Download and Pictures), with its media row, found by its path
+  (`_data`), not its name, and none that was there before; after a `kill -9`, look there for the uploaded files' names.
 - A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
   library has to find the file, then the picker's copy of the library has to catch up. Trazo scans
   the file and syncs the picker (`content call … scan_file`, `sync_providers`), then waits until

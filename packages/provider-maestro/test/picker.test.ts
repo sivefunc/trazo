@@ -8,6 +8,7 @@ import {
   nameFree,
   parseRows,
   pickerLabels,
+  removeCommand,
   takenCommand,
   waitForLibrary,
   waitForPhoto,
@@ -212,4 +213,19 @@ test('a file keeps its own name only when the device answers that it has none by
   assert.ok(!nameFree('Row: 0 _id=31\n'))
   assert.ok(!nameFree('Error while accessing provider:media\n'))
   assert.ok(!nameFree(''))
+})
+
+// Silent if wrong: a file of the app's by the same name, saved elsewhere during the run, would lose
+// its media row at `stop`.
+test("`stop` removes Trazo's copy by its path, never every row by its name", () => {
+  assert.equal(
+    removeCommand('Download', 'proof (2).pdf'),
+    `content delete --uri content://media/external/downloads --where "_data='$(realpath '/sdcard/Download/proof (2).pdf')'"; rm -f '/sdcard/Download/proof (2).pdf'`,
+  )
+  assert.equal(
+    removeCommand('Pictures', 'photo.png'),
+    `content delete --uri content://media/external/images/media --where "_data='$(realpath '/sdcard/Pictures/photo.png')'"; rm -f '/sdcard/Pictures/photo.png'`,
+  )
+  assert.ok(!removeCommand('Download', 'proof.pdf')?.includes('_display_name'))
+  assert.equal(removeCommand('Download', "it's.pdf"), undefined)
 })
