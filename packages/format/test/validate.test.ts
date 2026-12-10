@@ -558,3 +558,129 @@ test('capture: false refuses what reads the screen after the step; visible and n
     ],
   )
 })
+
+test('notify and tapNotification: phones only; Android needs the link; on iOS one right after the other', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-notify-'))
+  try {
+    writeFileSync(
+      join(dir, 'flows.config.yaml'),
+      [
+        'targets:',
+        '  mobile: { kind: app, ios: dev.example, android: dev.example, scheme: example, web: http://127.0.0.1:1 }',
+        '  linked:',
+        '    kind: app',
+        '    ios: dev.example',
+        '    android: dev.example',
+        '    scheme: example',
+        '    notificationLink: /test/notify?payload={payload}',
+        '',
+      ].join('\n'),
+    )
+    mkdirSync(join(dir, 'flows'))
+    writeFileSync(
+      join(dir, 'flows', 'n.flow.yaml'),
+      [
+        'name: n',
+        'title: n',
+        'steps:',
+        '  - on: mobile',
+        '    screen: a',
+        '    do:',
+        "      - notify: { payload: '{}', app: background }",
+        '      - tapNotification: Hello',
+        '  - on: mobile',
+        '    only: [ios]',
+        '    screen: b',
+        '    do:',
+        "      - notify: { payload: 'not json', app: closed }",
+        '      - tap: Next',
+        '      - tapNotification: Hello',
+        '  - on: mobile',
+        '    only: [android]',
+        '    screen: c',
+        '    do:',
+        "      - notify: { payload: 'any text', app: closed }",
+        '  - on: linked',
+        '    only: [ios, android]',
+        '    screen: d',
+        '    do:',
+        '      - notify: { payload: \'{"aps":{"alert":"Hi"}}\', app: background }',
+        '      - tapNotification: Hi',
+        '',
+      ].join('\n'),
+    )
+    const c = loadConfig(join(dir, 'flows.config.yaml'))
+    const { flows, diagnostics } = loadFlows(c)
+    assert.deepEqual(diagnostics, [])
+    const phones: ProviderCaps = {
+      ...maestro,
+      actions: [...maestro.actions, 'notify', 'tapNotification'],
+    }
+    const got = validate(c, flows, { ios: phones, android: phones, web: playwright })
+    assert.deepEqual(
+      got.map((d) => [d.line, d.code, d.message]),
+      [
+        [
+          7,
+          'action',
+          '`notify` is not supported by the `playwright` provider (web); limit the step with `only:`.',
+        ],
+        [
+          8,
+          'action',
+          '`tapNotification` is not supported by the `playwright` provider (web); limit the step with `only:`.',
+        ],
+        [
+          7,
+          'notify-link',
+          "On Android `notify` opens the app's `notificationLink` through its `scheme`, and the target `mobile` has no `notificationLink`; add it, or limit the step with `only: [ios]`.",
+        ],
+        [
+          13,
+          'notify-tap',
+          'On iOS a notification shows as a banner for about 5 s, and only a tap right after the push reaches it: put `tapNotification` right after this `notify`, in the same `do:`.',
+        ],
+        [
+          13,
+          'notify-payload',
+          'On iOS the payload goes to `xcrun simctl push`, which takes a JSON object (the APNs body); this one is not.',
+        ],
+        [
+          15,
+          'notify-tap',
+          'On iOS `tapNotification` taps the place of the banner of a notification just delivered, so it comes right after a `notify` in the same `do:`.',
+        ],
+        [
+          20,
+          'notify-link',
+          "On Android `notify` opens the app's `notificationLink` through its `scheme`, and the target `mobile` has no `notificationLink`; add it, or limit the step with `only: [ios]`.",
+        ],
+      ],
+    )
+    // The link must carry the payload, and only an app has one.
+    const configErrors = (target: string) => {
+      writeFileSync(join(dir, 'flows.config.yaml'), `targets:\n  t: ${target}\n`)
+      try {
+        loadConfig(join(dir, 'flows.config.yaml'))
+        return []
+      } catch (e) {
+        return (e as { diagnostics: Diagnostic[] }).diagnostics.map((d) => [d.code, d.message])
+      }
+    }
+    assert.deepEqual(
+      configErrors('{ kind: app, scheme: example, notificationLink: /test/notify }'),
+      [
+        [
+          'schema-pattern',
+          'Target `t`, `notificationLink` is not valid: a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`.',
+        ],
+      ],
+    )
+    assert.deepEqual(
+      configErrors("{ kind: site, url: 'http://127.0.0.1:1', notificationLink: '/n?p={payload}' }"),
+      [['notification-link-kind', '`notificationLink:` is for app targets, and `t` is a site.']],
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

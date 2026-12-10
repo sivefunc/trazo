@@ -24,11 +24,31 @@ export type Action =
   // `for` waits for a selector (timeout in ms, default 15000); `ms` is a plain pause, for a product
   // that waits on a clock (a cache that only refetches after so many seconds): prefer `for`.
   | { wait: { for: Selector; timeout?: number } | { ms: number } }
+  // Phones only. Delivers a notification to the app: `payload` is the push body (iOS: the APNs
+  // JSON, handed to `xcrun simctl push` as it is; Android: what the target's `notificationLink`
+  // takes), and `app` is the state the app is in when it arrives: in the background, or its
+  // process killed. On iOS a `tapNotification` must follow it in the same `do:`.
+  | { notify: { payload: string; app: 'background' | 'closed' } }
+  // Phones only. Taps the notification just delivered: on Android the one in the notification
+  // shade whose text contains this; on iOS the banner's place on the screen (the banner is not in
+  // the tree Maestro reads), so there the text only names it in an error.
+  | { tapNotification: string }
 
 export type Direction = 'left' | 'right' | 'up' | 'down'
 
 export type ActionKind =
-  'tap' | 'click' | 'longPress' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'
+  | 'tap'
+  | 'click'
+  | 'longPress'
+  | 'type'
+  | 'scroll'
+  | 'swipe'
+  | 'back'
+  | 'upload'
+  | 'wait'
+  | 'open'
+  | 'notify'
+  | 'tapNotification'
 
 /** What a capture shows (spec 6.5): `ok` unless a target's `statuses:` matcher says otherwise. */
 export type CaptureStatus = 'ok' | 'empty-state' | 'loading' | 'error' | 'auth-wall' | 'not-found'
@@ -137,6 +157,12 @@ export interface TargetConfig {
   statuses?: Partial<Record<MatchedStatus, Selector[]>>
   /** Open each route with a parameter once per run with an id that cannot exist (spec 6.4). */
   deepLinkGuard?: boolean
+  /**
+   * App only, for `notify` on Android: a link of a test build of the app that posts the
+   * notification itself, such as `/test/notify?payload={payload}`. `{payload}` is replaced with
+   * the payload in base64url; the link opens through the target's `scheme`.
+   */
+  notificationLink?: string
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */

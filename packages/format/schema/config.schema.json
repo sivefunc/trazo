@@ -172,6 +172,11 @@
           "deepLinkGuard": {
             "type": "boolean"
           },
+          "notificationLink": {
+            "description": "a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`",
+            "type": "string",
+            "pattern": "\\{payload\\}"
+          },
           "screens": {
             "description": "`screens` says where the app lists its routes: `{ expoRouter: <folder> }`",
             "type": "object",
@@ -480,6 +485,11 @@
                 },
                 "deepLinkGuard": {
                   "type": "boolean"
+                },
+                "notificationLink": {
+                  "description": "a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`",
+                  "type": "string",
+                  "pattern": "\\{payload\\}"
                 }
               },
               "additionalProperties": false

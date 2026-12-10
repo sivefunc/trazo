@@ -83,6 +83,20 @@ const action = {
         },
       ],
     },
+    // Phones only (validate): a push body delivered to the app, in the background or closed.
+    notify: {
+      type: 'object',
+      properties: {
+        payload: { type: 'string', minLength: 1 },
+        app: {
+          description: '`app` is `background` or `closed`: the state the app is in when it arrives',
+          enum: ['background', 'closed'],
+        },
+      },
+      required: ['payload', 'app'],
+      additionalProperties: false,
+    },
+    tapNotification: { type: 'string', minLength: 1 },
   },
   additionalProperties: false,
   minProperties: 1,
@@ -327,6 +341,12 @@ const targetKeys = {
     additionalProperties: false,
   },
   deepLinkGuard: { type: 'boolean' },
+  notificationLink: {
+    description:
+      'a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`',
+    type: 'string',
+    pattern: '\\{payload\\}',
+  },
 } as const
 
 const target = {

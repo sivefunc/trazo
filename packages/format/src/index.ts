@@ -42,4 +42,4 @@ export type {
   TargetConfig,
   ValueSource,
 } from './types.ts'
-export { actionKind, selectorKinds, validate, valuesUsed } from './validate.ts'
+export { actionKind, isJsonObject, selectorKinds, validate, valuesUsed } from './validate.ts'

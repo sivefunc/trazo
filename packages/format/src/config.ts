@@ -130,19 +130,25 @@ export function loadConfig(file: string): Config {
       key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
     errors.push({ file: path, ...pos, severity: 'error', code, message })
   }
-  /** `build:`, `resetKeychain:` and `screens:` are for app targets only. */
+  /** `build:`, `resetKeychain:`, `screens:` and `notificationLink:` are for app targets only. */
   const appOnly = (
     at: string[],
     name: string,
     t: Partial<TargetConfig>,
     kind: TargetConfig['kind'],
   ) => {
-    for (const key of ['build', 'resetKeychain', 'screens'] as const)
+    const codes = {
+      build: 'build-kind',
+      resetKeychain: 'keychain-kind',
+      screens: 'screens-kind',
+      notificationLink: 'notification-link-kind',
+    } as const
+    for (const key of Object.keys(codes) as (keyof typeof codes)[])
       if (t[key] !== undefined && kind !== 'app')
         add(
           at,
           key,
-          `${key === 'resetKeychain' ? 'keychain' : key}-kind`,
+          codes[key],
           `\`${key}:\` is for app targets, and \`${name}\` is ${kind === 'site' ? 'a site' : 'a backend'}.`,
         )
   }

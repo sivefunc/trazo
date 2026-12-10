@@ -555,6 +555,8 @@ function checkStep(
       )
   }
 
+  if (target.kind === 'app') checkNotifications(step, target, runOn, add)
+
   for (const [i, action] of (step.do ?? []).entries()) {
     if (typeof action === 'object' && 'upload' in action) {
       const file = action.upload.file
@@ -567,6 +569,73 @@ function checkStep(
         )
       }
     }
+  }
+}
+
+/**
+ * `notify` and `tapNotification` on the phones they run on. Android: `notify` opens the target's
+ * `notificationLink` through its `scheme`. iOS: the banner shows for about 5 s and is not in the
+ * tree Maestro reads, so the tap goes to its place right after the push: `tapNotification` right
+ * after `notify`, in the same `do:`; and the payload goes to `xcrun simctl push`, which takes JSON.
+ * (The web has neither action: the providers' capabilities say so.)
+ */
+function checkNotifications(
+  step: Step,
+  target: Config['targets'][string],
+  runOn: Platform[],
+  add: Add,
+): void {
+  const actions = step.do ?? []
+  const ios = runOn.includes('ios')
+  const is = (a: Action | undefined, kind: ActionKind) => a !== undefined && actionKind(a) === kind
+  for (const [i, a] of actions.entries()) {
+    if (typeof a !== 'object') continue
+    if ('notify' in a) {
+      if (runOn.includes('android')) {
+        const missing = (['notificationLink', 'scheme'] as const).filter(
+          (k) => target[k] === undefined,
+        )
+        if (missing.length > 0)
+          add(
+            keyAt(step.at, ['do', i]),
+            'error',
+            'notify-link',
+            `On Android \`notify\` opens the app's \`notificationLink\` through its \`scheme\`, and the target \`${target.name}\` has no ${missing.map((k) => `\`${k}\``).join(' and ')}; add it, or limit the step with \`only: [ios]\`.`,
+          )
+      }
+      if (ios && !is(actions[i + 1], 'tapNotification'))
+        add(
+          keyAt(step.at, ['do', i]),
+          'error',
+          'notify-tap',
+          'On iOS a notification shows as a banner for about 5 s, and only a tap right after the push reaches it: put `tapNotification` right after this `notify`, in the same `do:`.',
+        )
+      const payload = a.notify.payload
+      if (ios && !payload.includes('${') && !isJsonObject(payload))
+        add(
+          keyAt(step.at, ['do', i, 'notify', 'payload']),
+          'error',
+          'notify-payload',
+          'On iOS the payload goes to `xcrun simctl push`, which takes a JSON object (the APNs body); this one is not.',
+        )
+    }
+    if ('tapNotification' in a && ios && !is(actions[i - 1], 'notify'))
+      add(
+        keyAt(step.at, ['do', i]),
+        'error',
+        'notify-tap',
+        'On iOS `tapNotification` taps the place of the banner of a notification just delivered, so it comes right after a `notify` in the same `do:`.',
+      )
+  }
+}
+
+/** Whether the text is a JSON object. */
+export function isJsonObject(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text)
+    return v !== null && typeof v === 'object' && !Array.isArray(v)
+  } catch {
+    return false
   }
 }
 
