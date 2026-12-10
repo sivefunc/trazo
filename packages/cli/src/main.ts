@@ -18,7 +18,7 @@ import { whyCommand } from './why.ts'
 
 const usage = `Usage:
   trazo validate [files…] [--flows dir] [--config path] [--json]
-  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--env name] [--config path] [--json]
+  trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--speed profile] [--env name] [--config path] [--json]
   trazo runs [--platform p] [--limit n] [--env name] [--config path] [--json]
   trazo screens [--target t] [--profile p] [--env name] [--config path] [--json]
   trazo diff <runA> <runB> [--flow f] [--screen target/name] [--profile p] [--env name] [--config path] [--json]
@@ -80,6 +80,7 @@ async function main(argv: string[]): Promise<number> {
           to: { type: 'string' },
           flows: { type: 'string' },
           viewport: { type: 'string' },
+          speed: { type: 'string' },
           ...withEnv,
         },
       })

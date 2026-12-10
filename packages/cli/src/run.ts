@@ -1,10 +1,13 @@
-// `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--env name]`.
+// `trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--env name] [--speed profile]`.
 
 import {
   type Applied,
   applyEnvironment,
   type Platform,
   resolve as resolveFlow,
+  Shortcuts,
+  type SpeedProfile,
+  speedProfile,
 } from '@trazo/format'
 import { allowedOn, run } from '@trazo/runner'
 import { openStore } from '@trazo/store'
@@ -23,6 +26,7 @@ export interface RunArgs {
   env?: string // `--env`: the environment to run on; the default when left out
   flowsDir?: string // another flows folder (`--flows <dir>`)
   viewport?: string // WxH, for app targets on web
+  speed?: string // `--speed`: a speed profile of the config; its `speed.default` when left out
   json: boolean
   cwd: string
 }
@@ -73,6 +77,12 @@ export async function runCommand(args: RunArgs): Promise<number> {
     }
     return EXIT.invalid
   }
+  let speed: SpeedProfile
+  try {
+    speed = speedProfile(checked.config, args.speed)
+  } catch (e) {
+    throw new UsageError((e as Error).message)
+  }
   const unknown = args.flows.filter((f) => !checked.flows.has(f))
   if (unknown.length > 0)
     throw new UsageError(
@@ -82,7 +92,9 @@ export async function runCommand(args: RunArgs): Promise<number> {
   // A slice past the end of the flow would run everything and capture nothing.
   if (from !== undefined || to !== undefined) {
     const name = args.flows[0] ?? ''
-    const count = resolveFlow(name, checked.flows, platform).length
+    // Counted as the run will resolve it: shortcuts can make it shorter.
+    const shortcuts = new Shortcuts(checked.flows, platform, speed.shortcuts)
+    const count = resolveFlow(name, checked.flows, platform, shortcuts).length
     for (const [flag, n] of [
       ['from', from],
       ['to', to],
@@ -127,9 +139,10 @@ export async function runCommand(args: RunArgs): Promise<number> {
       env: applied.env,
       values: applied.values,
       secrets: applied.secrets,
+      speed,
       // Progress on stderr: servers and sessions. The run log in the run folder has everything.
       log: (line) => {
-        if (!args.json && /^(server|session) /.test(line)) console.error(line)
+        if (!args.json && /^(server|session|speed) /.test(line)) console.error(line)
       },
       onStep: (s) => {
         if (!args.json) console.log(stepLine(s))
