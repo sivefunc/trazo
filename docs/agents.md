@@ -204,6 +204,62 @@ screen; `android:id/button2` is its "No thanks". The
 web grants only `allow` for `camera`, `microphone`, `location` and `notifications`; `contacts`,
 `photos` and `calendar` have no web meaning and are skipped with a log line.
 
+### Notifications
+
+`notify: { payload, app }` delivers a notification to the app on a phone, and `tapNotification:
+<text>` taps it. `app` is the state the app is in when it arrives: `background` (warm: the home
+key) or `closed` (cold: its process ended). Both are phone actions: a step that can run on the web
+fails `validate`, so give it `only: [ios, android]`. The step that taps names the screen the
+notification opens, with its `route:` and `landmarks:`, as any step; before it, leave the app on
+another screen, so arriving proves the tap navigated. The app must already have the notification
+permission (the iOS simulator ignores `permissions: notifications`: let a step accept the app's own
+question). The permission does not carry over to the next flow.
+
+```yaml
+- on: mobile
+  only: [ios, android]
+  screen: case-from-notification
+  route: /cases/[id]
+  do:
+    - notify: { payload: '${notice}', app: closed }
+    - tapNotification: '${noticeTitle}'
+  landmarks: [{ id: case-stage }]
+```
+
+- **iOS.** `payload` is the APNs body, a JSON object, pushed as it is with `xcrun simctl push`
+  (written to `<run>/notifications/<n>.apns`): put the app's data where its notification library
+  reads it (`expo-notifications` reads the payload's `body` key). The banner is not in the tree
+  Maestro reads, and tapping the notification in Notification Center does not open the app on the
+  simulator, so `tapNotification` taps the banner's place (`50%,10%` of the screen) right after the
+  push, before the banner (about 5 s) goes. That is why, on iOS, `tapNotification` must come right
+  after `notify` in the same `do:` (`validate` says so). The text cannot be checked before the tap:
+  when the step fails after it, its error ends saying the notification may not have been shown.
+- **Android.** The app target needs a `notificationLink`: a path of a test build of the app that
+  posts the notification itself, with `{payload}` where the payload goes (UTF-8, base64url), opened
+  through the target's `scheme`:
+
+  ```yaml
+  targets:
+    mobile:
+      kind: app
+      scheme: example
+      notificationLink: /test/notify?payload={payload}
+  ```
+
+  Trazo opens it, waits up to 10 s until `dumpsys notification` shows one more notification of the
+  app (the step fails saying so otherwise), presses home, and with `closed` ends the process with
+  `am kill` and waits until it is gone (never `am force-stop`, which removes the app's
+  notifications). `tapNotification` opens the notification shade and taps the notification whose
+  text contains the given one, waiting up to 10 s for it.
+
+- **What Android does not test.** The notification is posted by the app, not received: the push
+  service's trip, how the app's push library turns a remote message into the notification's data,
+  the app's own drawing of a remote message and its background work stay out. What it tests is
+  the app's handling of a tapped notification, warm and cold.
+
+The replay file says, in a comment, where the run delivered or tapped a notification: Maestro alone
+cannot deliver one.
+
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
 trazo validate examples/requests/flows/requests/new-request.flow.yaml $C

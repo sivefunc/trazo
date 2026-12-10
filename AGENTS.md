@@ -146,6 +146,9 @@ Android:
   gets a Google Play services dialog in front of its own screen first. `android:id/button2` is its
   "No thanks".
 - `cmd locale set-device-locale` takes `es-ES`, not `es-419`.
+- `am force-stop` (Maestro's `stopApp`) also removes the app's notifications. `notify` with
+  `app: closed` uses `am kill`, which ends a process in the background and leaves its
+  notifications in the shade, and waits until `pidof` prints nothing. Never `force-stop` there.
 - A release build of the sample needs `ANDROID_HOME` set.
 
 iOS:
@@ -175,6 +178,14 @@ iOS:
   window closes and the simulator restarts. A field then keeps its focus after a tap elsewhere.
   The prep turns `AutomaticMinimizationEnabled` off (`simctl spawn <udid> defaults`) and `stop`
   puts it back. Quitting Xcode's device window also shuts down the simulator.
+- A notification's banner (`xcrun simctl push`) shows for about 5 s and is not in the tree Maestro
+  reads; tapped in Notification Center, the notification did not open the app (iOS 27.2
+  simulator). `tapNotification` taps the banner's place (`50%,10%`) in the session's
+  `maestro mcp`, 700 ms after the push: a Maestro CLI run starts too slowly to reach it. So on
+  iOS `notify` and `tapNotification` go one right after the other in one `do:`.
+- `expo-notifications` reads a pushed notification's data from the payload's `body` key: with the
+  data at the top level the tap opened the app and did not navigate. Trazo pushes the payload as
+  it is.
 - Android 16 (API 36) Contacts is Jetpack Compose: no resource ids, and its window is secure (a
   screenshot comes out black). Wait for it by its title text.
 
