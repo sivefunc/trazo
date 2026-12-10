@@ -50,6 +50,9 @@ export function replayFlow(
         else if (p.kind === 'place') continue
         // The run erased what the tree showed in the field; a file run by hand cannot read it.
         else if (p.kind === 'erase') commands.push(eraseText(ERASE_CHARACTERS))
+        // The run read the screen for «Open in …?»; a file run by hand answers it with Maestro's
+        // own condition, which waits up to 7 s when the alert does not show. A replay is not timed.
+        else if (p.kind === 'openIn') commands.push(...p.commands)
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
           commands.push({

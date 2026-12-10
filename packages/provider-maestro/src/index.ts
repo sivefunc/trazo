@@ -26,6 +26,7 @@ import {
   flowYaml,
   label,
   launchApp,
+  OPEN_IN_QUESTION,
   type Piece,
   type PhonePlatform,
 } from './compile.ts'
@@ -49,7 +50,7 @@ import { freshCopies } from './media.ts'
 import { NO_LABELS, waitForLibrary, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { eraseCount, normalize, showsId } from './tree.ts'
+import { eraseCount, normalize, showsId, showsText } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -158,6 +159,7 @@ export interface Setup {
   prep: DevicePrep // run again after each relaunch, and before a capture when it was lost
   quick?: boolean // `settle: quick`: every tap waits less for the screen to settle (speed spec 3.4)
   now?: () => number // ms; tests pass a clock
+  sleep?: (ms: number) => Promise<void> // tests pass one that moves their clock
 }
 
 /**
@@ -166,6 +168,14 @@ export interface Setup {
  * minutes between the runner's read and the next phone step, and the app can change by itself.
  */
 const SCREEN_MS = 1000
+
+/**
+ * How long, after `openLink` on iOS, the screen is looked at for «Open in "<app>"?», in ms: what a
+ * link with no alert costs, where Maestro's own `when: visible` waited 7 s. A later alert is missed.
+ */
+export const OPEN_IN_WAIT_MS = 2000
+/** How often the screen is read for it, in ms: each read is a round trip to the device. */
+export const OPEN_IN_READ_MS = 200
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
 const notFound = (message: string) =>
@@ -189,12 +199,14 @@ export class PhoneSession implements Session {
    */
   private screen: { raw: string; at: number } | undefined
   private now: () => number
+  private sleep: (ms: number) => Promise<void>
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
     this.setup = setup
     this.profile = setup.profile
     this.now = setup.now ?? Date.now
+    this.sleep = setup.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
     // The replay file compiles with the same context, so it taps as the run did.
@@ -324,6 +336,18 @@ export class PhoneSession implements Session {
       } else if (p.kind === 'place') {
         const why = await this.place(p.file, p.timeout)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+      } else if (p.kind === 'openIn') {
+        // The answer joins the next call. A screen that cannot be read gets Maestro's own
+        // conditional answer, slow when the alert is absent, so the app is never left behind it.
+        const shown = await this.openInShown()
+        if (shown === undefined) {
+          const failed = await this.alone(
+            { kind: 'run', what: p.what, commands: p.commands },
+            step,
+            i,
+          )
+          if (failed) return done(failed)
+        } else if (shown) batch.push({ what: p.what, commands: p.answer })
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
         if (got !== p.equals)
@@ -359,6 +383,28 @@ export class PhoneSession implements Session {
     }
     this.markText(step, i)
     return undefined
+  }
+
+  /**
+   * Whether iOS asks «Open in "<app>"?» after `openLink`: the screen read every `OPEN_IN_READ_MS`
+   * for up to `OPEN_IN_WAIT_MS`. Undefined when a read fails. The last read stays as the screen.
+   */
+  private async openInShown(): Promise<boolean | undefined> {
+    const until = this.now() + OPEN_IN_WAIT_MS
+    for (;;) {
+      let shown: boolean
+      try {
+        const raw = await this.m.inspect()
+        shown = showsText(raw, OPEN_IN_QUESTION)
+        this.screen = { raw, at: this.now() }
+      } catch {
+        this.screen = undefined
+        return undefined
+      }
+      if (shown) return true
+      if (this.now() >= until) return false
+      await this.sleep(OPEN_IN_READ_MS)
+    }
   }
 
   /** The step's piece `i` ran in its text form: the replay file writes it so. */

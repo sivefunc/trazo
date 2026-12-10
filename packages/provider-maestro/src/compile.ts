@@ -28,6 +28,9 @@ export type Command = string | Record<string, unknown>
  * `place`: for the system Files picker, putting the file where it finds it: on iOS a copy in the
  * simulator's On My iPhone, removed when the session stops; on Android, waiting until the photo
  * library has the file `addMedia` added (the picker's Recent lists the library's files).
+ * `openIn`: on iOS, after `openLink`, answering «Open in "<app>"?» when it shows. The provider reads
+ * the screen for the question and sends `answer` only when it is there; `commands` is Maestro's own
+ * conditional answer, for the replay file and for a step whose screen cannot be read.
  */
 export type Piece =
   | {
@@ -42,6 +45,7 @@ export type Piece =
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
   | { kind: 'erase'; what: string; of: Selector }
   | { kind: 'place'; what: string; file: string; timeout: number }
+  | { kind: 'openIn'; what: string; answer: Command[]; commands: Command[] }
 
 export const DEFAULT_TIMEOUT = 15000
 /**
@@ -317,11 +321,14 @@ function upload(
  * `openLink` does on the simulator, and the alert stays over the app, and over the flows after it,
  * until someone answers. When it shows, «Open»; the simulator's language picks the words.
  */
+export const OPEN_IN_QUESTION = 'Open in .+\\?|¿Abrir en .+\\?'
+export const OPEN_IN_ANSWER: Command = { tapOn: 'Open|Abrir' }
+/**
+ * Maestro's own answer: a `when: visible` waits up to 7 s for the question when it never shows
+ * (Maestro 2.13), so the run reads the screen itself (`openIn`) and uses this only when it cannot.
+ */
 export const ANSWER_OPEN_IN: Command = {
-  runFlow: {
-    when: { visible: 'Open in .+\\?|¿Abrir en .+\\?' },
-    commands: [{ tapOn: 'Open|Abrir' }],
-  },
+  runFlow: { when: { visible: OPEN_IN_QUESTION }, commands: [OPEN_IN_ANSWER] },
 }
 
 /** How long a tap waits for the screen to settle with `settle: quick`, in ms (speed spec 3.4). */
@@ -354,6 +361,8 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   const pieces = compilePieces(step, ctx)
   if (!ctx.quick) return pieces
   return pieces.map((p) => {
+    if (p.kind === 'openIn')
+      return { ...p, answer: p.answer.map(quickTaps), commands: p.commands.map(quickTaps) }
     if (p.kind !== 'run') return p
     const q: Piece = { ...p, commands: p.commands.map(quickTaps) }
     if (p.fallback) q.fallback = p.fallback.map(quickTaps)
@@ -366,9 +375,16 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
   if (step.open !== undefined) {
     if (!ctx.scheme) throw new Error('`open:` needs the app target to have a `scheme`.')
     const link = `${ctx.scheme}://${step.open.replace(/^\//, '')}`
-    const commands: Command[] = [{ openLink: link }]
-    if (ctx.platform === 'ios') commands.push(ANSWER_OPEN_IN)
-    pieces.push({ kind: 'run', what: `open ${step.open}`, commands })
+    const what = `open ${step.open}`
+    pieces.push({ kind: 'run', what, commands: [{ openLink: link }] })
+    if (ctx.platform === 'ios')
+      // Copies: one shared object would go to YAML as an anchor and aliases.
+      pieces.push({
+        kind: 'openIn',
+        what,
+        answer: [structuredClone(OPEN_IN_ANSWER)],
+        commands: [structuredClone(ANSWER_OPEN_IN)],
+      })
   }
   for (const [i, a] of (step.do ?? []).entries()) {
     const what = `action ${i + 1}, ${actionName(a)}`

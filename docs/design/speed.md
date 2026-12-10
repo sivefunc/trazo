@@ -248,6 +248,14 @@ setting: it holds for every run.
   nothing again when it follows at once. As built: steps of other targets (`api`, a site) can run for minutes
   between that read and the next phone step, so a read older than 1 s is made again. After a call inside the
   step, the screen is read again: an earlier action may have changed it.
+- **`open:` on iOS.** iOS can ask «Open in "<app>"?» after `openLink`. The answer used to go in the same call as a
+  `runFlow` with `when: visible`, and in Maestro 2.13 such a condition waits up to `optionalLookupTimeoutMs` (7 s)
+  less the time since the last mutating command (`Orchestra.kt`, `evaluateCondition`), so the full 7 s after
+  `openLink`. On one iOS round every link step took one call of about 9.8 s: the alert was not there. As built:
+  `openLink` goes alone; then the provider reads the screen every 200 ms for up to 2 s for the question, and
+  only when it shows does the tap on «Open|Abrir» join the next call. When a read fails, the step falls back to
+  the `runFlow` form, so the app is never left behind the alert. An alert that comes after 2 s is not answered.
+  The replay file keeps the `runFlow` form: it cannot read the screen, and it is not timed.
 - **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
   hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.
 - **Errors.** A call that holds one action's commands fails with that action's name (`Action 2, type #name:

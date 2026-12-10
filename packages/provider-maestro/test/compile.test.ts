@@ -108,13 +108,20 @@ test('open drops the leading slash; expect.text is read, not compiled', () => {
     step({ open: '/requests/1001', expect: [{ text: { of: { id: 'sent-id' }, equals: '1001' } }] }),
     ios,
   )
-  assert.deepEqual(commands(pieces), [{ openLink: 'example://requests/1001' }, ANSWER_OPEN_IN])
-  assert.equal(pieces[1]?.kind, 'read')
+  assert.deepEqual(commands(pieces), [{ openLink: 'example://requests/1001' }])
+  assert.deepEqual(
+    pieces.map((p) => p.kind),
+    ['run', 'openIn', 'read'],
+  )
 })
 
 test('open on iOS answers «Open in …?» when it shows; Android has no such alert', () => {
-  const cmds = commands(compileStep(step({ open: '/requests/1001' }), ios))
-  const answer = cmds[1]
+  const [, openIn] = compileStep(step({ open: '/requests/1001' }), ios)
+  assert.ok(openIn?.kind === 'openIn')
+  // The run taps when its own read shows the question; the replay keeps Maestro's condition.
+  assert.deepEqual(openIn.answer, [{ tapOn: 'Open|Abrir' }])
+  assert.deepEqual(openIn.commands, [ANSWER_OPEN_IN])
+  const answer = openIn.commands[0]
   assert.ok(
     typeof answer === 'object' && 'runFlow' in answer,
     'the answer runs only when the alert shows',
@@ -383,8 +390,9 @@ test('settle: quick writes the shorter settle on every tap, nested ones and retr
   })
   const pieces = compileStep(s, quick)
   const taps = JSON.stringify(pieces).match(/"tapOn":\{[^}]*\}/g) ?? []
-  // The «Open in» answer inside `runFlow`, Next, save and its text retry, the field.
+  // The «Open in» answer, alone and inside `runFlow`, Next, save and its text retry, the field.
   assert.deepEqual(taps, [
+    '"tapOn":{"text":"Open|Abrir","waitToSettleTimeoutMs":500}',
     '"tapOn":{"text":"Open|Abrir","waitToSettleTimeoutMs":500}',
     '"tapOn":{"text":"Next","waitToSettleTimeoutMs":500}',
     '"tapOn":{"id":"save","waitToSettleTimeoutMs":500}',

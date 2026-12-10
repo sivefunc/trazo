@@ -109,6 +109,11 @@ Android:
 
 iOS:
 
+- A Maestro `when: visible` condition (in `runFlow`) waits up to 7 s when the element never shows
+  (2.13: `optionalLookupTimeoutMs` less the time since the last mutating command). The «Open in
+  "<app>"?» answer after `openLink` paid it on every link; the provider now reads the screen for
+  the alert itself (speed spec 3.6). Before adding one, see whether the provider can read the
+  screen instead.
 - The photo picker's grid is found by `id: PXGGridLayout-Info`, which does not depend on the
   device's language. The simulator dates an added photo by its file, so each upload adds a fresh
   copy.

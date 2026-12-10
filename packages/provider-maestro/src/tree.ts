@@ -123,3 +123,15 @@ export function eraseCount(payload: string | Payload, sel: Selector): number | u
 export function showsId(payload: string | Payload, id: string): boolean {
   return findBy(normalize(payload), { id }) !== undefined
 }
+
+/**
+ * Whether an element's text, accessibility text or value matches `pattern` as Maestro matches
+ * `text:`: the whole value, ignoring case, `.` also matching a line break. Throws on an answer
+ * that is not JSON, so the caller can tell "not shown" from "not read".
+ */
+export function showsText(payload: string | Payload, pattern: string): boolean {
+  const re = new RegExp(`^(?:${pattern})$`, 'is')
+  const hit = (r: Raw): boolean =>
+    [r.txt, r.a11y, r.val].some((t) => t !== undefined && re.test(t)) || (r.c ?? []).some(hit)
+  return parse(payload).elements.some(hit)
+}
