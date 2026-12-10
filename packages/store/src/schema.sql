@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS runs (
   machine TEXT NOT NULL,
   platform TEXT NOT NULL,
   result TEXT, -- 'ok' | 'failed' | 'interrupted'; NULL while running, or when the process died
-  pid INTEGER -- the process that runs it, so a reader can tell a dead run from a live one
+  pid INTEGER, -- the process that runs it, so a reader can tell a dead run from a live one
+  speed TEXT -- the speed profile it ran with (`full`, `fast`…); NULL in runs from before profiles
 );
 
 CREATE TABLE IF NOT EXISTS run_commits (

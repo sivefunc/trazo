@@ -25,6 +25,7 @@ const added: [table: string, column: string, type: string][] = [
   ['accepted', 'run', 'TEXT'],
   ['steps', 'status', 'TEXT'], // NULL in rows from before: those captures read `ok`
   ['accepted', 'landmarks', 'TEXT'], // NULL in rows from before: they give no landmarks
+  ['runs', 'speed', 'TEXT'], // NULL in runs from before speed profiles
 ]
 
 export type Rect = [x: number, y: number, w: number, h: number]
@@ -38,9 +39,10 @@ export interface RunRow {
   platform: string
   result: RunState
   pid: number | null
+  speed: string | null // the speed profile; null in runs from before profiles
 }
 
-const RUN_COLUMNS = 'id, started, finished, machine, platform, result, pid'
+const RUN_COLUMNS = 'id, started, finished, machine, platform, result, pid, speed'
 
 type RawRun = Omit<RunRow, 'result'> & { result: string | null }
 
@@ -188,10 +190,13 @@ export class Store {
     machine: string
     platform: string
     pid?: number
+    speed?: string // the speed profile's name
   }): void {
     this.db
-      .prepare('INSERT INTO runs (id, started, machine, platform, pid) VALUES (?, ?, ?, ?, ?)')
-      .run(run.id, run.started, run.machine, run.platform, run.pid ?? null)
+      .prepare(
+        'INSERT INTO runs (id, started, machine, platform, pid, speed) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(run.id, run.started, run.machine, run.platform, run.pid ?? null, run.speed ?? null)
   }
 
   addCommit(
