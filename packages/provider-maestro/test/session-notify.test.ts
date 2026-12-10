@@ -192,7 +192,7 @@ test('iOS: a failure after the tap says the notification may not have been shown
   assert.match(r.caveat ?? '', /may not have been shown/)
 })
 
-test('Android, closed: link, wait for the post, home, am kill until the process is gone; never force-stop', async () => {
+test('Android, closed: link, home at once, wait for the post, am kill until the process is gone; never force-stop', async () => {
   // A payload of about 1.5 KB: the link carries it whole.
   const big = JSON.stringify({
     message: { data: { title: 'Your case moved', text: 'x'.repeat(1500) } },
@@ -208,10 +208,10 @@ test('Android, closed: link, wait for the post, home, am kill until the process 
   assert.deepEqual(plain, [
     'adb -s EMU-1 shell dumpsys notification --noredact',
     `maestro [{"openLink":"${link}"}]`,
-    'adb -s EMU-1 shell dumpsys notification --noredact',
-    'adb -s EMU-1 shell dumpsys notification --noredact',
-    'adb -s EMU-1 shell dumpsys notification --noredact',
     'maestro [{"pressKey":"home"}]',
+    'adb -s EMU-1 shell dumpsys notification --noredact',
+    'adb -s EMU-1 shell dumpsys notification --noredact',
+    'adb -s EMU-1 shell dumpsys notification --noredact',
     'adb -s EMU-1 shell am kill dev.example',
     'adb -s EMU-1 shell pidof dev.example || true',
     'adb -s EMU-1 shell pidof dev.example || true',
@@ -231,7 +231,10 @@ test('Android, background: no am kill', async () => {
   const { s, events } = session('android', { posted: [0, 1] })
   const r = await s.step(step({ notify: { payload: '{}', app: 'background' } }), {})
   assert.equal(r.ok, true, r.error)
-  assert.equal(events.map(without).at(-1), 'maestro [{"pressKey":"home"}]')
+  const plain = events.map(without)
+  // The home key right after the link, before the wait: the notification arrives with the app in the background.
+  assert.equal(plain[2], 'maestro [{"pressKey":"home"}]')
+  assert.match(plain[1] ?? '', /"openLink"/)
   assert.ok(!events.some((e) => / am kill | force-stop/.test(e)))
 })
 
@@ -244,8 +247,9 @@ test('Android: the step fails with its reason when the app posts nothing, after 
     `Action 1, notify (app closed): the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows 2 of dev.example, none new).`,
   )
   assert.equal(events.filter((e) => e.includes('"openLink"')).length, 2)
-  // Nothing after: no home key, no kill.
-  assert.ok(!events.some((e) => /pressKey|am kill/.test(e)))
+  // A home key after each link, and nothing after: no kill.
+  assert.equal(events.filter((e) => e.includes('"pressKey"')).length, 2)
+  assert.ok(!events.some((e) => /am kill/.test(e)))
 })
 
 test('Android: a notification that replaces the one before (same count, new record) counts as posted', async () => {
@@ -267,7 +271,7 @@ test('Android: a link dropped by an app still settling is opened once more', asy
   // The second link is opened once the first had REOPEN_AFTER_MS to post, not before.
   const at = Number(/@(\d+) /.exec(opens[1] ?? '')?.[1])
   assert.ok(at >= REOPEN_AFTER_MS, `second link at ${at} ms`)
-  assert.equal(events.map(without).at(-1), 'maestro [{"pressKey":"home"}]')
+  assert.equal(events.filter((e) => e.includes('"pressKey"')).length, 2)
 })
 
 test('Android: the step fails naming the process when am kill leaves it running', async () => {

@@ -226,9 +226,10 @@ export const POST_WAIT_MS = 10000
 /**
  * Android `notify`: if the app posts nothing this long after its notification link opened, the link is opened once
  * more. An app still settling after a link a few seconds before (a sign-in link) can drop the next one: it routes to
- * the link's screen and its own pending navigation runs over it before the screen posts.
+ * the link's screen and its own pending navigation runs over it before the screen posts. Long enough for an app that
+ * posts a few seconds after the link, so the notification arrives in the background (see `notify` below).
  */
-export const REOPEN_AFTER_MS = 4000
+export const REOPEN_AFTER_MS = 8000
 /** How long `notify` with `app: closed` waits on Android for the app's process to die, in ms. */
 export const KILL_WAIT_MS = 3000
 /** How often the device is asked meanwhile, in ms. */
@@ -594,11 +595,18 @@ export class PhoneSession implements Session {
     const read = () => shell('dumpsys notification --noredact')
     let before: Set<string>
     let shown: number
+    // The link, then the home key at once: an app that posts a few seconds after its link gets the notification in
+    // the background, as a real push arrives, and not through its foreground handling (which may hide a notification
+    // for the screen it is on, or dismiss it).
+    const openThenHome = async () => {
+      await this.run([{ openLink: p.link }])
+      await this.run([{ pressKey: 'home' }])
+    }
     try {
       const dumpsys = await read()
       before = postedRecords(dumpsys, appId)
       shown = postedCount(dumpsys, appId)
-      await this.run([{ openLink: p.link }])
+      await openThenHome()
     } catch (e) {
       return firstLine(e)
     }
@@ -621,7 +629,7 @@ export class PhoneSession implements Session {
           `notify: the app posted nothing ${REOPEN_AFTER_MS / 1000} s after its link; opening it again`,
         )
         try {
-          await this.run([{ openLink: p.link }])
+          await openThenHome()
         } catch (e) {
           return firstLine(e)
         }
@@ -629,11 +637,6 @@ export class PhoneSession implements Session {
         continue
       }
       await this.sleep(DEVICE_POLL_MS)
-    }
-    try {
-      await this.run([{ pressKey: 'home' }])
-    } catch (e) {
-      return `the home key: ${firstLine(e)}`
     }
     if (p.app === 'background') return undefined
     // `am kill` ends a process in the background and leaves its notifications, as when the system

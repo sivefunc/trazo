@@ -166,7 +166,7 @@ function notified(
 ): string {
   if (platform === 'ios')
     return `here the run ${p.app === 'background' ? 'pressed the home key' : `closed the app (xcrun simctl terminate ${device} ${appId})`} and delivered a notification (xcrun simctl push ${device} ${appId} <payload file>), which Maestro cannot: this file does not deliver it.`
-  return `here the run opened the app's notification link (it posts the notification), waited until \`dumpsys notification\` showed it, pressed the home key${p.app === 'closed' ? ` and ended the app's process (adb -s ${device} shell am kill ${appId}; never am force-stop, which removes its notifications)` : ''}. Maestro cannot wait for the notification: this file does not deliver it.`
+  return `here the run opened the app's notification link (it posts the notification), pressed the home key, waited until \`dumpsys notification\` showed it${p.app === 'closed' ? ` and ended the app's process (adb -s ${device} shell am kill ${appId}; never am force-stop, which removes its notifications)` : ''}. Maestro cannot wait for the notification: this file does not deliver it.`
 }
 
 /** What the run did for `tapNotification` besides its Maestro commands, which follow the comment. */

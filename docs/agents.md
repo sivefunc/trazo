@@ -246,13 +246,16 @@ question). The permission does not carry over to the next flow.
       notificationLink: /test/notify?payload={payload}
   ```
 
-  Trazo opens it and waits until `dumpsys notification` shows a new notification record of the app
-  (a new notification, or one that replaced another with the same id: the count can stay); if
-  nothing comes in 4 s it opens the link once more (an app still settling after a link a few seconds
+  Trazo opens it and presses home at once, then waits until `dumpsys notification` shows a new
+  notification record of the app (a new notification, or one that replaced another with the same
+  id: the count can stay). The link should post a few seconds later, so the notification arrives
+  with the app in the background as a real push does; one posted at once arrives through the app's
+  foreground handling, which may hide or dismiss a notification for the screen it is on. If nothing
+  comes in 8 s Trazo opens the link once more (an app still settling after a link a few seconds
   before, such as a sign-in link, can drop it) and waits up to 10 s (the step fails saying so
-  otherwise). Then it presses home, and with `closed` ends the process with
-  `am kill` and waits until it is gone (never `am force-stop`, which removes the app's
-  notifications). `tapNotification` opens the notification shade and taps the notification whose
+  otherwise). With `closed` it then ends the process with `am kill` and waits until it is gone
+  (never `am force-stop`, which removes the app's notifications).
+  `tapNotification` opens the notification shade and taps the notification whose
   text contains the given one, waiting up to 10 s for it.
 
 - **What Android does not test.** The notification is posted by the app, not received: the push
