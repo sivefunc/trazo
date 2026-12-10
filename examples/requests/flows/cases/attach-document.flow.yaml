@@ -1,0 +1,17 @@
+# `upload` with `picker: files`: on iOS and Android the app opens the system Files picker (a
+# document picker), not the photo picker. On iOS Trazo copies the file into the simulator's On My
+# iPhone; on Android it pushes a file that is not a photo to the device's Download folder. Both are
+# removed when the run ends. The web sets the file input, as for a photo.
+name: attach-document
+title: Person attaches a PDF to their answers
+description: Ana, asked for more information, attaches a PDF from the Files picker; the screen says a PDF is attached.
+from: case-happy-path@needs-info
+steps:
+  - on: mobile
+    screen: needs-info-document
+    do:
+      - upload:
+          { into: { id: needs-info-attach }, file: mobile/fixtures/document.pdf, picker: files }
+    expect:
+      - text: { of: { id: needs-info-document }, equals: 'Attached: application/pdf' }
+    landmarks: ['We need two more details', { id: needs-info-document }]
