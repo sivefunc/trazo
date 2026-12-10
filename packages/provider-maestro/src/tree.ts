@@ -116,14 +116,10 @@ export function eraseCount(payload: string | Payload, sel: Selector): number | u
 }
 
 /**
- * Which form of an `{ id, text }` selector the screen shows: `id` when an element has the id,
- * else `text` when one shows the text, else undefined (neither yet: Maestro may still find one).
+ * Whether the screen shows an element with this id: an `{ id, text }` selector joins a call only
+ * then. Its text on the screen proves nothing: the element with the id may come later, and the
+ * text may be another element's (a title, a label).
  */
-export function shownBy(
-  payload: string | Payload,
-  sel: { id: string; text?: string },
-): 'id' | 'text' | undefined {
-  const tree = normalize(payload)
-  if (findBy(tree, { id: sel.id })) return 'id'
-  return sel.text !== undefined && findBy(tree, sel.text) ? 'text' : undefined
+export function showsId(payload: string | Payload, id: string): boolean {
+  return findBy(normalize(payload), { id }) !== undefined
 }

@@ -110,20 +110,33 @@ const steps = (...actions: NonNullable<ResolvedStep['do']>): ResolvedStep => ({
 })
 const save = { tap: { id: 'save', text: 'Save' } }
 
-// Silent if wrong: a tap by the wrong form runs on a screen where the other one was meant, and
-// the replay file reruns something else than the run.
-test('an `{ id, text }` tap joins the call in the form the screen shows, and alone when neither shows', async () => {
+// Silent if wrong: a tap by the text lands on whatever shows it (a title, a label) while the
+// element with the id is still being drawn, and the replay file reruns something else than the run.
+test('an `{ id, text }` tap joins the call only when the screen shows the id; otherwise it runs alone, the id first', async () => {
   const next = { tap: 'Next' }
   // The id is on the screen: one call, by the id.
   const byId = session(async () => screen([{ rid: 'save', txt: 'Save' }]))
   assert.equal((await byId.s.step(steps(save, next), {})).ok, true)
   assert.deepEqual(byId.sent.map(commandsOf), [[{ tapOn: { id: 'save' } }, { tapOn: 'Next' }]])
 
-  // Only the text shows (an Android view with no id): one call, by the text, and the replay says so.
-  const byText = session(async () => screen([{ txt: 'Save' }]))
+  // The id is absent and the text shows: the tap runs alone and Maestro waits for the id, which
+  // comes (the element was still being drawn). The text is never tapped.
+  const idLater = session(async () => screen([{ txt: 'Save' }]))
+  const drawn = steps(save, next)
+  assert.equal((await idLater.s.step(drawn, {})).ok, true)
+  assert.deepEqual(idLater.sent.map(commandsOf), [[{ tapOn: { id: 'save' } }], [{ tapOn: 'Next' }]])
+  assert.doesNotMatch(idLater.s.replay([[drawn]])?.content ?? '', /- tapOn: Save\n/)
+
+  // The id is absent and never comes (an Android view with no id): the id first, then the text,
+  // and the replay says so.
+  const byText = session(async () => screen([{ txt: 'Save' }]), /id: save/)
   const s = steps(save, next)
   assert.equal((await byText.s.step(s, {})).ok, true)
-  assert.deepEqual(byText.sent.map(commandsOf), [[{ tapOn: 'Save' }, { tapOn: 'Next' }]])
+  assert.deepEqual(byText.sent.map(commandsOf), [
+    [{ tapOn: { id: 'save' } }],
+    [{ tapOn: 'Save' }],
+    [{ tapOn: 'Next' }],
+  ])
   assert.match(byText.s.replay([[s]])?.content ?? '', /- tapOn: Save\n/)
 
   // Neither yet: the tap runs alone and is retried with the text when the id is not found.

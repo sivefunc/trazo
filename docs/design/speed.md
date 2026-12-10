@@ -208,9 +208,10 @@ setting: it holds for every run.
   before the tap, and the three go in one call. Focusing a field does not change what it shows.
 - **`{ id, text }` selectors.** Such a piece used to run in its own call, so that only it was retried with the
   text: 1 call when the id was found, and when it was not, a second call after Maestro's own wait for the id (17
-  s). Now the screen says which form Maestro will find: the id when an element has it, else the text when one
-  shows it. That form joins the call. When neither shows yet (the element comes later), the piece runs alone and
-  is retried as before. The replay file writes the form the run used.
+  s). Now, when the screen shows an element with the id, the piece joins the call by the id. Otherwise it runs
+  alone as before, the id first, even when the text shows: the element with the id may still be coming, and the
+  text may be another element's (a title kept on purpose as a harmless fallback). As built: the text form never
+  joins a call; it is only the retry after the id was not found, and the replay file writes it when it was used.
 - **Which screen.** The screen read last, until the next `run` call. The runner reads it after every step (the
   arrival check and the still-screen wait), so a step's first decision reads nothing again. After a call inside
   the step, the screen is read again: an earlier action may have changed it.

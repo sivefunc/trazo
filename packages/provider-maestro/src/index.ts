@@ -47,7 +47,7 @@ import { freshCopies } from './media.ts'
 import { NO_LABELS, waitForLibrary, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { eraseCount, normalize, shownBy } from './tree.ts'
+import { eraseCount, normalize, showsId } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -253,23 +253,18 @@ export class PhoneSession implements Session {
           if ('failed' in seen) return done(seen.failed)
           raw = seen.raw
         }
-        let commands = p.commands
         if (p.fallback !== undefined) {
-          // `{ id, text }`: the screen says which one Maestro finds. When neither shows yet, the
-          // piece runs alone, so that only it is retried with the text.
+          // `{ id, text }` joins the call only when the screen shows the id. Otherwise it runs
+          // alone as it always did: the id with Maestro's wait for it, then the text when the id
+          // never comes. The text on the screen proves nothing: the id may come later.
           const of = p.of
-          const form = of && readable(raw, (r) => shownBy(r, of))
-          if (form === undefined) {
+          if (!(of && readable(raw, (r) => showsId(r, of.id)))) {
             const failed = await this.alone(p, step, i)
             if (failed) return done(failed)
             continue // the erase after it reads the screen again
           }
-          if (form === 'text') {
-            commands = p.fallback
-            this.markText(step, i)
-          }
         }
-        batch.push({ what: p.what, commands })
+        batch.push({ what: p.what, commands: p.commands })
         if (typed) {
           erase(raw, typed)
           i++
