@@ -484,6 +484,9 @@
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
           },
+          "shortcuts": {
+            "enum": ["never"]
+          },
           "localStorage": {
             "type": "object",
             "additionalProperties": {
@@ -505,13 +508,19 @@
         "then": {
           "type": "object",
           "propertyNames": {
-            "description": "a `use:` step takes no other key but `only:`",
-            "enum": ["use", "only"]
+            "description": "a `use:` step takes no other key but `only:` and `shortcuts:`",
+            "enum": ["use", "only", "shortcuts"]
           }
         },
         "else": {
           "type": "object",
-          "required": ["on"]
+          "required": ["on"],
+          "propertyNames": {
+            "description": "`shortcuts:` goes on a `use:` step only",
+            "not": {
+              "const": "shortcuts"
+            }
+          }
         }
       },
       "minItems": 1

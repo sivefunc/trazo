@@ -45,10 +45,19 @@ export class Shortcuts {
       if (f.shortcut !== undefined && !this.of.has(f.shortcut)) this.of.set(f.shortcut, f.name)
   }
 
-  /** The flow to run for a whole `use: name` that runs on the platform. */
-  pick(name: string): string {
+  /**
+   * The flow to run for a whole `use: name` that runs on the platform. `never`: the step says
+   * `shortcuts: never`, so it runs in full; under `once` it is the full run, and later uses take
+   * the shortcut.
+   */
+  pick(name: string, never = false): string {
     const shortcut = this.of.get(name)
     if (this.mode === 'never' || shortcut === undefined) return name
+    if (never) {
+      this.full.add(name)
+      this.notes.push(`use: ${name} in full (its step says shortcuts: never)`)
+      return name
+    }
     const count = (flow: string) => resolve(flow, this.flows, this.platform).length
     const steps = count(shortcut)
     if (steps === 0) {
@@ -179,7 +188,7 @@ function expand(
     }
     // Included whole: a shortcut can stand in for it, where it runs at all.
     const runs = used.items.some((it) => runsOn(it, ctx.platform))
-    const pick = runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use) : step.use
+    const pick = runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use, step.shortcuts === 'never') : step.use
     out.push(
       ...(pick === step.use && !ctx.shortcuts
         ? used.items

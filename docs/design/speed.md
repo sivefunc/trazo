@@ -110,6 +110,16 @@ steps:
 - **The log**, once per replacement: `use: sign-in through the shortcut sign-in-shortcut (2 steps instead of 5)`,
   and for the full one under `once`: `use: sign-in in full (the first in this run; later ones take sign-in-shortcut)`.
 - A shortcut flow can be run by name like any flow: that is how a person checks it still lands on its screen.
+- **Refusing it.** A flow that exists to test the full path (a `sign-in-test` that is only `use: sign-in`)
+  says so on its step: `shortcuts: never`, the same word and value as the profile key. That `use:` runs
+  `sign-in` in full whatever the profile; under `once` it counts as the full run, so later uses take the shortcut.
+  The log: `use: sign-in in full (its step says shortcuts: never)`.
+
+  ```yaml
+  steps:
+    - use: sign-in
+      shortcuts: never
+  ```
 - As built:
   - **"First" is decided when a flow starts.** The runner resolves each flow's steps when the flow starts, with
     one shortcut state for the whole run. Under `once`, the first flow whose steps hold a whole `use: sign-in`
@@ -128,6 +138,10 @@ steps:
     naming the other. "Pulls in" follows `from:` and `use:` through every flow they pull in. The last screens are
     compared as `<target>/<screen>` of the last step of each, and the values as the names each one saves, on
     each platform both have steps on.
+  - **`shortcuts: never` on a step** is accepted only on a `use:` step and only with `never`: another value is a
+    schema error on its line (`schema-enum`), and the key on any other step is one on the key
+    (`schema-propertyNames`). It also applies to a `from:` cut that leaves the `use:` whole. With no shortcut
+    for the flow, or with the profile's `never`, it changes nothing and writes no line.
   - **Not checked:** that the shortcut lists the environments of the flows that use `sign-in` (5, left open).
   - **`needs: [account, pin]`** on a flow lists the values it reads that the flow pulling it in saves: a shared
     sign-in that each caller feeds from its own seeded record. Checked on its own, the flow counts them as saved;

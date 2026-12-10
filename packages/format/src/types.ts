@@ -63,7 +63,8 @@ export interface Step {
   landmarks?: Selector[] // must be on the screen after the step (spec 6.4, arrival check)
   mask?: MaskItem[] // stored
   replaces?: string[] // stored
-  use?: string // run another flow inline; a `use:` step has no other key but `only:`
+  use?: string // run another flow inline; a `use:` step has no other key but `only:` and `shortcuts:`
+  shortcuts?: 'never' // on a `use:` step: it runs its flow in full whatever the speed profile (speed 3.2)
   localStorage?: Record<string, string> // web only: written to the page's storage before `open`
   route?: string // app: the route this screen is, such as `/requests/[id]` (phones record no URL)
   at: { file: string; line: number; col: number } // filled by the parser

@@ -169,6 +169,8 @@ const stepKeys = {
   mask: { type: 'array', items: maskItem, minItems: 1 },
   replaces: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
   use: { type: 'string', pattern: kebab },
+  // On a `use:` step: that use runs its flow in full whatever the speed profile (speed spec 3.2).
+  shortcuts: { enum: ['never'] },
   localStorage: {
     type: 'object',
     additionalProperties: { type: 'string' },
@@ -190,11 +192,18 @@ const step = {
   then: {
     type: 'object',
     propertyNames: {
-      description: 'a `use:` step takes no other key but `only:`',
-      enum: ['use', 'only'],
+      description: 'a `use:` step takes no other key but `only:` and `shortcuts:`',
+      enum: ['use', 'only', 'shortcuts'],
     },
   },
-  else: { type: 'object', required: ['on'] },
+  else: {
+    type: 'object',
+    required: ['on'],
+    propertyNames: {
+      description: '`shortcuts:` goes on a `use:` step only',
+      not: { const: 'shortcuts' },
+    },
+  },
 } as const
 
 export const flowSchema = {

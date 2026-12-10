@@ -214,6 +214,22 @@ test('from: a cut on the last screen of the used flow is a whole use: shortcut, 
   ])
 })
 
+// Silent if wrong: the flow that exists to test the sign-in passes through the shortcut and
+// never touches the sign-in screens.
+test('a use: with shortcuts: never runs in full in every profile, and counts as the full run under once', () => {
+  const all = shortcutFlows()
+  all.set('sign-in-test', flow('sign-in-test', [step({ use: 'sign-in', shortcuts: 'never' })]))
+  const always = runOrder('always', ['sign-in-test', 'pay'], all)
+  assert.deepEqual(always.flows, ['sign-in', 'pay sign-in-quick'])
+  assert.deepEqual(always.notes, [
+    'use: sign-in in full (its step says shortcuts: never)',
+    'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
+  ])
+  const once = runOrder('once', ['sign-in-test', 'pay', 'sign-in-test'], all)
+  assert.deepEqual(once.flows, ['sign-in', 'pay sign-in-quick', 'sign-in'])
+  assert.deepEqual(runOrder('never', ['sign-in-test'], all).notes, [])
+})
+
 test('a shortcut with no steps on the platform is not taken, and the notes say so once', () => {
   const all = shortcutFlows()
   all.set('sign-in-quick', {
