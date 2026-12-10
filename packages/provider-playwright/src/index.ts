@@ -333,6 +333,9 @@ class WebSession implements Session {
       await page.mouse.down()
       await page.mouse.move(to.x, to.y, { steps: SWIPE_STEPS })
       await page.mouse.up()
+      // A mouse drag over text selects it, and the selection would show in the capture: a finger's swipe selects
+      // nothing (seen on the first web run of a reply swipe, 2026-12-10).
+      await page.evaluate(() => window.getSelection()?.removeAllRanges())
     } else if ('type' in a) {
       const loc = await locate(page, a.type.into)
       const what = `type into ${label(a.type.into)}`

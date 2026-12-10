@@ -216,6 +216,7 @@ async function swipe(locator, direction) {
   await page.mouse.down()
   await page.mouse.move(to.x, to.y, { steps: ${SWIPE_STEPS} })
   await page.mouse.up()
+  await page.evaluate(() => window.getSelection()?.removeAllRanges())
 }
 async function relaunch(permissions = []) {
   await context?.close()

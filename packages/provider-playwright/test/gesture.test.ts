@@ -44,6 +44,11 @@ test('the replay script holds through the password rule and swipes with the same
   assert.match(body, /await tapOn\(byId\("row-1"\), 1000\)/)
   assert.match(body, /await swipe\(byId\("message-4"\), "right"\)/)
   assert.match(body, /await swipe\(null, "left"\)/)
+  // A mouse drag selects the text it crosses; the swipe clears it, so the capture shows no selection.
+  assert.match(
+    script,
+    /await page\.mouse\.up\(\)\n\s+await page\.evaluate\(\(\) => window\.getSelection\(\)\?\.removeAllRanges\(\)\)/,
+  )
   // A bare swipe up scrolls the page down with the wheel: a mouse drag would select text instead.
   assert.match(body, /await page\.mouse\.wheel\(0, 675\)/)
   assert.doesNotMatch(body, /swipe\(null, "up"\)/)
