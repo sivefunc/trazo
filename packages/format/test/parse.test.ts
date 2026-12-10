@@ -41,3 +41,20 @@ test('a wait is for a selector or a pause in ms, never both', () => {
   assert.equal(both.flow, undefined)
   assert.equal(both.diagnostics.length, 1)
 })
+
+test('an upload names its picker, photos or files, or leaves it out', () => {
+  const ok = parseFlow(join(flowsDir, 'upload/pickers.flow.yaml'), flowsDir)
+  assert.deepEqual(ok.diagnostics, [])
+  assert.deepEqual(ok.flow?.steps[0]?.do, [
+    { upload: { into: { id: 'photos-add' }, file: 'fixtures/window.png' } },
+    { upload: { into: { id: 'proof-add' }, file: 'fixtures/proof.png', picker: 'files' } },
+  ])
+  const bad = parseFlow(join(flowsDir, 'upload/unknown-picker.flow.yaml'), flowsDir)
+  assert.equal(bad.flow, undefined)
+  assert.equal(bad.diagnostics.length, 1)
+  assert.equal(bad.diagnostics[0]?.line, 7)
+  assert.equal(
+    bad.diagnostics[0]?.message,
+    'Step 1, action 1, `upload`, `picker` must be one of `photos`, `files`.',
+  )
+})

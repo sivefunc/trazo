@@ -1,0 +1,8 @@
+name: pickers
+title: Uploads through the photo picker and the Files picker
+steps:
+  - on: mobile
+    screen: home
+    do:
+      - upload: { into: { id: photos-add }, file: fixtures/window.png }
+      - upload: { into: { id: proof-add }, file: fixtures/proof.png, picker: files }

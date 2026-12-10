@@ -1,0 +1,7 @@
+name: unknown-picker
+title: Uploads through a picker that does not exist
+steps:
+  - on: mobile
+    screen: home
+    do:
+      - upload: { into: { id: proof-add }, file: fixtures/proof.png, picker: camera }

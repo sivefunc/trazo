@@ -47,7 +47,12 @@ const action = {
     back: { const: true },
     upload: {
       type: 'object',
-      properties: { into: selector, file: { type: 'string', minLength: 1 } },
+      properties: {
+        into: selector,
+        file: { type: 'string', minLength: 1 },
+        // Which system picker `into` opens on a phone; the web ignores it (one file chooser).
+        picker: { enum: ['photos', 'files'] },
+      },
       required: ['into', 'file'],
       additionalProperties: false,
     },

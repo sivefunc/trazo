@@ -14,7 +14,9 @@ export type Action =
   | { swipe: 'left' | 'right' | 'up' | 'down' }
   | { back: true }
   | 'back'
-  | { upload: { into: Selector; file: string } } // path relative to the config file
+  // `file` is relative to the config file. `picker`: the system picker `into` opens on a phone,
+  // the photo picker (default) or the Files picker; the web has one file chooser and ignores it.
+  | { upload: { into: Selector; file: string; picker?: 'photos' | 'files' } }
   // `for` waits for a selector (timeout in ms, default 15000); `ms` is a plain pause, for a product
   // that waits on a clock (a cache that only refetches after so many seconds): prefer `for`.
   | { wait: { for: Selector; timeout?: number } | { ms: number } }
