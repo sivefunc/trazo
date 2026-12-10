@@ -66,7 +66,7 @@ export class Shortcuts {
       return name
     }
     this.notes.push(
-      `use: ${name} through the shortcut ${shortcut} (${steps} steps instead of ${count(name)})`,
+      `use: ${name} through the shortcut ${shortcut} (${steps} step${steps === 1 ? '' : 's'} instead of ${count(name)})`,
     )
     return shortcut
   }
