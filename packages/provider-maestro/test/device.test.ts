@@ -31,6 +31,8 @@ if [ -f "${dir}/prepared" ] && [ "$6" = get-app-locales ] && [ "$7" != com.andro
 if [ "$4" = settings ] && [ "$5" = get ]; then
   case "$7" in
     sysui_demo_allowed) echo 0 ;;
+    window_animation_scale) echo 0.5 ;;
+    transition_animation_scale) echo 1.0 ;;
     *) echo null ;;
   esac
 fi
@@ -230,4 +232,87 @@ fi
   const failed = await run('1', true)
   assert.deepEqual(failed.saved, {})
   assert.ok(!failed.calls.some((l) => / delete | -bool YES/.test(l)), failed.calls.join('\n'))
+})
+
+// Silent if wrong: a device left with its animations off after the run, or a second prep
+// (after a relaunch) saving its own 0s, so that restore "puts back" 0.
+test('animations off: Android scales to 0 and back, iOS Reduce Motion on and back, kept across preps', async () => {
+  writeFileSync(calls, '')
+  const saved: Saved = {}
+  await prepare('android', 'emulator-5554', saved, true)
+  assert.deepEqual(
+    [saved.window_animation_scale, saved.transition_animation_scale, saved.animator_duration_scale],
+    ['0.5', '1.0', null],
+  )
+  const first = structuredClone(saved)
+  writeFileSync(join(dir, 'prepared'), '')
+  try {
+    await prepare('android', 'emulator-5554', saved, true)
+  } finally {
+    rmSync(join(dir, 'prepared'))
+  }
+  assert.deepEqual(saved, first)
+  const scales = (lines: string[]) => lines.filter((l) => /_scale/.test(l))
+  assert.deepEqual(
+    scales(readFileSync(calls, 'utf8').trim().split('\n')).filter((l) => / put /.test(l)),
+    [
+      '-s emulator-5554 shell settings put global window_animation_scale 0',
+      '-s emulator-5554 shell settings put global transition_animation_scale 0',
+      '-s emulator-5554 shell settings put global animator_duration_scale 0',
+      '-s emulator-5554 shell settings put global window_animation_scale 0',
+      '-s emulator-5554 shell settings put global transition_animation_scale 0',
+      '-s emulator-5554 shell settings put global animator_duration_scale 0',
+    ],
+  )
+  writeFileSync(calls, '')
+  await restore('android', 'emulator-5554', saved)
+  assert.deepEqual(scales(readFileSync(calls, 'utf8').trim().split('\n')), [
+    '-s emulator-5554 shell settings put global window_animation_scale 0.5',
+    '-s emulator-5554 shell settings put global transition_animation_scale 1.0',
+    '-s emulator-5554 shell settings delete global animator_duration_scale',
+  ])
+  // Without `animations: off` the scales are not touched.
+  writeFileSync(calls, '')
+  await prepare('android', 'emulator-5554', {})
+  assert.deepEqual(scales(readFileSync(calls, 'utf8').trim().split('\n')), [])
+
+  const xcrunCalls = join(dir, 'xcrun-calls')
+  writeFileSync(
+    join(dir, 'xcrun'),
+    `#!/bin/sh
+echo "$*" >> "${xcrunCalls}"
+if [ "$4" = defaults ] && [ "$5" = read ]; then
+  if [ "$6" = com.apple.Accessibility ] && [ -f "${dir}/motion" ]; then cat "${dir}/motion"; exit 0; fi
+  echo "The domain/default pair does not exist" >&2; exit 1
+fi
+`,
+  )
+  chmodSync(join(dir, 'xcrun'), 0o755)
+  const motion = (lines: string[]) =>
+    lines
+      .filter((l) => l.includes('ReduceMotionEnabled'))
+      .map((l) => l.split(' ').slice(3).join(' '))
+  const run = async (was: string | null, quiet: boolean) => {
+    writeFileSync(xcrunCalls, '')
+    if (was === null) rmSync(join(dir, 'motion'), { force: true })
+    else writeFileSync(join(dir, 'motion'), `${was}\n`)
+    const saved: Saved = {}
+    await prepare('ios', 'SIM-1', saved, quiet)
+    await prepare('ios', 'SIM-1', saved, quiet)
+    await restore('ios', 'SIM-1', saved)
+    return { saved, calls: motion(readFileSync(xcrunCalls, 'utf8').trim().split('\n')) }
+  }
+  const off = await run('0', true)
+  assert.equal(off.saved.reduceMotion, '0')
+  assert.deepEqual(off.calls, [
+    'defaults read com.apple.Accessibility ReduceMotionEnabled',
+    'defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES',
+    'defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES',
+    'defaults write com.apple.Accessibility ReduceMotionEnabled -bool NO',
+  ])
+  // A key that was never set is deleted again, not written as NO.
+  const unset = await run(null, true)
+  assert.equal(unset.saved.reduceMotion, null)
+  assert.equal(unset.calls.at(-1), 'defaults delete com.apple.Accessibility ReduceMotionEnabled')
+  assert.deepEqual((await run('0', false)).calls, [])
 })

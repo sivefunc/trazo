@@ -13,6 +13,8 @@ export interface CompileContext {
   configDir?: string // `upload` files are relative to it
   /** The file `upload` hands the picker: the provider's fresh copy of `file`, with a unique name. */
   media?: (file: string) => string
+  /** `settle: quick` (speed spec 3.4): every `tapOn` waits less for the screen to settle. */
+  quick?: boolean
 }
 
 export type Command = string | Record<string, unknown>
@@ -310,8 +312,44 @@ export const ANSWER_OPEN_IN: Command = {
   },
 }
 
+/** How long a tap waits for the screen to settle with `settle: quick`, in ms (speed spec 3.4). */
+export const QUICK_SETTLE_MS = 500
+
+/**
+ * A `tapOn` with Maestro's `waitToSettleTimeoutMs`, in any command, also inside a `runFlow`.
+ * It bounds only Maestro's fallback that compares hierarchies, not the fixed screen checks before
+ * it (iOS: up to 3 s of screenshots; Android: 750 ms). A bare text selector becomes `{ text }`.
+ */
+export function quickTaps(command: Command): Command {
+  if (typeof command === 'string') return command
+  return Object.fromEntries(
+    Object.entries(command).map(([key, value]) => {
+      if (key === 'tapOn') {
+        const sel = typeof value === 'string' ? { text: value } : (value as object)
+        return [key, { ...sel, waitToSettleTimeoutMs: QUICK_SETTLE_MS }]
+      }
+      if (key === 'runFlow' && value !== null && typeof value === 'object' && 'commands' in value) {
+        const flow = value as { commands: Command[] }
+        return [key, { ...flow, commands: flow.commands.map(quickTaps) }]
+      }
+      return [key, value]
+    }),
+  )
+}
+
 /** The step's `open`, `do` and `expect`, in order, as pieces. Values must already be filled in. */
 export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
+  const pieces = compilePieces(step, ctx)
+  if (!ctx.quick) return pieces
+  return pieces.map((p) => {
+    if (p.kind !== 'run') return p
+    const q: Piece = { ...p, commands: p.commands.map(quickTaps) }
+    if (p.fallback) q.fallback = p.fallback.map(quickTaps)
+    return q
+  })
+}
+
+function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
   const pieces: Piece[] = []
   if (step.open !== undefined) {
     if (!ctx.scheme) throw new Error('`open:` needs the app target to have a `scheme`.')

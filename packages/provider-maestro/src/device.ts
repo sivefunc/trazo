@@ -1,5 +1,6 @@
 // The device itself, outside Maestro: is it there, its profile name, its prep (spec 6.4: a frozen
-// status bar; on Android, no error dialogs and an English photo picker), and screenshots. Only the
+// status bar; on Android, no error dialogs and an English photo picker; with `animations: off`,
+// animations turned down), and screenshots. Only the
 // device named by `--device` is ever touched, and `restore` puts back every setting `prepare` changed.
 
 import { execFile } from 'node:child_process'
@@ -112,6 +113,16 @@ const demo = (device: string, command: string, extra: string[] = []) => [
 const ANDROID_SETTINGS = ['sysui_demo_allowed', 'hide_error_dialogs'] as const
 
 /**
+ * Android global settings `prepare` sets to 0 with `animations: off` (speed spec 3.3): the
+ * window, transition and animator scales, which Android's own test tooling turns off.
+ */
+const ANIMATION_SCALES = [
+  'window_animation_scale',
+  'transition_animation_scale',
+  'animator_duration_scale',
+] as const
+
+/**
  * The apps that show Android's system photo picker (which one depends on the Android version).
  * `upload` finds the picker's photos and its "Done" button by their English labels, so `prepare`
  * sets the language of these apps alone to English, through Android's per-app languages (Android
@@ -134,13 +145,23 @@ export const PICKER_APPS = [
  */
 const IOS_KEYBOARD_MINIMIZATION = ['com.apple.keyboard.preferences', 'AutomaticMinimizationEnabled']
 
+/**
+ * The iOS preferences `prepare` writes inside the simulator, by the `Saved` key that keeps what
+ * they were, with the value it writes. Reduce Motion only with `animations: off` (speed spec
+ * 3.3): apps and libraries that follow it shorten or drop their motion.
+ */
+const IOS_DEFAULTS = {
+  keyboardMinimization: { key: IOS_KEYBOARD_MINIMIZATION, value: 'NO' },
+  reduceMotion: { key: ['com.apple.Accessibility', 'ReduceMotionEnabled'], value: 'YES' },
+} as const
+
+type AndroidSetting = (typeof ANDROID_SETTINGS)[number] | (typeof ANIMATION_SCALES)[number]
+
 /** What `prepare` found before it changed a setting (null: it was not set), to put back. */
-export type Saved = Partial<Record<(typeof ANDROID_SETTINGS)[number], string | null>> & {
+export type Saved = Partial<Record<AndroidSetting, string | null>> & {
   /** Each picker app's own languages before `prepare` ('': none, it follows the device's). */
   pickerLocales?: Record<string, string>
-  /** iOS: the keyboard minimization as `defaults read` printed it ('1' or '0'); null: not set. */
-  keyboardMinimization?: string | null
-}
+} & Partial<Record<keyof typeof IOS_DEFAULTS, string | null>> // as `defaults read` printed it ('1' or '0')
 
 /** `simctl spawn <udid> defaults …`: the defaults inside the simulator, not the Mac's. */
 const simDefaults = (udid: string, args: string[]) => ['simctl', 'spawn', udid, 'defaults', ...args]
@@ -154,14 +175,54 @@ export function appLocalesOf(output: string): string | undefined {
 }
 
 /**
+ * Writes an iOS preference inside the simulator, its earlier value in `saved` the first time.
+ * `defaults read` fails when the key is not set ("does not exist"): then restore deletes it. Any
+ * other failure records nothing, so restore leaves the key alone and the next prep (after a
+ * relaunch) reads it again.
+ */
+async function writeDefault(
+  device: string,
+  saved: Saved,
+  name: keyof typeof IOS_DEFAULTS,
+): Promise<void> {
+  const { key, value } = IOS_DEFAULTS[name]
+  if (!(name in saved)) {
+    const was = await out('xcrun', simDefaults(device, ['read', ...key])).then(
+      (now): string | null => now.trim(),
+      (e: unknown): string | null | undefined =>
+        /does not exist/.test(String((e as { stderr?: unknown }).stderr ?? e)) ? null : undefined,
+    )
+    if (was !== undefined) saved[name] = was
+  }
+  await out('xcrun', simDefaults(device, ['write', ...key, '-bool', value]))
+}
+
+/** Reads an Android global setting into `saved` the first time, then writes `value`. */
+async function putGlobal(
+  device: string,
+  saved: Saved,
+  key: AndroidSetting,
+  value: string,
+): Promise<void> {
+  if (!(key in saved)) {
+    const now = (await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])).trim()
+    saved[key] = now === 'null' || now === '' ? null : now
+  }
+  await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, value])
+}
+
+/**
  * Freezes the status bar: 9:41, full battery and signal, no notifications. On Android it also
- * hides error dialogs and sets the photo picker to English. Each Android setting's earlier value
- * goes into `saved` before it changes, so `restore` can put it back even when a later command fails.
+ * hides error dialogs and sets the photo picker to English. With `quiet` (`animations: off`) it
+ * turns the animation scales to 0 on Android and Reduce Motion on on iOS. Each setting's earlier
+ * value goes into `saved` before it changes, so `restore` can put it back even when a later
+ * command fails.
  */
 export async function prepare(
   platform: PhonePlatform,
   device: string,
   saved: Saved = {},
+  quiet = false,
 ): Promise<void> {
   if (platform === 'ios') {
     await out('xcrun', [
@@ -180,34 +241,14 @@ export async function prepare(
       '--wifiBars',
       '3',
     ])
-    if (!('keyboardMinimization' in saved)) {
-      // `defaults read` fails when the key is not set ("does not exist"): then restore deletes it.
-      // Any other failure records nothing, so restore leaves the key alone and the next prep (after
-      // a relaunch) reads it again.
-      const was = await out(
-        'xcrun',
-        simDefaults(device, ['read', ...IOS_KEYBOARD_MINIMIZATION]),
-      ).then(
-        (now): string | null => now.trim(),
-        (e: unknown): string | null | undefined =>
-          /does not exist/.test(String((e as { stderr?: unknown }).stderr ?? e)) ? null : undefined,
-      )
-      if (was !== undefined) saved.keyboardMinimization = was
-    }
-    await out('xcrun', simDefaults(device, ['write', ...IOS_KEYBOARD_MINIMIZATION, '-bool', 'NO']))
+    await writeDefault(device, saved, 'keyboardMinimization')
+    if (quiet) await writeDefault(device, saved, 'reduceMotion')
     return
   }
   // Run again (after a relaunch), it changes the settings again but keeps the values from before
   // the first run: those are what `restore` puts back.
-  for (const key of ANDROID_SETTINGS) {
-    if (!(key in saved)) {
-      const now = (
-        await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])
-      ).trim()
-      saved[key] = now === 'null' || now === '' ? null : now
-    }
-    await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, '1'])
-  }
+  for (const key of ANDROID_SETTINGS) await putGlobal(device, saved, key, '1')
+  if (quiet) for (const key of ANIMATION_SCALES) await putGlobal(device, saved, key, '0')
   saved.pickerLocales ??= {}
   for (const app of PICKER_APPS) {
     const was = appLocalesOf(
@@ -259,19 +300,20 @@ export async function restore(
     await out('xcrun', ['simctl', 'status_bar', device, 'clear']).catch((e: unknown) =>
       errors.push(String(e)),
     )
-    if ('keyboardMinimization' in saved) {
-      const was = saved.keyboardMinimization
+    for (const [name, { key }] of Object.entries(IOS_DEFAULTS)) {
+      if (!(name in saved)) continue
+      const was = saved[name as keyof typeof IOS_DEFAULTS]
       const args =
         was === null || was === undefined
-          ? ['delete', ...IOS_KEYBOARD_MINIMIZATION]
-          : ['write', ...IOS_KEYBOARD_MINIMIZATION, '-bool', was === '0' ? 'NO' : 'YES']
+          ? ['delete', ...key]
+          : ['write', ...key, '-bool', was === '0' ? 'NO' : 'YES']
       await out('xcrun', simDefaults(device, args)).catch((e: unknown) => errors.push(String(e)))
     }
     if (errors.length > 0) throw new Error(errors.join('; '))
     return
   }
   await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
-  for (const key of ANDROID_SETTINGS) {
+  for (const key of [...ANDROID_SETTINGS, ...ANIMATION_SCALES]) {
     if (!(key in saved)) continue
     const was = saved[key]
     const args =

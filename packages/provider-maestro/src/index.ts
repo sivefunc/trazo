@@ -102,7 +102,7 @@ export function maestroProvider(): Provider {
       // Prepared now, and again after every relaunch (`clearState`) and when the iOS status bar
       // lost its override before a capture (spec 6.4).
       const prep = new DevicePrep({
-        prepare: () => prepare(platform, device, saved),
+        prepare: () => prepare(platform, device, saved, opts.speed?.animations === 'off'),
         ...(platform === 'ios' ? { holds: () => iosStatusBarHolds(device) } : {}),
         log: opts.log,
       })
@@ -126,6 +126,7 @@ export function maestroProvider(): Provider {
         runDir: opts.runDir,
         keychain,
         prep,
+        quick: opts.speed?.settle === 'quick',
       })
     },
   }
@@ -143,6 +144,7 @@ export interface Setup {
   runDir: string // the fresh copies of uploaded files go in its `media/` folder
   keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
   prep: DevicePrep // run again after each relaunch, and before a capture when it was lost
+  quick?: boolean // `settle: quick`: every tap waits less for the screen to settle (speed spec 3.4)
 }
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
@@ -167,6 +169,8 @@ export class PhoneSession implements Session {
     this.profile = setup.profile
     this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
+    // The replay file compiles with the same context, so it taps as the run did.
+    if (setup.quick) this.ctx.quick = true
   }
 
   private get m(): Maestro {

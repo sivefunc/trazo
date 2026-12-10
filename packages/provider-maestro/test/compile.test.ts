@@ -368,3 +368,30 @@ test('a pause waits, optionally, for an id no screen has', () => {
     { extendedWaitUntil: { visible: { id: PAUSE_ID }, timeout: 31000, optional: true } },
   ])
 })
+
+// Silent if wrong: a tap left out keeps Maestro's longer wait, and a replay without them reruns
+// a run that was not the same.
+test('settle: quick writes the shorter settle on every tap, nested ones and retries too, and in the replay', () => {
+  const quick = { ...ios, quick: true }
+  const s = step({
+    open: '/home',
+    do: [
+      { tap: 'Next' },
+      { tap: { id: 'save', text: 'Save' } },
+      { type: { into: { id: 'name' }, text: 'Ana' } },
+    ],
+  })
+  const pieces = compileStep(s, quick)
+  const taps = JSON.stringify(pieces).match(/"tapOn":\{[^}]*\}/g) ?? []
+  // The «Open in» answer inside `runFlow`, Next, save and its text retry, the field.
+  assert.deepEqual(taps, [
+    '"tapOn":{"text":"Open|Abrir","waitToSettleTimeoutMs":500}',
+    '"tapOn":{"text":"Next","waitToSettleTimeoutMs":500}',
+    '"tapOn":{"id":"save","waitToSettleTimeoutMs":500}',
+    '"tapOn":{"text":"Save","waitToSettleTimeoutMs":500}',
+    '"tapOn":{"id":"name","waitToSettleTimeoutMs":500}',
+  ])
+  assert.ok(!JSON.stringify(compileStep(s, ios)).includes('waitToSettleTimeoutMs'))
+  const replay = parse(replayFlow('dev.example', [[s]], quick).split('---\n')[1] ?? '') as object[]
+  assert.equal(JSON.stringify(replay).match(/waitToSettleTimeoutMs/g)?.length, 4)
+})
