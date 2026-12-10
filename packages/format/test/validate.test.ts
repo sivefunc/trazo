@@ -60,6 +60,13 @@ test('call: on an app target, do: on a backend target', () => {
   )
 })
 
+test('wait on a call only goes with GET', () => {
+  assert.deepEqual(
+    of('call-wait-post').map((d) => [d.line, d.code]),
+    [[5, 'call-wait-get']],
+  )
+})
+
 test('an app step without screen: and without only: is a warning', () => {
   assert.deepEqual(of('no-screen'), [
     {

@@ -1,0 +1,7 @@
+name: call-wait-post
+title: A call that would be sent again
+steps:
+  - on: api
+    call: { method: POST, path: /reset, wait: 5000 }
+  - on: api
+    call: { method: GET, path: /mailbox, wait: 5000 }

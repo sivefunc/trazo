@@ -441,6 +441,13 @@ function checkStep(
         `A step on \`${step.on}\` takes \`call:\` or \`run:\`, not both.`,
       )
     }
+    if (step.call?.wait !== undefined && step.call.method !== 'GET')
+      add(
+        keyAt(step.at, ['call', 'wait']),
+        'error',
+        'call-wait-get',
+        `\`wait\` asks again, so it only goes with GET: a ${step.call.method} that did its work and then answered an error would be sent twice.`,
+      )
     for (const [name, src] of Object.entries(step.save ?? {})) {
       if ('textOf' in src)
         add(

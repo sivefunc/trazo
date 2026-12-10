@@ -58,7 +58,7 @@ export interface Step {
   do?: Action[]
   // `timeout`: ms the call may take before the step fails (default 60000). `wait`: ms to keep asking
   // while the answer is an error (4xx or 5xx), every half second, for what the backend does a moment
-  // after the step before (a queued job); the step fails with the last answer.
+  // after the step before (a queued job); the step fails with the last answer. GET only (a POST would run twice).
   call?: {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     path: string
