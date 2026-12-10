@@ -275,6 +275,11 @@ setting: it holds for every run.
   under it), on iOS `inputView` and `UIKeyboardLayout…`. Corrected the same day: on the Android API 36 emulator
   `android:id/inputArea` and the frame under it are as tall as the screen, so the first version took every
   element for covered and failed 3 flows of a round; an `inputArea` with nothing inside counts as no keyboard.
+  As built later the same day: any innermost keyboard node taller than half the screen (the tree's lowest edge)
+  counts for nothing, so the full-screen frame with no keys, as the keyboard comes in or goes out, no longer
+  makes the box the whole screen (not seen on a device; every stored Android tree gave the keys' box). Each box
+  is not tested on its own, since a tap between two keys would count as clear. A small stray node away from the
+  keys still stretches the box.
   An element the screen does not show is left to Maestro's own wait, as before.
 - **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
   hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.

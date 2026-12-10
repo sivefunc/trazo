@@ -152,9 +152,14 @@ type Box = [number, number, number, number]
  * innermost nodes, the keys and bars: on Android its window starts with containers as tall as the
  * screen under the status bar (`android:id/inputArea`), which cover the app's whole screen as
  * boxes while the keys take the bottom (2026-12-10: every tap after typing waited, then failed).
+ * An innermost node taller than half the screen (the tree's lowest edge) is no key and counts for
+ * nothing: an `inputArea` with nothing inside, or the full-screen frame with no keys while the
+ * keyboard comes in or goes out, would make the box the whole screen. Not each box on its own: a
+ * tap between two keys would count as clear, and land on the keyboard. A small node away from the
+ * keys (not seen) still stretches the box.
  */
 export function underKeyboard(payload: string | Payload, sel: Selector): boolean | undefined {
-  const keys: Box[] = []
+  const found: Box[] = []
   let byId: Box | undefined
   let byText: Box | undefined
   const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
@@ -165,8 +170,6 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
   const inner = (r: Raw): Box[] => {
     const below = (r.c ?? []).flatMap((c) => (isKeyboard(c) ? inner(c) : innerOf(c)))
     if (below.length > 0) return below
-    // Android's frame of the keyboard window, with no keys in it, is no keyboard on the screen.
-    if (r.rid?.trim() === 'android:id/inputArea') return []
     const box = parseBounds(r.b)
     return box ? [box] : []
   }
@@ -175,7 +178,7 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
     (r.c ?? []).flatMap((c) => (isKeyboard(c) ? inner(c) : innerOf(c)))
   const walk = (r: Raw) => {
     if (isKeyboard(r)) {
-      keys.push(...inner(r))
+      found.push(...inner(r))
       return
     }
     const box = parseBounds(r.b)
@@ -184,9 +187,17 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
       if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
     for (const c of r.c ?? []) walk(c)
   }
-  for (const e of parse(payload).elements) walk(e)
+  const elements = parse(payload).elements
+  for (const e of elements) walk(e)
   const target = byId ?? byText
   if (!target) return undefined
+  // The screen's height: the lowest edge in the tree.
+  const lowest = (r: Raw): number => {
+    const box = parseBounds(r.b)
+    return Math.max(box ? box[1] + box[3] : 0, ...(r.c ?? []).map(lowest))
+  }
+  const half = Math.max(0, ...elements.map(lowest)) / 2
+  const keys = found.filter((k) => k[3] <= half)
   if (keys.length === 0) return false
   const left = Math.min(...keys.map((k) => k[0]))
   const top = Math.min(...keys.map((k) => k[1]))

@@ -65,7 +65,8 @@ Phones (spec 6.3, 6.4):
   screen read and one more `run` call per typed field that a tap follows: the text goes alone, then
   the tap (about 1 s on the iOS simulator). The keyboard is the box around its innermost
   nodes: on Android `android:id/inputArea` is as tall as the screen, and counting it made every tap
-  after typing fail (`tree.ts`, `underKeyboard`).
+  after typing fail (`tree.ts`, `underKeyboard`). An innermost node taller than half the screen is
+  left out.
 - iOS takes no `deny` for location: Maestro 2.13 throws on it, so `location: deny` is sent to
   `xcrun simctl privacy` as `never` (and `allow` as `always`).
 - Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the

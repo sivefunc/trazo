@@ -174,3 +174,26 @@ test('underKeyboard: the box around the keyboard keys, not its window frame', ()
   assert.equal(underKeyboard(screen('ios', [moved, ...iosKeyboard]), '0'), undefined)
   assert.equal(underKeyboard(screen('ios', iosKeyboard), go), undefined)
 })
+
+// Silent if wrong: one stray keyboard node stretches the box over the whole screen, and every tap
+// after typing waits 5 s and fails.
+test('underKeyboard: a keyboard node taller than half the screen is no key', () => {
+  const go = { id: 'go' }
+  // While the keyboard comes in or goes out: the full-screen frame, with no keys in it, beside them.
+  const leaving = {
+    ...androidKeyboard,
+    c: [...androidKeyboard.c, latin('0_resource_name_obfuscated', b(0, 136, 1080, 2264))],
+  }
+  assert.equal(underKeyboard(screen('android', [button(1339), leaving]), go), false)
+  assert.equal(underKeyboard(screen('android', [button(1700), leaving]), go), true)
+  // The frame alone, under the inputArea: no keyboard.
+  const frameOnly = {
+    rid: 'android:id/inputArea',
+    b: b(0, 136, 1080, 2264),
+    c: [latin('0_resource_name_obfuscated', b(0, 136, 1080, 2264))],
+  }
+  assert.equal(underKeyboard(screen('android', [button(1339), frameOnly]), go), false)
+  // On iOS the whole keyboard is one node (inputView, 302 of 874): it still counts.
+  const iosButton = { rid: 'go', txt: 'Go', b: b(21, 772, 360, 56) }
+  assert.equal(underKeyboard(screen('ios', [iosButton, iosKeyboard[0]]), go), true)
+})
