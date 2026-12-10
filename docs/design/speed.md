@@ -116,7 +116,9 @@ steps:
     runs it in full, even when that flow then fails before reaching it (its steps read `not run`); the later
     flows take the shortcut.
   - **What counts as a use.** Only a `use:` that has steps on the run's platform after `only:`. A `from:` cut
-    inside `sign-in` is not a use: it does not count as the first. Nested `use:` steps are decided from the
+    inside `sign-in` is not a use: it does not count as the first. A cut on the last step `sign-in` has on the
+    platform (`from: pay@home`, `home` the last screen of `sign-in`) leaves the `use:` whole: it is a use like
+    any other, takes the shortcut, counts for `once` and writes the same log lines. Nested `use:` steps are decided from the
     outside in: when the outer one takes its shortcut, the ones inside it are never met.
   - **The log lines** follow the flow's `flow <name>: N steps on <platform>` line. The step counts are of each
     flow on the platform, without shortcuts inside them, and one step reads `1 step`. The line for a platform

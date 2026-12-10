@@ -83,7 +83,8 @@ export class Shortcuts {
  * with every `use:` step replaced by that flow's steps, then without the steps whose `only:`
  * excludes the platform. A step inlined by `use:` keeps only the platforms both it and the
  * `use:` step allow. With `shortcuts`, a `use:` included whole, in this flow or in what it pulls
- * in, can run its flow's shortcut instead; one the `from:` screen is inside runs its own steps.
+ * in, can run its flow's shortcut instead; one the `from:` screen is inside runs its own steps. A
+ * `from:` screen on the used flow's last step on the platform leaves the `use:` whole.
  */
 export function resolve(
   flowName: string,
@@ -101,6 +102,7 @@ export function resolve(
 }
 
 const runsOn = (it: Item, platform: Platform) => it.only === undefined || it.only.includes(platform)
+const count = (items: Item[], platform: Platform) => items.filter((it) => runsOn(it, platform)).length
 
 interface Ctx {
   flows: Map<string, Flow>
@@ -162,11 +164,18 @@ function expand(
       if (reaches(out.slice(-1))) return { items: out, reached: true }
       continue
     }
-    const used = expand(step.use, plain, next, until, only)
-    if (used.reached) {
-      // The screen is inside the used flow: its own steps up to it, never its shortcut.
-      out.push(...(ctx.shortcuts ? expand(step.use, ctx, next, until, only) : used).items)
-      return { items: out, reached: true }
+    let used = expand(step.use, plain, next, until, only)
+    const reached = used.reached
+    if (reached) {
+      // A cut on the used flow's last step on the platform leaves the `use:` whole: it is a use
+      // like any other. A cut before it is inside the used flow: its own steps up to it, never
+      // its shortcut.
+      const whole = ctx.shortcuts && expand(step.use, plain, next, undefined, only)
+      if (!whole || count(used.items, ctx.platform) < count(whole.items, ctx.platform)) {
+        out.push(...(ctx.shortcuts ? expand(step.use, ctx, next, until, only) : used).items)
+        return { items: out, reached: true }
+      }
+      used = whole
     }
     // Included whole: a shortcut can stand in for it, where it runs at all.
     const runs = used.items.some((it) => runsOn(it, ctx.platform))
@@ -176,6 +185,8 @@ function expand(
         ? used.items
         : expand(pick, ctx, next, undefined, only).items),
     )
+    // The shortcut ends on the same screen as the flow it stands in for (validate checks it).
+    if (reached) return { items: out, reached: true }
   }
   return { items: out, reached: false }
 }

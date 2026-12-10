@@ -184,6 +184,36 @@ test('from: a parent whose use: is whole takes the shortcut; a cut inside the us
   assert.deepEqual(once.take(), [])
 })
 
+// Silent if wrong: the flows that start from a parent's signed-in screen always sign in in full,
+// with no line in the log, and never count as the first under `once`.
+test('from: a cut on the last screen of the used flow is a whole use: shortcut, notes and `once`', () => {
+  const all = shortcutFlows()
+  all.set('at-home', flow('at-home', [step({ screen: 'menu' })], 'pay@home'))
+  const always = new Shortcuts(all, 'ios', 'always')
+  assert.deepEqual(
+    resolve('at-home', all, 'ios', always).map((s) => `${s.flow}:${s.screen ?? '-'}`),
+    ['pay:cart', 'sign-in-quick:-', 'sign-in-quick:home', 'at-home:menu'],
+  )
+  assert.deepEqual(always.take(), [
+    'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
+  ])
+  // Under `once` it is the first use: in full, and the next one takes the shortcut.
+  const r = runOrder('once', ['at-home', 'send'], all)
+  assert.deepEqual(r.flows, ['pay sign-in at-home', 'sign-in-quick send'])
+  assert.deepEqual(r.notes, [
+    'use: sign-in in full (the first in this run; later ones take sign-in-quick)',
+    'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
+  ])
+  // Without shortcuts the cut runs the flow's own steps, as before.
+  assert.deepEqual(screens('at-home', all), [
+    '1:pay:cart',
+    '2:sign-in:welcome',
+    '3:sign-in:pin',
+    '4:sign-in:home',
+    '5:at-home:menu',
+  ])
+})
+
 test('a shortcut with no steps on the platform is not taken, and the notes say so once', () => {
   const all = shortcutFlows()
   all.set('sign-in-quick', {
