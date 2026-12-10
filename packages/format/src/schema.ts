@@ -168,6 +168,7 @@ const stepKeys = {
     additionalProperties: false,
   },
   run: { type: 'string', minLength: 1 },
+  note: { type: 'string', minLength: 1, maxLength: 200 },
   expect: { type: 'array', items: expectation, minItems: 1 },
   save: {
     type: 'object',

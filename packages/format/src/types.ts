@@ -67,6 +67,9 @@ export interface Step {
     wait?: number
   }
   run?: string // backend only: a shell command, run from the config's folder
+  // One plain sentence on what the step does, for a person reading the viewer: a backend step has no screen to
+  // show it, so its marker says this (and the request it made).
+  note?: string
   expect?: Expect[]
   save?: Record<string, SaveSource>
   landmarks?: Selector[] // must be on the screen after the step (spec 6.4, arrival check)
