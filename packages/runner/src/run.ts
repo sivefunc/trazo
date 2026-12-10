@@ -50,13 +50,14 @@ export interface StepRecord {
   result: StepOutcome
   ms: number
   error?: string
-  url?: string
+  url?: string // a site's address after the step; a backend step's request (`GET /path`, `run: <command>`)
   image?: string
   tree?: string
   masks?: [x: number, y: number, w: number, h: number][] // image pixels, from the step's `mask:`
   replaces?: string[]
   status?: CaptureStatus // what the capture shows; left out when `ok`
   captured?: false // the step says `capture: false`: no tree and no screenshot were taken
+  note?: string // the step's `note:`
 }
 
 export type FlowOutcome = 'ok' | 'failed' | 'interrupted'
@@ -486,6 +487,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         }
         if (step.screen !== undefined) record.screen = step.screen
         if (step.replaces?.length) record.replaces = step.replaces
+        if (step.note !== undefined) record.note = step.note
         // Marked before it runs: a `capture: false` step after a failure stays "not captured".
         if (step.capture === false) record.captured = false
         stepNow = { record, keep }
@@ -509,6 +511,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         }
 
         if (filled && target.kind === 'backend') {
+          // What the step asked, its values filled and its secrets hidden: a backend step has no screen, so this is
+          // what the viewer shows for it.
+          record.url = hide(
+            filled.call ? `${filled.call.method} ${filled.call.path}` : `run: ${filled.run ?? ''}`,
+          )
           const r = await runBackend(filled, target, config.dir)
           if (!r.ok) fail(r.error ?? 'The backend step failed.')
           for (const [key, src] of Object.entries(filled.save ?? {})) {

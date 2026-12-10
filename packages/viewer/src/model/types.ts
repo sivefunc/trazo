@@ -129,6 +129,8 @@ export interface VisitItem {
   error?: string
   status?: string // when not `ok`
   notCaptured?: true // the step says `capture: false`: no image, on purpose
+  request?: string // a backend step's request (`GET /path`, `run: <command>`); absent in runs from before it was kept
+  note?: string // the step's `note:`
 }
 
 /** One flow in one run, every step in order. `profile` is the run's app profile. */

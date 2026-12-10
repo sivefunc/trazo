@@ -40,6 +40,7 @@ interface StepRaw {
   replaces: string | null
   status: string | null
   captured: number | null // 0: the step says `capture: false`
+  note: string | null
 }
 
 const WORD: Record<string, string> = { ios: 'iOS', android: 'Android', web: 'Web', site: 'Site' }
@@ -166,7 +167,7 @@ async function fromDb(
       `SELECT f.run AS run, f.id AS flowRun, f.flow AS runFlow, s.idx, s.target, s.platform,
               s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
               ${opt('masks')} AS masks, ${opt('replaces')} AS replaces, ${opt('status')} AS status,
-              ${opt('captured')} AS captured
+              ${opt('captured')} AS captured, ${opt('note')} AS note
        FROM steps s JOIN flow_runs f ON f.id = s.flow_run JOIN runs r ON r.id = f.run
        ORDER BY r.started, r.id, f.id, s.idx`,
     )
@@ -240,6 +241,8 @@ async function fromDb(
       ...(s.error ? { error: s.error } : {}),
       ...(s.status ? { status: s.status } : {}),
       ...(s.captured === 0 ? { notCaptured: true as const } : {}),
+      ...(s.platform === 'backend' && s.url ? { request: s.url } : {}),
+      ...(s.note ? { note: s.note } : {}),
     })
     if (s.profile && !profiles.has(s.profile))
       profiles.set(s.profile, profilePlatform(s.profile, s.platform))

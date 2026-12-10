@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS steps (
   screen TEXT, -- NULL for a step that names no screen
   image TEXT,
   tree TEXT,
-  url TEXT,
+  url TEXT, -- a site's address after the step; for a backend step, the request (`GET /path`, `run: <command>`)
   result TEXT NOT NULL, -- ok | failed | not-run
   ms INTEGER NOT NULL,
   error TEXT,
@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS steps (
   replaces TEXT, -- JSON: the step's `replaces:` screen names
   status TEXT, -- what the capture shows: NULL is ok; empty-state | loading | error | auth-wall | not-found
   captured INTEGER, -- 0: the step says `capture: false`, so it has no image or tree on purpose; NULL otherwise
+  note TEXT, -- the step's `note:` (one sentence for the viewer); NULL when it has none
   PRIMARY KEY (flow_run, idx)
 );
 
