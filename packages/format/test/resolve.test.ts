@@ -235,9 +235,16 @@ test('shortcuts: never holds only in the flow that is run, not in one that pulls
   const all = shortcutFlows()
   all.set('sign-in-test', flow('sign-in-test', [step({ use: 'sign-in', shortcuts: 'never' })]))
   all.set('after-test', flow('after-test', [step({ screen: 'menu' })], 'sign-in-test@home'))
-  all.set('wraps-test', flow('wraps-test', [step({ use: 'sign-in-test' }), step({ screen: 'menu' })]))
+  all.set(
+    'wraps-test',
+    flow('wraps-test', [step({ use: 'sign-in-test' }), step({ screen: 'menu' })]),
+  )
   const always = runOrder('always', ['after-test', 'wraps-test', 'sign-in-test'], all)
-  assert.deepEqual(always.flows, ['sign-in-quick after-test', 'sign-in-quick wraps-test', 'sign-in'])
+  assert.deepEqual(always.flows, [
+    'sign-in-quick after-test',
+    'sign-in-quick wraps-test',
+    'sign-in',
+  ])
   assert.deepEqual(always.notes, [
     'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
     'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',

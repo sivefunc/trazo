@@ -255,7 +255,10 @@ test('a flow none of whose own steps runs on the platform is skipped, not passed
     ['base'],
   )
   assert.equal(r.result, 'ok')
-  assert.match(readFileSync(join(r.runDir, 'run.log'), 'utf8'), /flow phone: skipped, none of its own steps runs on web/)
+  assert.match(
+    readFileSync(join(r.runDir, 'run.log'), 'utf8'),
+    /flow phone: skipped, none of its own steps runs on web/,
+  )
 })
 
 test('a run that throws partway is failed, with the error on its flow and step', async () => {
@@ -651,7 +654,12 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   store.createRun = (r) => {
     speed = r.speed
   }
-  const speedProfile = { name: 'fast', shortcuts: 'once', animations: 'off', settle: 'quick' } as const
+  const speedProfile = {
+    name: 'fast',
+    shortcuts: 'once',
+    animations: 'off',
+    settle: 'quick',
+  } as const
   const r = await run({
     ...quick,
     config,
@@ -673,9 +681,15 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   assert.equal(speed, 'fast')
   assert.deepEqual(given, { animations: 'off', settle: 'quick' })
   const log = readFileSync(join(r.runDir, 'run.log'), 'utf8')
-  assert.match(log.split('\n')[0] ?? '', /speed fast: shortcuts once, animations off, settle quick$/)
+  assert.match(
+    log.split('\n')[0] ?? '',
+    /speed fast: shortcuts once, animations off, settle quick$/,
+  )
   assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
-  assert.equal(log.match(/use: sign-in through the shortcut sign-in-quick \(1 step instead of 2\)/g)?.length, 2)
+  assert.equal(
+    log.match(/use: sign-in through the shortcut sign-in-quick \(1 step instead of 2\)/g)?.length,
+    2,
+  )
 })
 
 test('a flow with needs: is refused before anything starts, naming the flows that run it', async () => {
@@ -692,7 +706,7 @@ test('a flow with needs: is refused before anything starts, naming the flows tha
     'dashboard': `needs: [account]\nsteps:\n  - use: signin\n`,
     'app-home': `steps:\n  - use: signin\n`,
     'app-profile': `steps:\n  - use: dashboard\n`,
-    'later': `from: signin@home\nsteps:\n${step('next')}`,
+    later: `from: signin@home\nsteps:\n${step('next')}`,
   }
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), `name: ${name}\ntitle: ${name}\n${body}`)
@@ -711,7 +725,10 @@ test('a flow with needs: is refused before anything starts, naming the flows tha
   )
   await assert.rejects(
     run({ ...quick, config, flows: ['signin-shortcut'], providers: fakeProvider(), store }),
-    { message: /^`signin-shortcut` needs `account` from a flow that uses it; run one of those: app-home, app-profile, later\.$/ },
+    {
+      message:
+        /^`signin-shortcut` needs `account` from a flow that uses it; run one of those: app-home, app-profile, later\.$/,
+    },
   )
   assert.equal(created, false)
 })
