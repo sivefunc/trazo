@@ -497,9 +497,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         }
 
         const started = Date.now()
+        // The provider's `caveat` (a tap it could not check first) goes with any failure of the step.
+        let caveat: string | undefined
         const fail = (error: string) => {
           record.result = 'failed'
-          record.error = hide(error)
+          record.error = hide(caveat === undefined ? error : `${error} ${caveat}`)
           failed = true
         }
         let filled: ResolvedStep | undefined
@@ -543,6 +545,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               // The replay file never sees a secret: the step as it ran, its secrets hidden.
               open.ran.at(-1)?.push(maskDeep(filled, secrets))
               r = await session.step(filled, {})
+              caveat = r.caveat
             } catch (e) {
               r = { ok: false, error: message(e), ms: Date.now() - started }
             }

@@ -16,7 +16,8 @@ import type { PhonePlatform } from './compile.ts'
 const exec = promisify(execFile)
 const BUFFER = 64 * 1024 * 1024
 
-async function out(cmd: string, args: string[], timeout = 60_000): Promise<string> {
+/** Runs a program on this machine (`xcrun`, `adb`) and returns what it printed. */
+export async function out(cmd: string, args: string[], timeout = 60_000): Promise<string> {
   const { stdout } = await exec(cmd, args, { timeout, maxBuffer: BUFFER })
   return stdout
 }

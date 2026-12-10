@@ -3,8 +3,8 @@
 // screenshot from the device itself.
 
 import { createHash } from 'node:crypto'
-import { constants, copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises'
-import { basename, join, resolve as resolvePath } from 'node:path'
+import { constants, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { FlowPermissions, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
   type ElementNode,
@@ -40,6 +40,7 @@ import {
   iosStatusBarHolds,
   leftFile,
   onMyIPhone,
+  out,
   prepare,
   putBackLeft,
   resetKeychain,
@@ -98,6 +99,8 @@ export function maestroProvider(): Provider {
           'upload',
           'wait',
           'open',
+          'notify',
+          'tapNotification',
         ],
         selectors: ['text', 'id'],
       }
@@ -183,6 +186,8 @@ export interface Setup {
   quick?: boolean // `settle: quick`: every tap waits less for the screen to settle (speed spec 3.4)
   now?: () => number // ms; tests pass a clock
   sleep?: (ms: number) => Promise<void> // tests pass one that moves their clock
+  /** Runs a program on this machine (`xcrun`, `adb`) and returns its output; tests pass a fake. */
+  exec?: (cmd: string, args: string[]) => Promise<string>
 }
 
 /**
@@ -208,6 +213,29 @@ export const KEYBOARD_READ_MS = 250
 export const OPEN_IN_WAIT_MS = 2000
 /** How often the screen is read for it, in ms: each read is a round trip to the device. */
 export const OPEN_IN_READ_MS = 200
+
+/**
+ * How long `tapNotification` on iOS lets the banner drop after the push before it taps its place,
+ * in ms. The banner shows for about 5 s and a Maestro `run` with one tap takes about 3.1 s on iOS
+ * (2026-12-10, iOS 27.2 simulator): a longer wait risks tapping after it went.
+ */
+export const BANNER_SETTLE_MS = 700
+
+/** How long `notify` on Android waits for the app to post the notification, in ms. */
+export const POST_WAIT_MS = 10000
+/** How long `notify` with `app: closed` waits on Android for the app's process to die, in ms. */
+export const KILL_WAIT_MS = 3000
+/** How often the device is asked meanwhile, in ms. */
+export const DEVICE_POLL_MS = 250
+
+/**
+ * The notifications of `appId` that Android shows now: the `NotificationRecord` lines of
+ * `dumpsys notification` for that package.
+ */
+export function postedCount(dumpsys: string, appId: string): number {
+  const pkg = new RegExp(`\\bpkg=${appId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`)
+  return dumpsys.split('\n').filter((l) => l.includes('NotificationRecord(') && pkg.test(l)).length
+}
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
 const notFound = (message: string) =>
@@ -253,6 +281,11 @@ export class PhoneSession implements Session {
   private typing = false
   private now: () => number
   private sleep: (ms: number) => Promise<void>
+  private exec: (cmd: string, args: string[]) => Promise<string>
+  /** Notification payloads written so far (`<runDir>/notifications/<n>.apns`), for unique names. */
+  private notices = 0
+  /** When the last iOS notification was pushed (`now()`), for the banner's tap. */
+  private pushed: number | undefined
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
@@ -260,8 +293,10 @@ export class PhoneSession implements Session {
     this.profile = setup.profile
     this.now = setup.now ?? Date.now
     this.sleep = setup.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+    this.exec = setup.exec ?? ((cmd, args) => out(cmd, args))
     this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
+    if (setup.target.notificationLink) this.ctx.notificationLink = setup.target.notificationLink
     // The replay file compiles with the same context, so it taps as the run did.
     if (setup.quick) this.ctx.quick = true
   }
@@ -292,10 +327,16 @@ export class PhoneSession implements Session {
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
     const started = Date.now()
-    const done = (error?: string): StepResult =>
-      error === undefined
-        ? { ok: true, ms: Date.now() - started }
-        : { ok: false, error, ms: Date.now() - started }
+    // Said with any failure of the step after an iOS `tapNotification`, the runner's checks too.
+    let caveat: string | undefined
+    const done = (error?: string): StepResult => {
+      const r: StepResult =
+        error === undefined
+          ? { ok: true, ms: Date.now() - started }
+          : { ok: false, error, ms: Date.now() - started }
+      if (caveat !== undefined) r.caveat = caveat
+      return r
+    }
     // `capture: false` (spec 6.4): what the screen shows is kept nowhere, so no error quotes it.
     const kept = step.capture !== false
     let pieces: Piece[]
@@ -428,6 +469,14 @@ export class PhoneSession implements Session {
       } else if (p.kind === 'place') {
         const why = await this.place(p.file, p.timeout, p.push)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+      } else if (p.kind === 'notify') {
+        const why = await this.notify(p)
+        if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+      } else if (p.kind === 'tapNotification') {
+        if (this.setup.platform === 'ios')
+          caveat = `On iOS Trazo taps the notification's banner by its place, without seeing it first: the notification "${p.text}" may not have been shown, or its banner was gone before the tap.`
+        const why = await this.tapNotification(p)
+        if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else if (p.kind === 'openIn') {
         // The answer joins the next call. A screen that cannot be read gets Maestro's own
         // conditional answer, slow when the alert is absent, so the app is never left behind it.
@@ -479,6 +528,116 @@ export class PhoneSession implements Session {
     }
     this.markText(step, i)
     return undefined
+  }
+
+  /**
+   * `notify`: the app leaves the screen as `app` says, then the notification arrives. Returns why
+   * not, or undefined. Never `am force-stop` on Android: it also removes the app's notifications.
+   */
+  private async notify(p: Extract<Piece, { kind: 'notify' }>): Promise<string | undefined> {
+    const { platform, device, appId, runDir } = this.setup
+    this.typing = false // the app leaves the screen, and its keyboard with it
+    if (platform === 'ios') {
+      // To the background with the home key; closed: its process ended (`simctl terminate`).
+      if (p.app === 'background') {
+        const failed = await this.run([{ pressKey: 'home' }]).then(
+          () => undefined,
+          (e: unknown) => `the home key: ${firstLine(e)}`,
+        )
+        if (failed) return failed
+      } else {
+        const failed = await this.exec('xcrun', ['simctl', 'terminate', device, appId]).then(
+          () => undefined,
+          (e: unknown) =>
+            // Not running is closed already.
+            /found nothing to terminate/i.test(String(e))
+              ? undefined
+              : `\`xcrun simctl terminate\` failed: ${firstLine(e)}`,
+        )
+        if (failed) return failed
+      }
+      const file = join(runDir, 'notifications', `${++this.notices}.apns`)
+      try {
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(file, p.payload)
+        await this.exec('xcrun', ['simctl', 'push', device, appId, file])
+      } catch (e) {
+        return `\`xcrun simctl push\` failed: ${firstLine(e)}`
+      }
+      this.pushed = this.now()
+      return undefined
+    }
+    // Android: the app posts the notification itself, from its test-only link.
+    const shell = (command: string) => this.exec('adb', ['-s', device, 'shell', command])
+    const count = async () => postedCount(await shell('dumpsys notification --noredact'), appId)
+    let before: number
+    try {
+      before = await count()
+      await this.run([{ openLink: p.link }])
+    } catch (e) {
+      return firstLine(e)
+    }
+    const until = this.now() + POST_WAIT_MS
+    for (;;) {
+      const now = await count().catch(() => before)
+      if (now > before) break
+      if (this.now() >= until)
+        return `the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened (\`dumpsys notification\` shows ${now} of ${appId}, as before).`
+      await this.sleep(DEVICE_POLL_MS)
+    }
+    try {
+      await this.run([{ pressKey: 'home' }])
+    } catch (e) {
+      return `the home key: ${firstLine(e)}`
+    }
+    if (p.app === 'background') return undefined
+    // `am kill` ends a process in the background and leaves its notifications, as when the system
+    // reclaims it.
+    try {
+      await shell(`am kill ${appId}`)
+    } catch (e) {
+      return `\`am kill ${appId}\` failed: ${firstLine(e)}`
+    }
+    const dead = this.now() + KILL_WAIT_MS
+    for (;;) {
+      const pid = (await shell(`pidof ${appId} || true`).catch(() => '?')).trim()
+      if (pid === '') return undefined
+      if (this.now() >= dead)
+        return `${appId} was still running ${KILL_WAIT_MS / 1000} s after \`am kill\` (pid ${pid}), so the app is not closed.`
+      await this.sleep(DEVICE_POLL_MS)
+    }
+  }
+
+  /**
+   * `tapNotification`. iOS: the banner's place, as soon as it has dropped after the push. Android:
+   * the notification shade opened, then the notification by its text. The app comes to the front,
+   * perhaps started anew: no keyboard, and the device prep again. Returns why not, or undefined.
+   */
+  private async tapNotification(
+    p: Extract<Piece, { kind: 'tapNotification' }>,
+  ): Promise<string | undefined> {
+    const { platform, device } = this.setup
+    if (platform === 'ios') {
+      const wait = this.pushed === undefined ? 0 : BANNER_SETTLE_MS - (this.now() - this.pushed)
+      if (wait > 0) await this.sleep(wait)
+      this.pushed = undefined
+    } else {
+      try {
+        await this.exec('adb', ['-s', device, 'shell', 'cmd statusbar expand-notifications'])
+      } catch (e) {
+        return `the notification shade did not open: ${firstLine(e)}`
+      }
+    }
+    let failed: string | undefined
+    try {
+      await this.run(p.commands)
+    } catch (e) {
+      const message = firstLine(e)
+      failed = p.hint && notFound(message) ? `${p.hint} Maestro said: ${message}` : message
+    }
+    this.typing = false
+    await this.setup.prep.again()
+    return failed
   }
 
   /**

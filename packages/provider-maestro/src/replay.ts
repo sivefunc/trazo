@@ -16,6 +16,7 @@ import {
   flowYaml,
   isPhoto,
   launchApp,
+  type Piece,
 } from './compile.ts'
 import { filesGroupsCommand, keychainReset, LOCAL_STORAGE_GROUP } from './device.ts'
 
@@ -71,6 +72,15 @@ export function replayFlow(
         // The run read the screen for «Open in …?»; a file run by hand answers it with Maestro's
         // own condition, which waits up to 7 s when the alert does not show. A replay is not timed.
         else if (p.kind === 'openIn') add(...p.commands)
+        // Maestro alone cannot deliver a notification, nor open Android's shade: said where it was.
+        else if (p.kind === 'notify') {
+          cut(`${step.flow}, step ${step.index}: ${notified(p, appId, ctx.platform, device)}`)
+          cut()
+        } else if (p.kind === 'tapNotification') {
+          cut(`${step.flow}, step ${step.index}: ${tapped(p, ctx.platform, device)}`)
+          add(...p.commands)
+          cut()
+        }
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
           add({
@@ -145,6 +155,29 @@ export function replayFlow(
     ? `# Typed secrets come from the environment, as in the run: maestro test ${names.map((n) => `-e ${n}=…`).join(' ')} <this file>\n`
     : ''
   return `${reset}${note}${secrets}${yaml}`
+}
+
+/** What the run did for `notify`, which Maestro cannot do: a comment where it did it. */
+function notified(
+  p: Extract<Piece, { kind: 'notify' }>,
+  appId: string,
+  platform: CompileContext['platform'],
+  device: string,
+): string {
+  if (platform === 'ios')
+    return `here the run ${p.app === 'background' ? 'pressed the home key' : `closed the app (xcrun simctl terminate ${device} ${appId})`} and delivered a notification (xcrun simctl push ${device} ${appId} <payload file>), which Maestro cannot: this file does not deliver it.`
+  return `here the run opened the app's notification link (it posts the notification), waited until \`dumpsys notification\` showed it, pressed the home key${p.app === 'closed' ? ` and ended the app's process (adb -s ${device} shell am kill ${appId}; never am force-stop, which removes its notifications)` : ''}. Maestro cannot wait for the notification: this file does not deliver it.`
+}
+
+/** What the run did for `tapNotification` besides its Maestro commands, which follow the comment. */
+function tapped(
+  p: Extract<Piece, { kind: 'tapNotification' }>,
+  platform: CompileContext['platform'],
+  device: string,
+): string {
+  return platform === 'ios'
+    ? `here the run tapped the banner of the notification "${p.text}" by its place, right after the push: run by hand, the banner is likely gone.`
+    : `here the run opened the notification shade (adb -s ${device} shell cmd statusbar expand-notifications) and tapped the notification "${p.text}".`
 }
 
 /** A path as one argument for a POSIX shell. */

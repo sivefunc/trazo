@@ -11,7 +11,7 @@ export interface ProviderInfo {
   name: string // "maestro", "playwright"
   version: string // of the underlying tool
   platforms: Platform[]
-  actions: string[] // action kinds it can run: tap, click, longPress, type, scroll, swipe, back, upload, wait, open
+  actions: string[] // action kinds it can run: tap, click, longPress, type, scroll, swipe, back, upload, wait, open, notify, tapNotification
   selectors: ('text' | 'id')[]
 }
 
@@ -47,6 +47,11 @@ export interface StepResult {
   ms: number
   url?: string // route or URL after the step, when the provider knows it
   log?: string[] // the last log lines
+  /**
+   * What the step did without being able to check it (a notification's banner tapped by its place):
+   * the runner adds it to any failure of the step, its own checks after the step too.
+   */
+  caveat?: string
 }
 
 export interface ReplayFile {

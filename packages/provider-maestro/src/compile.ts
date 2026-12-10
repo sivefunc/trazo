@@ -2,14 +2,15 @@
 // replay file is the same commands one after another.
 
 import { basename, extname, resolve as resolvePath } from 'node:path'
-import type {
-  Action,
-  FlowPermissions,
-  PermissionName,
-  PermissionValue,
-  ResolvedStep,
-  ScreenExpect,
-  Selector,
+import {
+  type Action,
+  type FlowPermissions,
+  isJsonObject,
+  type PermissionName,
+  type PermissionValue,
+  type ResolvedStep,
+  type ScreenExpect,
+  type Selector,
 } from '@trazo/format'
 import { stringify } from 'yaml'
 
@@ -23,6 +24,8 @@ export interface CompileContext {
   media?: (file: string) => string
   /** `settle: quick` (speed spec 3.4): every `tapOn` waits less for the screen to settle. */
   quick?: boolean
+  /** The target's `notificationLink`, for `notify` on Android. */
+  notificationLink?: string
 }
 
 export type Command = string | Record<string, unknown>
@@ -43,6 +46,9 @@ export type Command = string | Record<string, unknown>
  * `touches`: the element an action's tap lands on (`tap`, `click`, `longPress`, the field of a
  * `type`, the element a `swipe` starts on). After typing, the provider waits until the keyboard is
  * off it before the tap (`underKeyboard`).
+ * `notify`: delivering a notification, outside Maestro (`xcrun simctl`, `adb`) but for the home
+ * key and, on Android, the app's link that posts it (`link`). `tapNotification`: tapping it;
+ * `commands` are Maestro's, and on Android the provider first opens the notification shade.
  */
 export type Piece =
   | {
@@ -59,6 +65,8 @@ export type Piece =
   | { kind: 'erase'; what: string; of: Selector }
   | { kind: 'place'; what: string; file: string; timeout: number; push?: string }
   | { kind: 'openIn'; what: string; answer: Command[]; commands: Command[] }
+  | { kind: 'notify'; what: string; payload: string; app: 'background' | 'closed'; link?: string }
+  | { kind: 'tapNotification'; what: string; text: string; commands: Command[]; hint?: string }
 
 export const DEFAULT_TIMEOUT = 15000
 /**
@@ -412,11 +420,73 @@ export function compileStep(step: ResolvedStep, ctx: CompileContext): Piece[] {
   return pieces.map((p) => {
     if (p.kind === 'openIn')
       return { ...p, answer: p.answer.map(quickTaps), commands: p.commands.map(quickTaps) }
+    if (p.kind === 'tapNotification') return { ...p, commands: p.commands.map(quickTaps) }
     if (p.kind !== 'run') return p
     const q: Piece = { ...p, commands: p.commands.map(quickTaps) }
     if (p.fallback) q.fallback = p.fallback.map(quickTaps)
     return q
   })
+}
+
+/**
+ * Where `tapNotification` taps on iOS: the middle of the banner, which drops from the top of the
+ * screen. The banner is not in the tree Maestro reads (iOS 27.2 simulator, Maestro 2.13), so it is
+ * tapped by its place. 10 % of the height is the banner's middle on an iPhone 18 Pro (402×874 pt,
+ * banner centered at 201,90).
+ */
+export const BANNER_POINT = '50%,10%'
+
+/** How long the Android notification shade is looked at for the notification, in ms. */
+export const SHADE_WAIT_MS = 10000
+
+/** The payload as `{payload}` takes it in a `notificationLink`: UTF-8, base64url, no padding. */
+export const linkPayload = (payload: string) => Buffer.from(payload, 'utf8').toString('base64url')
+
+/** `notify` and `tapNotification`, which go outside Maestro in part. Undefined for any other action. */
+function notification(a: Action, i: number, ctx: CompileContext): Piece | undefined {
+  if (typeof a !== 'object') return undefined
+  if ('notify' in a) {
+    const what = `action ${i + 1}, notify (app ${a.notify.app})`
+    const { payload, app } = a.notify
+    if (ctx.platform === 'ios') {
+      if (!isJsonObject(payload))
+        throw new Error(
+          `Action ${i + 1}: on iOS the payload goes to \`xcrun simctl push\`, which takes a JSON object (the APNs body); this one is not.`,
+        )
+      return { kind: 'notify', what, payload, app }
+    }
+    if (!ctx.notificationLink || !ctx.scheme)
+      throw new Error(
+        `Action ${i + 1}: on Android \`notify\` opens the target's \`notificationLink\` through its \`scheme\`; the target needs both.`,
+      )
+    const path = ctx.notificationLink.replaceAll('{payload}', linkPayload(payload))
+    return {
+      kind: 'notify',
+      what,
+      payload,
+      app,
+      link: `${ctx.scheme}://${path.replace(/^\//, '')}`,
+    }
+  }
+  if ('tapNotification' in a) {
+    const text = a.tapNotification
+    const what = `action ${i + 1}, tap the notification "${text}"`
+    if (ctx.platform === 'ios')
+      return { kind: 'tapNotification', what, text, commands: [{ tapOn: { point: BANNER_POINT } }] }
+    // Text that contains it, as Maestro matches the whole value: the shade shows the title alone.
+    const contains = () => ({ text: `.*${escapeRegExp(text)}.*` })
+    return {
+      kind: 'tapNotification',
+      what,
+      text,
+      commands: [
+        { extendedWaitUntil: { visible: contains(), timeout: SHADE_WAIT_MS } },
+        { tapOn: contains() },
+      ],
+      hint: `No notification whose text contains "${text}" showed in the notification shade within ${SHADE_WAIT_MS / 1000} s.`,
+    }
+  }
+  return undefined
 }
 
 function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
@@ -439,6 +509,11 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     const what = `action ${i + 1}, ${actionName(a)}`
     if (typeof a === 'object' && 'upload' in a) {
       pieces.push(...upload(a, what, ctx))
+      continue
+    }
+    const notice = notification(a, i, ctx)
+    if (notice) {
+      pieces.push(notice)
       continue
     }
     let commands: Command[]

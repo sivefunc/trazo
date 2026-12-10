@@ -40,7 +40,8 @@ function project(
   return loadConfig(join(dir, 'flows.config.yaml'))
 }
 
-type Behavior = 'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still' | 'loads'
+type Behavior =
+  'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still' | 'loads' | 'caveat'
 
 /**
  * A session whose screen is the text of the last named step. `behave` says what a step does
@@ -86,6 +87,9 @@ function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = [
       moving = b === 'slides' ? 3 : 0
       forever = b === 'never-still'
       loadsAt = b === 'loads' ? Date.now() + 60 : 0
+      // 'caveat': the step did something it could not check (a banner tapped by its place).
+      if (b === 'caveat')
+        return { ok: true, ms: 1, caveat: 'The notification may not have been shown.' }
       return { ok: true, ms: 1 }
     },
     async screenshot() {
@@ -185,6 +189,16 @@ test('arrival: a landmark that is not on the screen fails the step', async () =>
   assert.deepEqual(brief(steps), [
     '1 start ok',
     '2 form failed: Landed on the wrong screen: "Sign in" is missing.',
+  ])
+})
+
+test("a provider's caveat goes with the runner's own failure of the step", async () => {
+  const config = project({ f: [step('form', '    landmarks: [Sign in]\n')] })
+  const { store, steps } = fakeStore()
+  await run({ ...quick, config, flows: ['f'], providers: fakeProvider({ 'f:2': 'caveat' }), store })
+  assert.deepEqual(brief(steps), [
+    '1 start ok',
+    '2 form failed: Landed on the wrong screen: "Sign in" is missing. The notification may not have been shown.',
   ])
 })
 
