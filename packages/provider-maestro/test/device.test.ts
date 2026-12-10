@@ -176,3 +176,51 @@ test("finds the Files app's local storage in simctl's list of its groups", () =>
   assert.equal(localStorageOf(groups), '/sims/A/data/Containers/Shared/AppGroup/1111')
   assert.equal(localStorageOf('group.com.apple.Documents\t/x\n'), undefined)
 })
+
+// Silent if wrong: with the simulator shown in a window, iOS keeps its keyboard shrunk, a field
+// keeps its focus after a tap elsewhere, and the flow waits out its timeout on a check that never ran.
+test('iOS prep shows the keyboard whatever keyboard is connected, and restore puts it back', async () => {
+  const xcrunCalls = join(dir, 'xcrun-calls')
+  writeFileSync(
+    join(dir, 'xcrun'),
+    `#!/bin/sh
+echo "$*" >> "${xcrunCalls}"
+if [ "$4" = defaults ] && [ "$5" = read ]; then
+  if [ -f "${dir}/kbd" ]; then cat "${dir}/kbd"; exit 0; fi
+  echo "The domain/default pair does not exist" >&2; exit 1
+fi
+`,
+  )
+  chmodSync(join(dir, 'xcrun'), 0o755)
+  const defaults = (line: string) => line.split(' ').slice(3).join(' ')
+  const run = async (kbd: string | null) => {
+    writeFileSync(xcrunCalls, '')
+    if (kbd === null) rmSync(join(dir, 'kbd'), { force: true })
+    else writeFileSync(join(dir, 'kbd'), `${kbd}\n`)
+    const saved: Saved = {}
+    await prepare('ios', 'SIM-1', saved)
+    await prepare('ios', 'SIM-1', saved) // after a relaunch: the value from before the first run stays
+    await restore('ios', 'SIM-1', saved)
+    return {
+      saved,
+      calls: readFileSync(xcrunCalls, 'utf8')
+        .trim()
+        .split('\n')
+        .filter((l) => l.includes('defaults')),
+    }
+  }
+  const on = await run('1')
+  assert.deepEqual(on.saved, { keyboardMinimization: '1' })
+  assert.deepEqual(on.calls.map(defaults), [
+    'defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled',
+    'defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO',
+    'defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO',
+    'defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool YES',
+  ])
+  const unset = await run(null)
+  assert.deepEqual(unset.saved, { keyboardMinimization: null })
+  assert.equal(
+    defaults(unset.calls.at(-1) ?? ''),
+    'defaults delete com.apple.keyboard.preferences AutomaticMinimizationEnabled',
+  )
+})

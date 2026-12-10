@@ -123,11 +123,27 @@ export const PICKER_APPS = [
   'com.android.providers.media.module',
 ] as const
 
+/**
+ * The iOS keyboard preference `prepare` turns off. A window that shows the simulator (Simulator,
+ * or Xcode's device window) connects the Mac's keyboard to it as a hardware keyboard, and iOS then
+ * shrinks its own keyboard to the bar above it, and keeps doing so after the window closes and
+ * the simulator restarts. A field then keeps its focus after a tap elsewhere, which on a phone
+ * would close the keyboard, so what an app does when a field is left never happens (2026-12-10: a
+ * phone number was never checked, and each flow that typed it waited out its timeout). Off, iOS
+ * shows its keyboard whatever keyboard is connected.
+ */
+const IOS_KEYBOARD_MINIMIZATION = ['com.apple.keyboard.preferences', 'AutomaticMinimizationEnabled']
+
 /** What `prepare` found before it changed a setting (null: it was not set), to put back. */
 export type Saved = Partial<Record<(typeof ANDROID_SETTINGS)[number], string | null>> & {
   /** Each picker app's own languages before `prepare` ('': none, it follows the device's). */
   pickerLocales?: Record<string, string>
+  /** iOS: the keyboard minimization as `defaults read` printed it ('1' or '0'); null: not set. */
+  keyboardMinimization?: string | null
 }
+
+/** `simctl spawn <udid> defaults …`: the defaults inside the simulator, not the Mac's. */
+const simDefaults = (udid: string, args: string[]) => ['simctl', 'spawn', udid, 'defaults', ...args]
 
 /**
  * An app's own languages from `cmd locale get-app-locales` ("… are [es-ES,en-US]"); undefined
@@ -164,6 +180,15 @@ export async function prepare(
       '--wifiBars',
       '3',
     ])
+    if (!('keyboardMinimization' in saved))
+      saved.keyboardMinimization = await out(
+        'xcrun',
+        simDefaults(device, ['read', ...IOS_KEYBOARD_MINIMIZATION]),
+      ).then(
+        (now) => now.trim(),
+        () => null, // `defaults read` fails when the key is not set
+      )
+    await out('xcrun', simDefaults(device, ['write', ...IOS_KEYBOARD_MINIMIZATION, '-bool', 'NO']))
     return
   }
   // Run again (after a relaunch), it changes the settings again but keeps the values from before
@@ -223,11 +248,22 @@ export async function restore(
   device: string,
   saved: Saved = {},
 ): Promise<void> {
+  const errors: string[] = []
   if (platform === 'ios') {
-    await out('xcrun', ['simctl', 'status_bar', device, 'clear'])
+    await out('xcrun', ['simctl', 'status_bar', device, 'clear']).catch((e: unknown) =>
+      errors.push(String(e)),
+    )
+    if ('keyboardMinimization' in saved) {
+      const was = saved.keyboardMinimization
+      const args =
+        was === null || was === undefined
+          ? ['delete', ...IOS_KEYBOARD_MINIMIZATION]
+          : ['write', ...IOS_KEYBOARD_MINIMIZATION, '-bool', was === '0' ? 'NO' : 'YES']
+      await out('xcrun', simDefaults(device, args)).catch((e: unknown) => errors.push(String(e)))
+    }
+    if (errors.length > 0) throw new Error(errors.join('; '))
     return
   }
-  const errors: string[] = []
   await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
   for (const key of ANDROID_SETTINGS) {
     if (!(key in saved)) continue
