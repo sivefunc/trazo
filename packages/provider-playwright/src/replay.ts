@@ -19,6 +19,7 @@ export interface ReplaySetup {
   viewport: { width: number; height: number }
   mobile: boolean
   configDir: string
+  reducedMotion?: boolean // the run's `animations: off`
 }
 
 const j = (v: unknown) => JSON.stringify(v)
@@ -180,7 +181,7 @@ async function textEquals(locator, want, timeout) {
 ${passwordHelpers}
 async function relaunch() {
   await context?.close()
-  context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''} })
+  context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''}${setup.reducedMotion ? ", reducedMotion: 'reduce'" : ''} })
   context.setDefaultTimeout(15000)
   page = await context.newPage()
   await page.goto(base)

@@ -147,6 +147,8 @@ class WebSession implements Session {
     this.context = await this.browser.newContext({
       viewport: this.viewport,
       ...(this.mobile ? { deviceScaleFactor: 2, isMobile: true } : {}),
+      // `animations: off` (speed spec 3.3): the page sees `prefers-reduced-motion: reduce`.
+      ...(this.opts.speed?.animations === 'off' ? { reducedMotion: 'reduce' as const } : {}),
     })
     this.context.setDefaultTimeout(DEFAULT_TIMEOUT)
     if (this.opts.network) await this.fence(this.context, this.opts.network.allow)
@@ -387,6 +389,7 @@ class WebSession implements Session {
         viewport: this.viewport,
         mobile: this.mobile,
         configDir: this.opts.configDir,
+        reducedMotion: this.opts.speed?.animations === 'off',
       }),
     }
   }
