@@ -138,7 +138,9 @@ export function hookTitle(s: HookStep, flowTitle: string): string {
   const how = s.result === 'ok' ? '' : ` · ${s.result}`
   return `Step ${s.step} · ${what}${how} · in “${flowTitle}”`
 }
-/* A backend step between two screens of a flow → a small marker on the arrow between them */
+/* A backend step between two screens of a flow → a small marker on the arrow between them. Every flow's
+   markers are kept: the whole map shows the first few on a shared arrow, a flow's strip only its own. */
+export const HOOKS_ON_SHARED_ARROW = 3
 export function hooksAt(run: number, pk: ProfKey) {
   const out = new Map<string, Mark[]>()
   for (const f of FLOWS)
@@ -146,7 +148,7 @@ export function hooksAt(run: number, pk: ProfKey) {
       const arr = out.get(k) ?? []
       for (const s of steps) {
         const title = hookTitle(s, f.title)
-        if (arr.length < 3 && !arr.some((m) => m.title === title))
+        if (!arr.some((m) => m.title === title))
           arr.push({ kind: 'hook', sys: s.target, title, hook: { ...s, flow: f.id } })
       }
       out.set(k, arr)
@@ -280,7 +282,7 @@ function sceneFrom(m: Model, L: LayoutOut, edges: LEdge[]): Scene {
       pts,
       key,
       base,
-      marks: base === 'goneln' ? undefined : m.hooks.get(key),
+      marks: base === 'goneln' ? undefined : m.hooks.get(key)?.slice(0, HOOKS_ON_SHARED_ARROW),
     })
   })
   /* merge funnel and split fork */
@@ -522,7 +524,8 @@ export function buildStrips(
           d = dimFor(it.n, it.ghost, it.cls)
         let marks: Mark[] | undefined
         if (prev && !prev.ghost && !it.ghost) {
-          marks = [...(m.hooks.get(`${prev.n}>${it.n}`) || [])]
+          // only this flow's own backend steps: another flow on the same arrow is not this flow's story
+          marks = (m.hooks.get(`${prev.n}>${it.n}`) || []).filter((k) => k.hook?.flow === fid)
           const ta = SC[prev.n]?.t ?? '',
             tb = SC[it.n]?.t ?? ''
           if (ta !== tb)
