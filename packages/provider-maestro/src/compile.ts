@@ -30,7 +30,14 @@ export type Command = string | Record<string, unknown>
  * library has the file `addMedia` added (the picker's Recent lists the library's files).
  */
 export type Piece =
-  | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[]; hint?: string }
+  | {
+      kind: 'run'
+      what: string
+      commands: Command[]
+      fallback?: Command[]
+      of?: { id: string; text?: string } // the selector `fallback` is for
+      hint?: string
+    }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
   | { kind: 'erase'; what: string; of: Selector }
@@ -148,8 +155,10 @@ function expectation(e: ScreenExpect, n: number): Piece {
       what: `expect ${n}, ${label(e.visible)} visible`,
       commands: [{ extendedWaitUntil: { visible: selector(e.visible), timeout } }],
     }
-    if (hasFallback(e.visible))
+    if (hasFallback(e.visible)) {
       piece.fallback = [{ extendedWaitUntil: { visible: selector(e.visible, true), timeout } }]
+      piece.of = e.visible as { id: string; text?: string }
+    }
     return piece
   }
   // Not visible: neither the id nor the text may show.
@@ -276,7 +285,10 @@ function upload(
     what: `${what}, open the picker`,
     commands: [{ tapOn: selector(a.upload.into) }],
   }
-  if (hasFallback(a.upload.into)) open.fallback = [{ tapOn: selector(a.upload.into, true) }]
+  if (hasFallback(a.upload.into)) {
+    open.fallback = [{ tapOn: selector(a.upload.into, true) }]
+    open.of = a.upload.into as { id: string; text?: string }
+  }
   if (a.upload.picker === 'files') return uploadFile(file, open, what, ctx)
   const pick = PICK_NEWEST[ctx.platform]
   const pieces: Piece[] = [
@@ -372,7 +384,10 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     }
     const sel = actionSelector(a)
     const piece: Piece = { kind: 'run', what, commands }
-    if (sel !== undefined && hasFallback(sel)) piece.fallback = action(a, ctx, true)
+    if (sel !== undefined && hasFallback(sel)) {
+      piece.fallback = action(a, ctx, true)
+      piece.of = sel as { id: string; text?: string }
+    }
     pieces.push(piece)
     if (typeof a === 'object' && 'type' in a)
       pieces.push(

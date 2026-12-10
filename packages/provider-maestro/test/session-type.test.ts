@@ -1,20 +1,28 @@
 // `type` on a phone: how many characters the session erases before typing, from what the field
-// shows. A fake Maestro: no phone needed.
+// shows; and how a step's commands go in as few `run` calls as give the same result (speed spec
+// 3.6). A fake Maestro: no phone needed.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResolvedStep, TargetConfig } from '@trazo/format'
+import { parse } from 'yaml'
 import { PhoneSession } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
-function session(inspect: () => Promise<string>) {
+/** `fails`: a `run` call whose YAML matches it fails, as Maestro does when it finds nothing. */
+function session(inspect: () => Promise<string>, fails?: RegExp) {
   const sent: string[] = []
+  let reads = 0
   const maestro = {
     async run(yaml: string) {
       sent.push(yaml)
+      if (fails?.test(yaml)) throw new Error('Element not found: Id matching regex: save')
     },
-    inspect,
+    inspect: () => {
+      reads++
+      return inspect()
+    },
     async close() {},
   } as unknown as Maestro
   const prep = new DevicePrep({ prepare: async () => {}, log: () => {}, now: () => 0 })
@@ -32,18 +40,23 @@ function session(inspect: () => Promise<string>) {
     keychain: false,
     prep,
   })
-  return { s, sent }
+  return { s, sent, reads: () => reads }
 }
 
+const at = { file: 'register.flow.yaml', line: 1, col: 1 }
 const step = (id: string): ResolvedStep => ({
   on: 'mobile',
   do: [{ type: { into: { id }, text: 'Ana' } }],
   flow: 'register',
   index: 1,
+  at,
 })
 
 const screen = (elements: unknown[]) =>
   JSON.stringify({ ui_schema: { platform: 'android' }, elements })
+
+/** The commands of one `run` call. */
+const commandsOf = (yaml: string) => parse(yaml.split('---\n')[1] ?? '') as unknown[]
 
 /** The `charactersToErase` of each erase sent, in order. */
 const erased = (sent: string[]) =>
@@ -58,7 +71,13 @@ test('type erases what the field shows, nothing when it is empty, 500 when it ca
   )
   assert.equal((await filled.s.step(step(name), {})).ok, true)
   assert.deepEqual(erased(filled.sent), [8])
-  assert.ok(filled.sent.some((y) => y.includes('inputText: Ana')))
+  // The field is read before its tap: tap, erase and text go in one call.
+  assert.equal(filled.sent.length, 1)
+  assert.deepEqual(commandsOf(filled.sent[0] ?? ''), [
+    { tapOn: { id: 'name' } },
+    { eraseText: { charactersToErase: 8 } },
+    { inputText: 'Ana' },
+  ])
 
   const empty = session(async () => screen([{ rid: name, cls: 'android.widget.EditText' }]))
   assert.equal((await empty.s.step(step(name), {})).ok, true)
@@ -75,4 +94,76 @@ test('type erases what the field shows, nothing when it is empty, 500 when it ca
   })
   assert.equal((await unreadable.s.step(step(name), {})).ok, true)
   assert.deepEqual(erased(unreadable.sent), [500])
+})
+
+const field = (rid: string, txt?: string) => ({
+  rid,
+  cls: 'android.widget.EditText',
+  ...(txt ? { txt } : {}),
+})
+const steps = (...actions: NonNullable<ResolvedStep['do']>): ResolvedStep => ({
+  on: 'mobile',
+  do: actions,
+  flow: 'register',
+  index: 1,
+  at,
+})
+const save = { tap: { id: 'save', text: 'Save' } }
+
+// Silent if wrong: a tap by the wrong form runs on a screen where the other one was meant, and
+// the replay file reruns something else than the run.
+test('an `{ id, text }` tap joins the call in the form the screen shows, and alone when neither shows', async () => {
+  const next = { tap: 'Next' }
+  // The id is on the screen: one call, by the id.
+  const byId = session(async () => screen([{ rid: 'save', txt: 'Save' }]))
+  assert.equal((await byId.s.step(steps(save, next), {})).ok, true)
+  assert.deepEqual(byId.sent.map(commandsOf), [[{ tapOn: { id: 'save' } }, { tapOn: 'Next' }]])
+
+  // Only the text shows (an Android view with no id): one call, by the text, and the replay says so.
+  const byText = session(async () => screen([{ txt: 'Save' }]))
+  const s = steps(save, next)
+  assert.equal((await byText.s.step(s, {})).ok, true)
+  assert.deepEqual(byText.sent.map(commandsOf), [[{ tapOn: 'Save' }, { tapOn: 'Next' }]])
+  assert.match(byText.s.replay([[s]])?.content ?? '', /- tapOn: Save\n/)
+
+  // Neither yet: the tap runs alone and is retried with the text when the id is not found.
+  const neither = session(async () => screen([{ txt: 'Loading' }]), /id: save/)
+  const later = steps(save, next)
+  assert.equal((await neither.s.step(later, {})).ok, true)
+  assert.deepEqual(neither.sent.map(commandsOf), [
+    [{ tapOn: { id: 'save' } }],
+    [{ tapOn: 'Save' }],
+    [{ tapOn: 'Next' }],
+  ])
+  assert.match(neither.s.replay([[later]])?.content ?? '', /- tapOn: Save\n/)
+
+  // After a call of the same step the screen is read again: an earlier action may have changed it.
+  const after = session(async () => screen([field('name'), { rid: 'save', txt: 'Save' }]))
+  await after.s.step(steps({ type: { into: { id: 'name' }, text: 'Ana' } }, save), {})
+  assert.equal(after.sent.length, 2)
+  assert.equal(after.reads(), 2)
+})
+
+// Silent if wrong: a field read before an earlier call of the same step erases what it showed
+// then, not now, and leaves old text in front of the new.
+test('after a call, the screen is read again; the screen the runner read is used until one', async () => {
+  const answers = [
+    screen([field('name', 'Old'), field('city')]),
+    screen([field('name', 'Ana'), field('city', 'Somewhere long')]),
+  ]
+  let n = 0
+  const two = session(async () => answers[Math.min(n++, answers.length - 1)] ?? '')
+  await two.s.tree() // the runner's read after the step before
+  const s = steps(save, { type: { into: { id: 'city' }, text: 'Lima' } })
+  // `save` is shown by neither form on these screens, so it runs alone and the city is read after.
+  assert.equal((await two.s.step(s, {})).ok, true)
+  assert.deepEqual(erased(two.sent), [14])
+  assert.equal(two.reads(), 2, "the first decision used the runner's read, the second a new one")
+
+  // A step after a call never decides from the screen read before it.
+  const again = session(async () => screen([field('name', 'Old')]))
+  await again.s.tree()
+  await again.s.step(steps({ tap: 'Next' }), {})
+  await again.s.step(step('name'), {})
+  assert.equal(again.reads(), 2)
 })

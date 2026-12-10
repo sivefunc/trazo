@@ -6,7 +6,7 @@
 // A key left out has its default, which for text is ''.
 
 import type { Selector } from '@trazo/format'
-import { collapse, type ElementNode } from '@trazo/provider-api'
+import { collapse, type ElementNode, findBy } from '@trazo/provider-api'
 
 interface Raw {
   b?: string
@@ -113,4 +113,17 @@ export function eraseCount(payload: string | Payload, sel: Selector): number | u
       ...(r.c ?? []).map(longest),
     )
   return longest(field)
+}
+
+/**
+ * Which form of an `{ id, text }` selector the screen shows: `id` when an element has the id,
+ * else `text` when one shows the text, else undefined (neither yet: Maestro may still find one).
+ */
+export function shownBy(
+  payload: string | Payload,
+  sel: { id: string; text?: string },
+): 'id' | 'text' | undefined {
+  const tree = normalize(payload)
+  if (findBy(tree, { id: sel.id })) return 'id'
+  return sel.text !== undefined && findBy(tree, sel.text) ? 'text' : undefined
 }

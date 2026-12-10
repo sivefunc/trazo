@@ -47,7 +47,7 @@ import { freshCopies } from './media.ts'
 import { NO_LABELS, waitForLibrary, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { eraseCount, normalize } from './tree.ts'
+import { eraseCount, normalize, shownBy } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -162,6 +162,11 @@ export class PhoneSession implements Session {
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
+  /**
+   * The screen as last read (`inspect_screen`'s answer), until the next `run` call: the runner
+   * reads it after each step, so the next step can decide from it without reading it again.
+   */
+  private screen: string | undefined
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
@@ -179,6 +184,7 @@ export class PhoneSession implements Session {
   }
 
   private run(commands: Command[]): Promise<void> {
+    this.screen = undefined
     return this.m.run(flowYaml(this.setup.appId, commands))
   }
 
@@ -204,59 +210,84 @@ export class PhoneSession implements Session {
     } catch (e) {
       return done(e instanceof Error ? e.message : String(e))
     }
-    // Consecutive pieces without a fallback go in one `run` call; a piece with a fallback runs
-    // alone, so that only it is retried with the text.
-    let batch: Piece[] = []
+    // Every `run` call costs a fixed time besides its commands (on iOS about 1.3 s, Maestro's crash
+    // check at the end of each flow), so the step's commands go in as few calls as give the same
+    // result (speed spec 3.6). A call ends only where the provider must read the screen, wait on
+    // the device, or catch one piece's failure.
+    let batch: { what: string; commands: Command[] }[] = []
     const flush = async (): Promise<string | undefined> => {
       if (batch.length === 0) return undefined
-      const pieces = batch
+      const queued = batch
       batch = []
       try {
-        await this.run(pieces.flatMap((p) => (p.kind === 'run' ? p.commands : [])))
+        await this.run(queued.flatMap((q) => q.commands))
         return undefined
       } catch (e) {
-        const what = pieces.length === 1 ? pieces[0]?.what : 'The step'
-        return `${capital(what ?? 'The step')}: ${firstLine(e)}`
+        const whats = [...new Set(queued.map((q) => q.what))]
+        return `${capital(whats.length === 1 ? (whats[0] ?? 'The step') : 'The step')}: ${firstLine(e)}`
       }
     }
-    for (const [i, p] of pieces.entries()) {
-      if (p.kind === 'run' && p.fallback === undefined && p.hint === undefined) {
-        batch.push(p)
+    /** The screen as it is now (null: it cannot be read): what is queued runs first. */
+    const look = async (): Promise<{ failed: string } | { raw: string | null }> => {
+      const failed = await flush()
+      if (failed) return { failed }
+      this.screen ??= await this.m.inspect().catch(() => undefined)
+      return { raw: this.screen ?? null }
+    }
+    // As many characters as the field shows (`eraseCount`), none for an empty field: each one is a
+    // key event, slow on Android. The fixed count only when the field cannot be read.
+    const erase = (raw: string | null, p: Extract<Piece, { kind: 'erase' }>) => {
+      const count = readable(raw, (r) => eraseCount(r, p.of)) ?? ERASE_CHARACTERS
+      if (count > 0) batch.push({ what: p.what, commands: [eraseText(count)] })
+    }
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i] as Piece
+      if (p.kind === 'run' && p.hint === undefined) {
+        // `type` taps its field, then erases it: the field is read before the tap, so tap, erase
+        // and text go in one call. Focusing a field does not change what it shows.
+        const next = pieces[i + 1]
+        const typed = next?.kind === 'erase' ? next : undefined
+        let raw: string | null = null
+        if (p.fallback !== undefined || typed !== undefined) {
+          const seen = await look()
+          if ('failed' in seen) return done(seen.failed)
+          raw = seen.raw
+        }
+        let commands = p.commands
+        if (p.fallback !== undefined) {
+          // `{ id, text }`: the screen says which one Maestro finds. When neither shows yet, the
+          // piece runs alone, so that only it is retried with the text.
+          const of = p.of
+          const form = of && readable(raw, (r) => shownBy(r, of))
+          if (form === undefined) {
+            const failed = await this.alone(p, step, i)
+            if (failed) return done(failed)
+            continue // the erase after it reads the screen again
+          }
+          if (form === 'text') {
+            commands = p.fallback
+            this.markText(step, i)
+          }
+        }
+        batch.push({ what: p.what, commands })
+        if (typed) {
+          erase(raw, typed)
+          i++
+        }
+        continue
+      }
+      if (p.kind === 'erase') {
+        // Its tap ran alone: the field as it is after the tap.
+        const seen = await look()
+        if ('failed' in seen) return done(seen.failed)
+        erase(seen.raw, p)
         continue
       }
       const failed = await flush()
       if (failed) return done(failed)
       if (p.kind === 'run') {
-        try {
-          await this.run(p.commands)
-        } catch (e) {
-          const message = firstLine(e)
-          if (p.hint && notFound(message))
-            return done(`${capital(p.what)}: ${p.hint} Maestro said: ${message}`)
-          if (!notFound(message) || !p.fallback) return done(`${capital(p.what)}: ${message}`)
-          try {
-            await this.run(p.fallback)
-          } catch (e2) {
-            return done(`${capital(p.what)}: not found by id or by text: ${firstLine(e2)}`)
-          }
-          const used = this.usedText.get(step) ?? new Set<number>()
-          used.add(i)
-          this.usedText.set(step, used)
-        }
-      } else if (p.kind === 'erase') {
-        // As many characters as the field shows (`eraseCount`), none for an empty field: each one
-        // is a key event, slow on Android. The fixed count only when the field cannot be read.
-        const shown = await this.m
-          .inspect()
-          .then((tree) => eraseCount(tree, p.of))
-          .catch(() => undefined)
-        const count = shown ?? ERASE_CHARACTERS
-        if (count > 0)
-          try {
-            await this.run([eraseText(count)])
-          } catch (e) {
-            return done(`${capital(p.what)}: ${firstLine(e)}`)
-          }
+        const failed = await this.alone(p, step, i)
+        if (failed) return done(failed)
       } else if (p.kind === 'picker') {
         const why = await waitForPhoto({
           name: basename(p.file),
@@ -280,6 +311,40 @@ export class PhoneSession implements Session {
     }
     const failed = await flush()
     return done(failed)
+  }
+
+  /**
+   * One piece in its own call: a piece with a hint says it when Maestro does not find what it
+   * looks for; a piece with a fallback is retried once with the text. Returns why it failed.
+   */
+  private async alone(
+    p: Extract<Piece, { kind: 'run' }>,
+    step: ResolvedStep,
+    i: number,
+  ): Promise<string | undefined> {
+    try {
+      await this.run(p.commands)
+      return undefined
+    } catch (e) {
+      const message = firstLine(e)
+      if (p.hint && notFound(message))
+        return `${capital(p.what)}: ${p.hint} Maestro said: ${message}`
+      if (!notFound(message) || !p.fallback) return `${capital(p.what)}: ${message}`
+    }
+    try {
+      await this.run(p.fallback)
+    } catch (e2) {
+      return `${capital(p.what)}: not found by id or by text: ${firstLine(e2)}`
+    }
+    this.markText(step, i)
+    return undefined
+  }
+
+  /** The step's piece `i` ran in its text form: the replay file writes it so. */
+  private markText(step: ResolvedStep, i: number): void {
+    const used = this.usedText.get(step) ?? new Set<number>()
+    used.add(i)
+    this.usedText.set(step, used)
   }
 
   /**
@@ -339,7 +404,9 @@ export class PhoneSession implements Session {
   }
 
   async tree(): Promise<ElementNode> {
-    return normalize(await this.m.inspect())
+    const raw = await this.m.inspect()
+    this.screen = raw
+    return normalize(raw)
   }
 
   async read(selector: Selector, timeout = DEFAULT_TIMEOUT): Promise<string> {
@@ -394,6 +461,16 @@ export class PhoneSession implements Session {
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** `read` of the screen's answer; undefined when there is none or it is not what was expected. */
+function readable<T>(raw: string | null, read: (raw: string) => T): T | undefined {
+  if (raw === null) return undefined
+  try {
+    return read(raw)
+  } catch {
+    return undefined
+  }
+}
 
 /** `${name}` in every string of the step, from `values`; unknown names stay as they are. */
 function fill<T>(value: T, values: Record<string, string>): T {
