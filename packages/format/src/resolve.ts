@@ -189,8 +189,10 @@ function expand(
     }
     // Included whole: a shortcut can stand in for it, where it runs at all.
     const runs = used.items.some((it) => runsOn(it, ctx.platform))
-    const pick =
-      runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use, step.shortcuts === 'never') : step.use
+    // `shortcuts: never` holds in the flow that is run (`chain` is empty only there): a flow that pulls this one in
+    // through `from:` or `use:` wants to get past the sign-in, not to test it, and takes the profile's choice.
+    const never = step.shortcuts === 'never' && chain.length === 0
+    const pick = runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use, never) : step.use
     out.push(
       ...(pick === step.use && !ctx.shortcuts
         ? used.items

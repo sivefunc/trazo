@@ -140,8 +140,10 @@ steps:
     each platform both have steps on.
   - **`shortcuts: never` on a step** is accepted only on a `use:` step and only with `never`: another value is a
     schema error on its line (`schema-enum`), and the key on any other step is one on the key
-    (`schema-propertyNames`). It also applies to a `from:` cut that leaves the `use:` whole. With no shortcut
-    for the flow, or with the profile's `never`, it changes nothing and writes no line.
+    (`schema-propertyNames`). It holds only in the flow that is run: a flow that pulls that one in, through
+    `from:` (a cut that leaves the `use:` whole) or `use:`, wants to get past the sign-in, not to test it, and
+    takes the profile's choice. With no shortcut for the flow, or with the profile's `never`, it changes nothing
+    and writes no line.
   - **Not checked:** that the shortcut lists the environments of the flows that use `sign-in` (5, left open).
   - **`needs: [account, pin]`** on a flow lists the values it reads that the flow pulling it in saves: a shared
     sign-in that each caller feeds from its own seeded record. Checked on its own, the flow counts them as saved;
