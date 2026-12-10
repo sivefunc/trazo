@@ -183,7 +183,7 @@ export function validate(
           )
       }
     }
-    checkPermissions(flow, flows, add)
+    checkPermissions(flow, flows, config, add)
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     // Checked on its own, a flow's `needs` count as saved: the flow that pulls it in saves them,
     // which the check of that flow covers (its resolved steps hold this one's).
@@ -233,11 +233,26 @@ function checkNeeds(flow: Flow, flows: Map<string, Flow>, add: Add): void {
  * `permissions:` (spec 6.4): only the flow given to `trazo run` sets them, so on a flow another one
  * pulls in they are ignored there; and an iOS simulator cannot be given `notifications`.
  */
-function checkPermissions(flow: Flow, flows: Map<string, Flow>, add: Add): void {
+function checkPermissions(flow: Flow, flows: Map<string, Flow>, config: Config, add: Add): void {
   if (!flow.permissions) return
   const pos = flowPositions(flow)
   const at = { file: flow.file, ...(pos.permissions ?? pos.name) }
-  const onIos = flow.steps.some((s) => s.only === undefined || s.only.includes('ios'))
+  // Only an app target gets them: a site's browser context and a backend never do. A flow that pulls
+  // another in may reach an app through it, so only a flow with neither `from:` nor `use:` is told.
+  const onApp = flow.steps.filter((s) => config.targets[s.on]?.kind === 'app')
+  const pulls = flow.from !== undefined || flow.steps.some((s) => s.use !== undefined)
+  if (onApp.length === 0 && !pulls) {
+    add(
+      at,
+      'warning',
+      'permissions-no-app',
+      'No step of this flow is on an app target, and only an app gets `permissions:`: here they do nothing.',
+    )
+    return
+  }
+  const onIos = (pulls ? flow.steps : onApp).some(
+    (s) => s.only === undefined || s.only.includes('ios'),
+  )
   if (flow.permissions.notifications !== undefined && onIos)
     add(
       at,

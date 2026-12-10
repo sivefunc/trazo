@@ -461,6 +461,16 @@ test('permissions: an unknown name is an error; notifications with iOS and a pul
   // The flow that is run sets them: nothing to say on it.
   assert.deepEqual(of('permissions-from'), [])
   assert.deepEqual(of('permissions-web'), [])
+  // Silent if wrong: a site's browser context never gets them, and the flow would look covered.
+  assert.deepEqual(of('permissions-site'), [
+    {
+      line: 3,
+      severity: 'warning',
+      code: 'permissions-no-app',
+      message:
+        'No step of this flow is on an app target, and only an app gets `permissions:`: here they do nothing.',
+    },
+  ])
 })
 
 test('longPress and swipe on an element parse; a swipe on an element needs its direction', () => {

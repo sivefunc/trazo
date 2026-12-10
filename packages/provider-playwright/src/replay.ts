@@ -50,10 +50,14 @@ function action(a: Action, configDir: string, height: number): string {
   if ('tap' in a) return `await tapOn(${loc(a.tap)})`
   if ('click' in a) return `await tapOn(${loc(a.click)})`
   if ('longPress' in a) return `await tapOn(${loc(a.longPress)}, ${HOLD_MS})`
-  if ('swipe' in a)
-    return typeof a.swipe === 'object'
-      ? `await swipe(${loc(a.swipe.on)}, ${j(a.swipe.direction)})`
-      : `await swipe(null, ${j(a.swipe)})`
+  if ('swipe' in a) {
+    if (typeof a.swipe === 'object')
+      return `await swipe(${loc(a.swipe.on)}, ${j(a.swipe.direction)})`
+    // A bare swipe up or down scrolls, as in the run: the wheel, a swipe up moving the page down.
+    if (a.swipe === 'up' || a.swipe === 'down')
+      return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.swipe === 'up' ? '' : '-'}${Math.round(height * 0.8)})`
+    return `await swipe(null, ${j(a.swipe)})`
+  }
   if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${typed(a.type.text)})`
   if ('scroll' in a) {
     if (typeof a.scroll === 'object') return `await ${loc(a.scroll.to)}.scrollIntoViewIfNeeded()`

@@ -221,9 +221,11 @@ class WebSession implements Session {
     // localStorage in the running page was not enough: a page can write it again before it unloads
     // (an app saving its draft on `pagehide`), and IndexedDB, caches and service workers were kept.
     await this.open(grant)
-    this.launches.push(grant)
     this.console = []
     await this.p.goto(this.base)
+    // Only a relaunch that worked is the replay's: the runner keeps no flow for one that threw, and an
+    // entry for it would give the next flow these permissions.
+    this.launches.push(grant)
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -311,6 +313,13 @@ class WebSession implements Session {
       const on = typeof a.swipe === 'object' ? a.swipe.on : undefined
       const direction = typeof a.swipe === 'object' ? a.swipe.direction : a.swipe
       const what = `swipe ${direction}${on === undefined ? '' : ` on ${label(on)}`}`
+      // A bare swipe up or down is how a phone scrolls. On a page a mouse drag scrolls nothing (it selects text and
+      // still returns), so it is the wheel there: a swipe up moves the page down, as a finger does.
+      if (on === undefined && (direction === 'up' || direction === 'down')) {
+        await page.mouse.move(this.viewport.width / 2, this.viewport.height / 2)
+        await page.mouse.wheel(0, (direction === 'up' ? 0.8 : -0.8) * this.viewport.height)
+        return
+      }
       let from = { x: this.viewport.width / 2, y: this.viewport.height / 2 }
       if (on !== undefined) {
         const loc = await locate(page, on)

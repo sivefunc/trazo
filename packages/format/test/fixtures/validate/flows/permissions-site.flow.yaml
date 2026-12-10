@@ -1,0 +1,6 @@
+name: permissions-site
+title: Permissions on a flow with no app step do nothing
+permissions: { camera: allow }
+steps:
+  - on: backoffice
+    screen: inbox

@@ -29,6 +29,7 @@ test('the replay script holds through the password rule and swipes with the same
         { longPress: { id: 'row-1' } },
         { swipe: { on: { id: 'message-4' }, direction: 'right' } },
         { swipe: 'left' },
+        { swipe: 'up' },
       ],
     },
   ]
@@ -43,6 +44,9 @@ test('the replay script holds through the password rule and swipes with the same
   assert.match(body, /await tapOn\(byId\("row-1"\), 1000\)/)
   assert.match(body, /await swipe\(byId\("message-4"\), "right"\)/)
   assert.match(body, /await swipe\(null, "left"\)/)
+  // A bare swipe up scrolls the page down with the wheel: a mouse drag would select text instead.
+  assert.match(body, /await page\.mouse\.wheel\(0, 675\)/)
+  assert.doesNotMatch(body, /swipe\(null, "up"\)/)
   // The script's own copy of the end points is the provider's.
   const end = new Function(
     `${script.match(/const swipeEnd = [\s\S]*?\n\}/)?.[0]}\nreturn swipeEnd`,

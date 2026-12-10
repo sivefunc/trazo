@@ -486,6 +486,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         }
         if (step.screen !== undefined) record.screen = step.screen
         if (step.replaces?.length) record.replaces = step.replaces
+        // Marked before it runs: a `capture: false` step after a failure stays "not captured".
+        if (step.capture === false) record.captured = false
         stepNow = { record, keep }
         if (failed) {
           if (capture) keep(record)
@@ -537,12 +539,20 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             } catch (e) {
               r = { ok: false, error: message(e), ms: Date.now() - started }
             }
-            if (r.url) record.url = hide(r.url)
+            if (r.url && step.capture !== false) record.url = hide(r.url)
             if (!r.ok) {
               fail(r.error ?? 'The step failed.')
               if (r.log?.length) log(`last log lines:\n  ${r.log.join('\n  ')}`)
             }
-            if (record.screen === undefined && target.kind === 'site' && r.url && target.url)
+            // A `capture: false` step has no screen: naming it from the address would list a screen
+            // with no capture.
+            if (
+              record.screen === undefined &&
+              target.kind === 'site' &&
+              r.url &&
+              target.url &&
+              step.capture !== false
+            )
               record.screen = siteScreen(hide(r.url), target.url)
             record.profile = session.profile
             // `capture: false` (spec 6.4): a system screen that shows a person's data. Nothing of

@@ -143,7 +143,9 @@ are checked in memory and kept nowhere. Its errors name the selector, never what
 showed. The run log says `<flow> step N: not captured (capture: false)`, and the viewer shows
 "Not captured (capture: false)" where its image would be. The next step that names a screen
 still compares with the screen before the picker: when it ends on the same screen as before, give
-it that screen's name, or a step with no `do:` fails as "did not change". The replay file keeps
+it that screen's name, or a step with no `do:` fails as "did not change". The other way round, a check is lost:
+when the `capture: false` step itself moves the app to another screen, the next step's own action is not checked
+to change anything, since the screen after the picker is never read. The replay file keeps
 the step's commands, with a comment above them: run by hand, `maestro test` saves a screenshot
 and the screen's tree under `~/.maestro/tests` when a command fails, so delete that run's folder
 after a failed hand run.
