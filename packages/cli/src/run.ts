@@ -150,6 +150,7 @@ export async function runCommand(args: RunArgs): Promise<number> {
     } else {
       for (const f of result.flows)
         console.log(`${f.result === 'ok' ? '✓' : '✗'} flow ${f.name}: ${f.result}`)
+      for (const f of result.skipped ?? []) console.log(`- flow ${f.name}: skipped, ${f.reason}`)
       if (result.blocked) {
         const { requests, hosts } = result.blocked
         const to = Object.entries(hosts)

@@ -230,6 +230,34 @@ test('flow and run results: one failed flow fails the run, the others keep their
   assert.equal(runs.get(r.runId)?.result, 'failed')
 })
 
+test('a flow none of whose own steps runs on the platform is skipped, not passed', async () => {
+  const config = project({ base: [step('form')] })
+  writeFileSync(
+    join(config.dir, 'flows', 'phone.flow.yaml'),
+    'name: phone\ntitle: phone\nfrom: base@form\nsteps:\n  - on: mobile\n    screen: picker\n    only: [ios, android]\n    do:\n      - tap: Next\n',
+  )
+  const reloaded = loadConfig(join(config.dir, 'flows.config.yaml'))
+  const { store, flowRuns } = fakeStore()
+  const r = await run({
+    ...quick,
+    config: reloaded,
+    flows: ['base', 'phone'],
+    providers: fakeProvider(),
+    store,
+  })
+  assert.deepEqual(
+    r.flows.map((f) => [f.name, f.result]),
+    [['base', 'ok']],
+  )
+  assert.deepEqual(r.skipped, [{ name: 'phone', reason: 'none of its own steps runs on web' }])
+  assert.deepEqual(
+    flowRuns.map((f) => f.name),
+    ['base'],
+  )
+  assert.equal(r.result, 'ok')
+  assert.match(readFileSync(join(r.runDir, 'run.log'), 'utf8'), /flow phone: skipped, none of its own steps runs on web/)
+})
+
 test('a run that throws partway is failed, with the error on its flow and step', async () => {
   const config = project({ f: [step('form'), step('done')] })
   const { store, runs, flowRuns, steps } = fakeStore(2) // writing step 2 fails once

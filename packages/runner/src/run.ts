@@ -72,6 +72,8 @@ export interface RunResult {
   /** Why the run stopped early: an error that was not a step's own failure (a store write, say). */
   error?: string
   flows: FlowResult[]
+  /** Flows not run on this platform: none of their own steps runs on it, so passing proves nothing. */
+  skipped?: { name: string; reason: string }[]
   replay: string[] // files in the run folder
   /** With the config's `network.allow`: the requests web sessions aborted, by host. */
   blocked?: { requests: number; hosts: Record<string, number> }
@@ -381,6 +383,15 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     for (const name of opts.flows) {
       const flow = flows.get(name)
       if (!flow) continue
+      // A flow whose own steps all have an `only:` without this platform would run just its `from:`
+      // flow here and count as passed. It is left out and named instead.
+      if (!flow.steps.some((s) => s.only === undefined || s.only.includes(platform))) {
+        const reason = `none of its own steps runs on ${platform}`
+        log(`flow ${name}: skipped, ${reason}`)
+        result.skipped ??= []
+        result.skipped.push({ name, reason })
+        continue
+      }
       const steps = resolve(name, flows, platform)
       const from = opts.from ?? 1
       const to = opts.to ?? steps.length
