@@ -138,6 +138,10 @@ Web:
 - Expo Router keeps earlier stack screens mounted and hidden on the web build, so every locator
   matches visible elements only.
 - The ARIA snapshot does not carry `data-testid`; the tree is a walk over the DOM.
+- A tree read on a page takes milliseconds, so two reads back to back agree also while a list is still loading.
+  The still-screen wait keeps two reads at least 150 ms apart in every profile; `settle: quick` only skips what
+  the read itself took (speed spec 3.4). Before, the screenshot showed the list and the saved tree did not, and
+  masks come from that tree. A chart that animates its growth is not in the tree, so the wait cannot see it.
 - A focused password field turns on secure input, also from headless Chromium. The web provider
   sets a password field's value with the native setter and `input`/`change` events, refuses to
   tap one, and after every action takes the focus from one the page focused, failing the step.
