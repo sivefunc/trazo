@@ -66,6 +66,11 @@ viewer writes them: an agent cannot.
 When a screen is renamed on purpose, `replaces: [old-name]` on the step tells the diff so, instead
 of leaving it to guess.
 
+`from: <flow>@<screen>` runs that flow up to the first step that ends on the screen, counting the
+steps it pulls in through its own `from:`. When that flow visits the screen twice (it opens a chat,
+leaves and comes back), `from:` stops at the first visit and the rest of the flow never runs: give
+the later visit its own screen name, or make the first step `use: <flow>` to run the whole flow.
+
 A target's `statuses:` in the config lists the elements that mark a capture as `loading`,
 `error`, `auth-wall` or `empty-state` (checked in the order error, loading, auth-wall,
 empty-state, whatever the config's order; none matching is `ok`).
