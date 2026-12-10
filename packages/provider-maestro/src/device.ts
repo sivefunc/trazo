@@ -2,11 +2,14 @@
 // status bar; on Android, no error dialogs and an English photo picker; with `animations: off`,
 // animations turned down), and screenshots. Only the
 // device named by `--device` is ever touched, and `restore` puts back every setting `prepare` changed.
+// While they are changed, the values from before are also in a file (`leftFile`), so that the next
+// session puts them back when a run could not (a cut `stop`, a second Ctrl-C, a `kill -9`).
 
 import { execFile } from 'node:child_process'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PhonePlatform } from './compile.ts'
 
@@ -175,14 +178,65 @@ export function appLocalesOf(output: string): string | undefined {
 }
 
 /**
- * Writes an iOS preference inside the simulator, its earlier value in `saved` the first time.
- * `defaults read` fails when the key is not set ("does not exist"): then restore deletes it. Any
- * other failure records nothing, so restore leaves the key alone and the next prep (after a
- * relaunch) reads it again.
+ * The file that keeps a device's settings from before the prep while the prep has them changed,
+ * under `dir` (the store): `devices/<platform>-<device>.json`.
+ */
+export function leftFile(dir: string, platform: PhonePlatform, device: string): string {
+  return join(dir, 'devices', `${platform}-${device.replace(/[^A-Za-z0-9._-]/g, '_')}.json`)
+}
+
+/** Writes `saved` to `file` whole (a temp file, then a rename), so a cut run never leaves half of it. */
+function writeLeft(file: string, saved: Saved): void {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(saved)}\n`)
+  renameSync(`${file}.tmp`, file)
+}
+
+/**
+ * At a session's start, before its prep: when `file` is there, a run that did not end left the
+ * device's settings changed. They are put back from it and the file goes. When they cannot be put
+ * back, the file stays and its values go into `saved`, so this prep keeps them as the values from
+ * before and this run's `restore` puts them back. Returns the run log's line, or undefined when
+ * there was no file.
+ */
+export async function putBackLeft(
+  platform: PhonePlatform,
+  device: string,
+  file: string,
+  saved: Saved,
+): Promise<string | undefined> {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  let was: Saved
+  try {
+    was = JSON.parse(text) as Saved
+  } catch {
+    rmSync(file, { force: true })
+    return `${file}, left by a run that did not end, could not be read; removed, and the device is prepared as it is`
+  }
+  try {
+    await restore(platform, device, was, file)
+  } catch (e) {
+    Object.assign(saved, was)
+    return `a run that did not end left the device's settings changed (${file}), and they could not be put back now (${String(e).split('\n')[0]}); this run puts them back at its end`
+  }
+  return `a run that did not end left the device's settings changed; put back from ${file} before this run`
+}
+
+/**
+ * Writes an iOS preference inside the simulator, its earlier value in `saved` (and `keep` it) the
+ * first time. `defaults read` fails when the key is not set ("does not exist"): then restore
+ * deletes it. Any other failure records nothing, so restore leaves the key alone and the next
+ * prep (after a relaunch) reads it again.
  */
 async function writeDefault(
   device: string,
   saved: Saved,
+  keep: () => void,
   name: keyof typeof IOS_DEFAULTS,
 ): Promise<void> {
   const { key, value } = IOS_DEFAULTS[name]
@@ -192,21 +246,26 @@ async function writeDefault(
       (e: unknown): string | null | undefined =>
         /does not exist/.test(String((e as { stderr?: unknown }).stderr ?? e)) ? null : undefined,
     )
-    if (was !== undefined) saved[name] = was
+    if (was !== undefined) {
+      saved[name] = was
+      keep()
+    }
   }
   await out('xcrun', simDefaults(device, ['write', ...key, '-bool', value]))
 }
 
-/** Reads an Android global setting into `saved` the first time, then writes `value`. */
+/** Reads an Android global setting into `saved` (and `keep`s it) the first time, then writes `value`. */
 async function putGlobal(
   device: string,
   saved: Saved,
+  keep: () => void,
   key: AndroidSetting,
   value: string,
 ): Promise<void> {
   if (!(key in saved)) {
     const now = (await out('adb', ['-s', device, 'shell', 'settings', 'get', 'global', key])).trim()
     saved[key] = now === 'null' || now === '' ? null : now
+    keep()
   }
   await out('adb', ['-s', device, 'shell', 'settings', 'put', 'global', key, value])
 }
@@ -216,14 +275,21 @@ async function putGlobal(
  * hides error dialogs and sets the photo picker to English. With `quiet` (`animations: off`) it
  * turns the animation scales to 0 on Android and Reduce Motion on on iOS. Each setting's earlier
  * value goes into `saved` before it changes, so `restore` can put it back even when a later
- * command fails.
+ * command fails. With `file` (`leftFile`), `saved` is also written there before the first change
+ * and after each value it gains, for `putBackLeft` when the run cannot restore.
  */
 export async function prepare(
   platform: PhonePlatform,
   device: string,
   saved: Saved = {},
   quiet = false,
+  file?: string,
 ): Promise<void> {
+  const keep = () => {
+    if (file !== undefined) writeLeft(file, saved)
+  }
+  // Before any change, also the status bar and demo mode, which `restore` undoes with no value.
+  keep()
   if (platform === 'ios') {
     await out('xcrun', [
       'simctl',
@@ -241,14 +307,14 @@ export async function prepare(
       '--wifiBars',
       '3',
     ])
-    await writeDefault(device, saved, 'keyboardMinimization')
-    if (quiet) await writeDefault(device, saved, 'reduceMotion')
+    await writeDefault(device, saved, keep, 'keyboardMinimization')
+    if (quiet) await writeDefault(device, saved, keep, 'reduceMotion')
     return
   }
   // Run again (after a relaunch), it changes the settings again but keeps the values from before
   // the first run: those are what `restore` puts back.
-  for (const key of ANDROID_SETTINGS) await putGlobal(device, saved, key, '1')
-  if (quiet) for (const key of ANIMATION_SCALES) await putGlobal(device, saved, key, '0')
+  for (const key of ANDROID_SETTINGS) await putGlobal(device, saved, keep, key, '1')
+  if (quiet) for (const key of ANIMATION_SCALES) await putGlobal(device, saved, keep, key, '0')
   saved.pickerLocales ??= {}
   for (const app of PICKER_APPS) {
     const was = appLocalesOf(
@@ -257,7 +323,10 @@ export async function prepare(
       ),
     )
     if (was === undefined) continue
-    if (!(app in saved.pickerLocales)) saved.pickerLocales[app] = was
+    if (!(app in saved.pickerLocales)) {
+      saved.pickerLocales[app] = was
+      keep()
+    }
     await out('adb', [
       '-s',
       device,
@@ -289,13 +358,21 @@ export async function iosStatusBarHolds(udid: string): Promise<boolean> {
   return /\b9:41\b/.test(await out('xcrun', ['simctl', 'status_bar', udid, 'list']))
 }
 
-/** Undoes `prepare`: the status bar, and each Android setting back to what `saved` holds. */
+/**
+ * Undoes `prepare`: the status bar, and each setting back to what `saved` holds. With `file`, it
+ * goes once everything was put back; when something failed it stays, for the next session.
+ */
 export async function restore(
   platform: PhonePlatform,
   device: string,
   saved: Saved = {},
+  file?: string,
 ): Promise<void> {
   const errors: string[] = []
+  const end = () => {
+    if (errors.length > 0) throw new Error(errors.join('; '))
+    if (file !== undefined) rmSync(file, { force: true })
+  }
   if (platform === 'ios') {
     await out('xcrun', ['simctl', 'status_bar', device, 'clear']).catch((e: unknown) =>
       errors.push(String(e)),
@@ -309,8 +386,7 @@ export async function restore(
           : ['write', ...key, '-bool', was === '0' ? 'NO' : 'YES']
       await out('xcrun', simDefaults(device, args)).catch((e: unknown) => errors.push(String(e)))
     }
-    if (errors.length > 0) throw new Error(errors.join('; '))
-    return
+    return end()
   }
   await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
   for (const key of [...ANDROID_SETTINGS, ...ANIMATION_SCALES]) {
@@ -329,7 +405,7 @@ export async function restore(
       errors.push(String(e)),
     )
   }
-  if (errors.length > 0) throw new Error(errors.join('; '))
+  end()
 }
 
 /**

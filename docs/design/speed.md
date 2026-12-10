@@ -173,7 +173,8 @@ With `animations: off`, the device prep (6.4) also:
 - **Web:** the browser context is created with `reducedMotion: 'reduce'`. Screenshots already run CSS
   animations to their end (6.3).
 
-A run killed with `kill -9` cannot put these back; the gotcha in `AGENTS.md` lists the commands.
+A run that cannot put these back (a `stop` cut short, a second Ctrl-C, a `kill -9`) leaves a file with the
+values from before, and the next session on the device puts them back from it first (as built, below).
 
 As built: the profile reaches the providers as `StartOptions.speed` (`animations` and `settle` only). The
 settings are part of the same prep as the status bar: at the session's start, again after every relaunch (keeping
@@ -184,6 +185,18 @@ keyboard key, 6.4). Each flow's relaunch comes after the prep, so the app starts
 provider sets `reducedMotion` on every context it creates (at the start and at each relaunch), and the replay
 script does the same. Not checked on a device yet: that the iOS 27 simulator's apps follow the key written this
 way.
+
+As built, for a run that cannot restore: `stop` puts the settings back first, before it closes Maestro and
+stops its driver, since the runner gives `stop` a bounded time and a second Ctrl-C leaves at once. Before its
+first change, the prep writes the values from before to `<store>/devices/<platform>-<device>.json`
+(`StartOptions.stateDir` is the store), and again each time it saves another; a clean restore deletes the file.
+At the start of every session, `full` included, when that file is there, the provider puts the device back from
+it before the prep, deletes it and says so in one run log line: `a run that did not end left the device's
+settings changed; put back from <file> before this run`. When that restore fails, the file stays and its values
+become the session's values from before, so the prep does not read the changed ones and the session's own
+`stop` puts them back. The file holds every prep setting, not only the speed ones: the status bar and demo
+mode, the error dialogs, the picker's languages and the iOS keyboard key share the same `saved` values. Only a
+run with the same store finds the file.
 
 ### 3.4 Waits
 

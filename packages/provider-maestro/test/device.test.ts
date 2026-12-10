@@ -2,7 +2,7 @@
 // and `cmd locale get-app-locales`, so no device is needed.
 
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -11,12 +11,17 @@ import {
   checkDevice,
   driversFor,
   isEmulator,
+  leftFile,
   localStorageOf,
   prepare,
+  putBackLeft,
   restore,
   type Saved,
   stopDriver,
 } from '../src/device.ts'
+import { PhoneSession } from '../src/index.ts'
+import type { Maestro } from '../src/mcp.ts'
+import { DevicePrep } from '../src/prep.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'trazo-adb-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -25,6 +30,11 @@ writeFileSync(
   join(dir, 'adb'),
   `#!/bin/sh
 echo "$*" >> "${calls}"
+# Whether the file that keeps the values from before is there when a setting changes.
+if [ "$5" = put ] && [ -n "$TRAZO_LEFT" ]; then
+  if [ -f "$TRAZO_LEFT" ]; then echo "left: there" >> "${calls}"; else echo "left: missing" >> "${calls}"; fi
+fi
+if [ "$5" = put ] && [ -f "${dir}/put-fails" ]; then echo "adb: device offline" >&2; exit 1; fi
 # After a first prep, the device reads as prepared.
 if [ -f "${dir}/prepared" ] && [ "$4" = settings ] && [ "$5" = get ]; then echo 1; exit 0; fi
 if [ -f "${dir}/prepared" ] && [ "$6" = get-app-locales ] && [ "$7" != com.android.providers.media.module ]; then echo "Locales for $7 for user 0 are [en-US]"; exit 0; fi
@@ -315,4 +325,116 @@ fi
   assert.equal(unset.saved.reduceMotion, null)
   assert.equal(unset.calls.at(-1), 'defaults delete com.apple.Accessibility ReduceMotionEnabled')
   assert.deepEqual((await run('0', false)).calls, [])
+})
+
+// Silent if wrong: a run cut before its restore (a `stop` past its time, a second Ctrl-C, a
+// `kill -9`) leaves the animations off; the next prep reads the 0s as the values from before, and
+// a `full` run goes on with the animations off.
+test('the values from before are kept in a file while changed, and the next session puts them back from it', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'trazo-store-'))
+  const file = leftFile(store, 'android', 'emulator-5554')
+  assert.equal(file, join(store, 'devices', 'android-emulator-5554.json'))
+  assert.equal(leftFile(store, 'android', '192.168.1.5:5555'), join(store, 'devices', 'android-192.168.1.5_5555.json'))
+  process.env.TRAZO_LEFT = file
+  try {
+    // The prep writes the file before its first change, and keeps it with every value it saves.
+    writeFileSync(calls, '')
+    const saved: Saved = {}
+    await prepare('android', 'emulator-5554', saved, true, file)
+    const log = readFileSync(calls, 'utf8')
+    assert.ok(log.includes('left: there'), log)
+    assert.ok(!log.includes('left: missing'), log)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), saved)
+    assert.equal(saved.window_animation_scale, '0.5')
+
+    // No file: nothing to put back, and the device is not touched.
+    const other = leftFile(store, 'android', 'emulator-5556')
+    writeFileSync(calls, '')
+    assert.equal(await putBackLeft('android', 'emulator-5556', other, {}), undefined)
+    assert.equal(readFileSync(calls, 'utf8'), '')
+
+    // The run is cut here, with no restore. The next session, whatever its profile, puts the
+    // values back from the file first, says so, and removes the file.
+    writeFileSync(calls, '')
+    const next: Saved = {}
+    const line = await putBackLeft('android', 'emulator-5554', file, next)
+    assert.equal(
+      line,
+      `a run that did not end left the device's settings changed; put back from ${file} before this run`,
+    )
+    assert.deepEqual(next, {})
+    assert.equal(existsSync(file), false)
+    const back = readFileSync(calls, 'utf8').trim().split('\n')
+    assert.ok(back.includes('-s emulator-5554 shell settings put global window_animation_scale 0.5'))
+    assert.ok(back.includes('-s emulator-5554 shell settings put global transition_animation_scale 1.0'))
+    assert.ok(back.includes('-s emulator-5554 shell settings delete global animator_duration_scale'))
+    assert.ok(back.includes('-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit'))
+
+    // When they cannot be put back, the file stays and its values become this run's values from
+    // before, so this prep does not read the changed ones and this run's restore puts them back.
+    await prepare('android', 'emulator-5554', {}, true, file)
+    writeFileSync(join(dir, 'put-fails'), '')
+    const seeded: Saved = {}
+    try {
+      const failed = await putBackLeft('android', 'emulator-5554', file, seeded)
+      assert.match(failed ?? '', /could not be put back now .*; this run puts them back at its end$/)
+    } finally {
+      rmSync(join(dir, 'put-fails'))
+    }
+    assert.equal(existsSync(file), true)
+    assert.equal(seeded.window_animation_scale, '0.5')
+    // A clean restore removes the file; a failed one would have kept it.
+    await restore('android', 'emulator-5554', seeded, file)
+    assert.equal(existsSync(file), false)
+
+    // A file that cannot be read is removed, and said.
+    writeFileSync(file, '{ half')
+    assert.match(
+      (await putBackLeft('android', 'emulator-5554', file, {})) ?? '',
+      /could not be read; removed/,
+    )
+    assert.equal(existsSync(file), false)
+  } finally {
+    delete process.env.TRAZO_LEFT
+    rmSync(store, { recursive: true, force: true })
+  }
+})
+
+// Silent if wrong: a `stop` cut while it waits for Maestro or its driver never reaches the restore.
+test('stop puts the device back before it closes Maestro and stops the driver, and removes the file', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'trazo-store-'))
+  const file = leftFile(store, 'android', 'emulator-5554')
+  try {
+    const saved: Saved = {}
+    await prepare('android', 'emulator-5554', saved, true, file)
+    writeFileSync(calls, '')
+    const maestro = {
+      async close() {
+        writeFileSync(calls, `${readFileSync(calls, 'utf8')}maestro close\n`)
+      },
+    } as unknown as Maestro
+    const session = new PhoneSession(maestro, {
+      platform: 'android',
+      device: 'emulator-5554',
+      appId: 'dev.example',
+      target: { name: 'mobile', kind: 'app', android: 'dev.example' },
+      profile: 'android-x',
+      log: () => {},
+      saved,
+      left: file,
+      configDir: store,
+      runDir: store,
+      keychain: false,
+      prep: new DevicePrep({ prepare: async () => {}, log: () => {} }),
+    })
+    await session.stop()
+    const order = readFileSync(calls, 'utf8').trim().split('\n')
+    const at = (pattern: RegExp) => order.findIndex((l) => pattern.test(l))
+    assert.ok(at(/window_animation_scale 0\.5/) >= 0, order.join('\n'))
+    assert.ok(at(/window_animation_scale 0\.5/) < at(/^maestro close$/), order.join('\n'))
+    assert.ok(at(/^maestro close$/) < at(/ pidof /), order.join('\n'))
+    assert.equal(existsSync(file), false)
+  } finally {
+    rmSync(store, { recursive: true, force: true })
+  }
 })

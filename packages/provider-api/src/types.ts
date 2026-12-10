@@ -11,6 +11,11 @@ export interface ProviderInfo {
 export interface StartOptions {
   device?: string // simulator udid or emulator serial; required on ios and android
   runDir: string // where the session may write files (logs)
+  /**
+   * A folder kept across runs (the store): a phone provider keeps there what it must put back on a
+   * device when a run cannot (speed spec 3.3). Left out: nothing is kept.
+   */
+  stateDir?: string
   log: (line: string) => void
   configDir: string // upload paths are relative to it
   physical?: 'allow' | 'refuse' // the config's `devices: { physical }`; `refuse`: an Android emulator only

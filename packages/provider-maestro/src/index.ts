@@ -34,8 +34,10 @@ import {
   checkDevice,
   install,
   iosStatusBarHolds,
+  leftFile,
   onMyIPhone,
   prepare,
+  putBackLeft,
   resetKeychain,
   restore,
   type Saved,
@@ -89,6 +91,15 @@ export function maestroProvider(): Provider {
       if (!versionSupported(v))
         throw new Error(`Maestro ${v} is not supported; install a 2.x version from 2.13.0 on.`)
       const profile = await checkDevice(platform, opts.device, opts.physical)
+      const saved: Saved = {}
+      const device = opts.device
+      // What a run that did not end left changed on the device goes back first, whatever the
+      // profile: a `full` run must not start with the animations a cut `fast` run turned off.
+      const left = opts.stateDir === undefined ? undefined : leftFile(opts.stateDir, platform, device)
+      if (left !== undefined) {
+        const line = await putBackLeft(platform, device, left, saved)
+        if (line !== undefined) opts.log(line)
+      }
       // The build the config names, installed before anything else touches the device.
       const build = target.build?.[platform]
       if (build) opts.log(await install(platform, opts.device, build))
@@ -97,12 +108,10 @@ export function maestroProvider(): Provider {
         opts.log(
           `resetKeychain wipes every keychain item on ${opts.device}, not only the app's, before each flow; use a simulator kept for test runs`,
         )
-      const saved: Saved = {}
-      const device = opts.device
       // Prepared now, and again after every relaunch (`clearState`) and when the iOS status bar
       // lost its override before a capture (spec 6.4).
       const prep = new DevicePrep({
-        prepare: () => prepare(platform, device, saved, opts.speed?.animations === 'off'),
+        prepare: () => prepare(platform, device, saved, opts.speed?.animations === 'off', left),
         ...(platform === 'ios' ? { holds: () => iosStatusBarHolds(device) } : {}),
         log: opts.log,
       })
@@ -111,7 +120,7 @@ export function maestroProvider(): Provider {
       try {
         maestro = await Maestro.open(maestroBin(), opts.device, opts.log)
       } catch (e) {
-        await restore(platform, opts.device, saved).catch(() => {})
+        await restore(platform, device, saved, left).catch(() => {})
         throw e
       }
       return new PhoneSession(maestro, {
@@ -122,6 +131,7 @@ export function maestroProvider(): Provider {
         profile,
         log: opts.log,
         saved,
+        ...(left === undefined ? {} : { left }),
         configDir: opts.configDir,
         runDir: opts.runDir,
         keychain,
@@ -140,6 +150,7 @@ export interface Setup {
   profile: string
   log: (line: string) => void
   saved: Saved // device settings before `prepare`
+  left?: string // the file that also keeps `saved` while the device is changed (`leftFile`)
   configDir: string // `upload` files are relative to it
   runDir: string // the fresh copies of uploaded files go in its `media/` folder
   keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
@@ -431,8 +442,17 @@ export class PhoneSession implements Session {
   }
 
   async stop(): Promise<void> {
+    // No new call from here on.
     const maestro = this.maestro
     this.maestro = undefined
+    // The device's settings go back first: it is quick, and what matters most to finish when the
+    // run is cut (the runner gives `stop` a bounded time, and a second Ctrl-C leaves at once).
+    // A prep still under way (Ctrl-C during a relaunch) ends first, and none starts after.
+    await this.setup.prep.close()
+    const { platform, device, saved, left } = this.setup
+    await restore(platform, device, saved, left).catch((e: unknown) => {
+      this.setup.log(`The device could not be restored: ${firstLine(e)}`)
+    })
     await maestro?.close()
     // What the run put in the simulator's On My iPhone goes when the session ends.
     for (const file of this.placed.splice(0))
@@ -447,11 +467,6 @@ export class PhoneSession implements Session {
       .catch((e: unknown) =>
         this.setup.log(`Maestro's driver could not be checked: ${firstLine(e)}`),
       )
-    // A prep still under way (Ctrl-C during a relaunch) ends first, and none starts after.
-    await this.setup.prep.close()
-    await restore(this.setup.platform, this.setup.device, this.setup.saved).catch((e: unknown) => {
-      this.setup.log(`The device could not be restored: ${firstLine(e)}`)
-    })
   }
 }
 

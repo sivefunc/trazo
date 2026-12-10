@@ -395,6 +395,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       try {
         const startOpts = {
           runDir,
+          stateDir: resolvePath(config.dir, config.store),
           log,
           configDir: config.dir,
           physical: config.devices?.physical ?? 'allow',
