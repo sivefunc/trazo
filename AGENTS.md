@@ -62,7 +62,9 @@ Phones (spec 6.3, 6.4):
 - An app moves a button above the keyboard on its own clock, late under load: a tap right after
   typing landed on the keyboard's 0 key and typed it. After `type`, a tap waits until the screen
   shows its element clear of the keyboard (up to 5 s; then the step fails naming it). It costs one
-  more `run` call per typed field that a tap follows.
+  more screen read per typed field that a tap follows. The keyboard is the box around its innermost
+  nodes: on Android `android:id/inputArea` is as tall as the screen, and counting it made every tap
+  after typing fail (`tree.ts`, `underKeyboard`).
 - Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the
   Android driver app). `stop` now stops it; check `pgrep -fl maestro` after a cut run.
 - Device prep changes device settings (status bar, error dialogs, the picker's language, with

@@ -261,6 +261,19 @@ setting: it holds for every run.
   only when it shows does the tap on «Open|Abrir» join the next call. When a read fails, the step falls back to
   the `runFlow` form, so the app is never left behind the alert. An alert that comes after 2 s is not answered.
   The replay file keeps the `runFlow` form: it cannot read the screen, and it is not timed.
+- **A tap after typing.** As built 2026-12-10, after the first device rounds of a later product: with `type`
+  and the next tap in one call, the tap was aimed from a read made before the keyboard was up. On the iOS 27.2
+  simulator the app moved its button above the keyboard late, and the tap landed where the button had been, on
+  the keyboard's «0» key, so the field got one more digit (also with the `full` profile). Now, after a piece that
+  types, the next piece that touches an element (tap, long press, type, an element swipe; not `back`) first
+  reads the screen and, while that element's center is inside the keyboard, reads it again every 250 ms, for up
+  to 5 s; then the step fails, naming the element as still under the keyboard. It costs one read per typed field
+  followed by a touch. The keyboard is the box around the innermost nodes of its window: on Android the input
+  method's ids (`<package>.inputmethod…:` or `honeyboard`, and `android:id/input_method_*`, the navigation bar
+  under it), on iOS `inputView` and `UIKeyboardLayout…`. Corrected the same day: on the Android API 36 emulator
+  `android:id/inputArea` and the frame under it are as tall as the screen, so the first version took every
+  element for covered and failed 3 flows of a round; an `inputArea` with nothing inside counts as no keyboard.
+  An element the screen does not show is left to Maestro's own wait, as before.
 - **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
   hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.
 - **Errors.** A call that holds one action's commands fails with that action's name (`Action 2, type #name:
