@@ -1,7 +1,7 @@
 // One step to Maestro commands. Pure: the provider sends the result through `run`, and the
 // replay file is the same commands one after another.
 
-import { resolve as resolvePath } from 'node:path'
+import { basename, extname, resolve as resolvePath } from 'node:path'
 import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
 import { stringify } from 'yaml'
 
@@ -11,7 +11,7 @@ export interface CompileContext {
   platform: PhonePlatform
   scheme?: string // the app's deep-link scheme, for `open:`
   configDir?: string // `upload` files are relative to it
-  /** The file `upload` adds to the photo library: the provider's fresh copy of `file`. */
+  /** The file `upload` hands the picker: the provider's fresh copy of `file`, with a unique name. */
   media?: (file: string) => string
 }
 
@@ -23,12 +23,16 @@ export type Command = string | Record<string, unknown>
  * `expect.text`, which the provider checks by reading the tree. `picker`: on Android, waiting until
  * the open photo picker shows the photo just added as its newest (`picker.ts`). `erase`: emptying
  * the field `type` just tapped, by as many characters as the tree shows in it (`eraseCount`).
+ * `place`: for the system Files picker, putting the file where it finds it: on iOS a copy in the
+ * simulator's On My iPhone, removed when the session stops; on Android, waiting until the photo
+ * library has the file `addMedia` added (the picker's Recent lists the library's files).
  */
 export type Piece =
   | { kind: 'run'; what: string; commands: Command[]; fallback?: Command[]; hint?: string }
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
   | { kind: 'erase'; what: string; of: Selector }
+  | { kind: 'place'; what: string; file: string; timeout: number }
 
 export const DEFAULT_TIMEOUT = 15000
 /**
@@ -179,12 +183,88 @@ export const PICK_NEWEST: Record<PhonePlatform, { commands: Command[]; hint: str
 }
 
 /**
+ * The id of a file's cell in the iOS Files picker: its name without the extension, a comma, a
+ * space, the extension ("proof-1.png" is "proof-1, png"). Seen on an iOS 27.2 simulator.
+ */
+export function filesCellId(name: string): string {
+  const ext = extname(name)
+  return ext === '' ? name : `${name.slice(0, -ext.length)}, ${ext.slice(1)}`
+}
+
+/**
+ * How each platform's system Files picker picks a file by its name, as seen with Maestro 2.13 and
+ * `expo-document-picker` (iOS 27.2 simulator in English, Android API 36 emulator):
+ * - iOS opens the picker on "Recents". The "Browse" tab opens On My iPhone, or, when the picker was
+ *   last left elsewhere, the list of places (not seen; then "On My iPhone" is tapped). Each file is
+ *   a cell with the id `filesCellId(name)`; tapping it picks the file and returns to the app.
+ *   "Browse" and "On My iPhone" follow the simulator's language.
+ * - Android opens DocumentsUI on "Recent", which lists the photo library's files; each file's
+ *   `android:id/title` is its name. Tapping it picks it and returns to the app. The name does not
+ *   depend on the language.
+ */
+export const PICK_FILE: Record<
+  PhonePlatform,
+  (name: string) => { commands: Command[]; hint: string }
+> = {
+  ios: (name) => {
+    // A new object each time: one shared object would go to YAML as an anchor and aliases.
+    const cell = () => ({ id: escapeRegExp(filesCellId(name)) })
+    return {
+      commands: [
+        { tapOn: 'Browse' },
+        { extendedWaitUntil: { visible: cell(), timeout: 5000, optional: true } },
+        { runFlow: { when: { notVisible: cell() }, commands: [{ tapOn: 'On My iPhone' }] } },
+        { extendedWaitUntil: { visible: cell(), timeout: DEFAULT_TIMEOUT } },
+        { tapOn: cell() },
+      ],
+      hint: `The system Files picker did not show "${name}" (id "${filesCellId(name)}") in On My iPhone. Trazo reaches it through the "Browse" tab and the "On My iPhone" place, by their English labels: the simulator's language must be English.`,
+    }
+  },
+  android: (name) => {
+    const title = () => ({ id: 'android:id/title', text: escapeRegExp(name) })
+    return {
+      commands: [
+        { extendedWaitUntil: { visible: title(), timeout: DEFAULT_TIMEOUT } },
+        { tapOn: title() },
+      ],
+      hint: `The system Files picker (DocumentsUI) did not show "${name}" (\`android:id/title\`) in its Recent files. Trazo picks from Recent, where the picker opens; a picker that opens on another place is not handled.`,
+    }
+  },
+}
+
+/**
+ * `upload` with `picker: files` on a phone: the file goes where the system Files picker finds it
+ * (`place`), `into` opens the picker, and the picker takes the file by its name, which is unique
+ * (the provider's fresh copy). On Android `addMedia` adds it to the photo library first.
+ */
+function uploadFile(file: string, open: Piece, what: string, ctx: CompileContext): Piece[] {
+  const pick = PICK_FILE[ctx.platform](basename(file))
+  const pieces: Piece[] = []
+  if (ctx.platform === 'android')
+    pieces.push({ kind: 'run', what: `${what}, add the file`, commands: [{ addMedia: [file] }] })
+  pieces.push(
+    {
+      kind: 'place',
+      what:
+        ctx.platform === 'ios'
+          ? `${what}, put the file in On My iPhone`
+          : `${what}, wait for the file in the photo library`,
+      file,
+      timeout: DEFAULT_TIMEOUT,
+    },
+    open,
+    { kind: 'run', what: `${what}, pick the file`, commands: pick.commands, hint: pick.hint },
+  )
+  return pieces
+}
+
+/**
  * `upload` on a phone: the file goes into the photo library (a fresh copy, so it is the newest
  * photo), `into` opens the system picker, and the picker takes the newest photo. On Android the
  * picker can lag behind the library, so the pick waits until it shows the new photo.
  */
 function upload(
-  a: { upload: { into: Selector; file: string } },
+  a: { upload: { into: Selector; file: string; picker?: 'photos' | 'files' } },
   what: string,
   ctx: CompileContext,
 ): Piece[] {
@@ -195,6 +275,7 @@ function upload(
     commands: [{ tapOn: selector(a.upload.into) }],
   }
   if (hasFallback(a.upload.into)) open.fallback = [{ tapOn: selector(a.upload.into, true) }]
+  if (a.upload.picker === 'files') return uploadFile(file, open, what, ctx)
   const pick = PICK_NEWEST[ctx.platform]
   const pieces: Piece[] = [
     { kind: 'run', what: `${what}, add the photo`, commands: [{ addMedia: [file] }] },

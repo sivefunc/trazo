@@ -2,7 +2,8 @@
 // approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
 // screenshot from the device itself.
 
-import { basename, resolve as resolvePath } from 'node:path'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { basename, join, resolve as resolvePath } from 'node:path'
 import type { Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
   type ElementNode,
@@ -33,6 +34,7 @@ import {
   checkDevice,
   install,
   iosStatusBarHolds,
+  onMyIPhone,
   prepare,
   resetKeychain,
   restore,
@@ -42,7 +44,7 @@ import {
 } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
-import { NO_LABELS, waitForPhoto } from './picker.ts'
+import { NO_LABELS, waitForLibrary, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
 import { eraseCount, normalize } from './tree.ts'
@@ -69,7 +71,7 @@ export function maestroProvider(): Provider {
         // `start()` checks the version before any run.
         version: known ?? 'checked when a session starts',
         platforms: ['ios', 'android'],
-        // `upload` adds the file to the photo library and picks it in the system picker.
+        // `upload` picks the file in the system photo picker, or in the Files picker (`picker: files`).
         actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'upload', 'wait', 'open'],
         selectors: ['text', 'id'],
       }
@@ -156,6 +158,8 @@ export class PhoneSession implements Session {
   /** Per step as the runner passed it: the pieces that only passed through their text. */
   private usedText = new WeakMap<ResolvedStep, Set<number>>()
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
+  /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
+  private placed: string[] = []
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
@@ -261,6 +265,9 @@ export class PhoneSession implements Session {
           return done(
             `${capital(p.what)}: after ${p.timeout / 1000} s, ${why}.${why === NO_LABELS ? ` ${p.hint}` : ''}`,
           )
+      } else if (p.kind === 'place') {
+        const why = await this.place(p.file, p.timeout)
+        if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
         if (got !== p.equals)
@@ -280,6 +287,36 @@ export class PhoneSession implements Session {
     const { configDir, runDir } = this.setup
     const copies = await freshCopies(step, configDir, runDir, () => ++this.copies)
     return (file) => copies.get(file)?.shift() ?? resolvePath(configDir, file)
+  }
+
+  /**
+   * Puts a file where the system Files picker finds it. On iOS, a copy in the simulator's On My
+   * iPhone, removed at `stop`; on Android, where `addMedia` put it, once the photo library has it.
+   * Returns why not, or undefined.
+   */
+  private async place(file: string, timeout: number): Promise<string | undefined> {
+    const { platform, device } = this.setup
+    if (platform === 'ios') {
+      try {
+        const folder = await onMyIPhone(device)
+        await mkdir(folder, { recursive: true })
+        const to = join(folder, basename(file))
+        this.placed.push(to)
+        await copyFile(file, to)
+        return undefined
+      } catch (e) {
+        return `the file could not be put in the simulator's On My iPhone: ${firstLine(e)}`
+      }
+    }
+    const why = await waitForLibrary({
+      name: basename(file),
+      shell: (command) => adbShell(device, command),
+      timeout,
+      log: this.setup.log,
+    })
+    return why === undefined
+      ? undefined
+      : `after ${timeout / 1000} s, ${why}. The Files picker's Recent lists the photo library's files.`
   }
 
   private async poll(of: Selector, equals: string, timeout: number): Promise<string> {
@@ -322,6 +359,7 @@ export class PhoneSession implements Session {
         this.ctx,
         (s) => this.usedText.get(s),
         this.setup.keychain ? this.setup.device : undefined,
+        this.setup.device,
       ),
     }
   }
@@ -330,6 +368,11 @@ export class PhoneSession implements Session {
     const maestro = this.maestro
     this.maestro = undefined
     await maestro?.close()
+    // What the run put in the simulator's On My iPhone goes when the session ends.
+    for (const file of this.placed.splice(0))
+      await rm(file, { force: true }).catch((e: unknown) =>
+        this.setup.log(`${file} could not be removed from On My iPhone: ${firstLine(e)}`),
+      )
     await stopDriver(this.setup.platform, this.setup.device)
       .then((pids) => {
         if (pids.length > 0)

@@ -5,8 +5,9 @@
 // bring the picker's copy up to date (`content call … scan_file`, `sync_providers`), and waits
 // until the picker's newest photos are the library's. The picker labels each photo "Photo
 // taken on <date>", to the minute: the picker is in step when its newest label is the new photo's
-// minute and it shows as many photos of that minute as the library has. The library is read with
-// `adb`; all but `waitForPhoto` is pure.
+// minute and it shows as many photos of that minute as the library has. The Files picker's Recent
+// lists the library's files too, by name, so for it Trazo only waits until the library has the file
+// (`waitForLibrary`). The library is read with `adb`; all but the two waits is pure.
 
 import { parseBounds } from './tree.ts'
 
@@ -127,6 +128,51 @@ export function behind(
 /** A name `content query` can take in a quoted `where`, unescaped. */
 const SAFE = /^[\w.() -]+$/
 
+type Shell = (command: string) => Promise<string>
+
+/** The library's images that match a `where` clause. */
+const query = (shell: Shell, where: string) =>
+  shell(
+    `content query --uri content://media/external/images/media --projection _id:_display_name:datetaken:date_modified --where "${where}"`,
+  ).then(parseRows)
+
+/** Maestro's driver puts an added file in Pictures; the scan adds it to the library now. */
+const scan = (shell: Shell, name: string) =>
+  shell(
+    `content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/Pictures/${name}')"`,
+  ).catch(() => '')
+
+/**
+ * Waits until the photo library has the file named `name`, which `addMedia` added, having it
+ * scanned while it lacks it: the Files picker's Recent lists the library's files. Returns
+ * undefined then, or why not after `timeout` ms.
+ */
+export async function waitForLibrary(opts: {
+  name: string
+  shell: Shell
+  timeout: number
+  log?: (line: string) => void
+}): Promise<string | undefined> {
+  const { name, shell } = opts
+  if (!SAFE.test(name)) return undefined // Trazo names its copies; another name is not checked
+  const started = Date.now()
+  let scanned = false
+  for (;;) {
+    if ((await query(shell, `_display_name='${name}'`)).length > 0) {
+      if (scanned)
+        opts.log?.(
+          `picker: the photo library had not found the new file, so Trazo had it scanned; it was there after ${((Date.now() - started) / 1000).toFixed(1)} s`,
+        )
+      return undefined
+    }
+    if (Date.now() - started > opts.timeout)
+      return `the photo library does not have the new file (${name})`
+    await scan(shell, name)
+    scanned = true
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
 /**
  * Waits until the picker, open on screen, shows the photo named `name` as its newest. Returns
  * undefined then, or why not after `timeout` ms. `shell` runs a command on the device; `log`
@@ -134,7 +180,7 @@ const SAFE = /^[\w.() -]+$/
  */
 export async function waitForPhoto(opts: {
   name: string
-  shell: (command: string) => Promise<string>
+  shell: Shell
   inspect: () => Promise<string>
   timeout: number
   log?: (line: string) => void
@@ -144,28 +190,22 @@ export async function waitForPhoto(opts: {
   let scanned = false
   let looks = 0
   if (!SAFE.test(name)) return undefined // Trazo names its copies; another name is not checked
-  const query = (where: string) =>
-    shell(
-      `content query --uri content://media/external/images/media --projection _id:_display_name:datetaken:date_modified --where "${where}"`,
-    ).then(parseRows)
   const timeZone = await zoneOf(shell)
   const until = Date.now() + opts.timeout
   let why: string | undefined
   for (;;) {
-    let [added] = await query(`_display_name='${name}'`)
+    let [added] = await query(shell, `_display_name='${name}'`)
     if (!added) {
-      // Maestro's driver puts the file in Pictures; the scan adds it to the library now.
-      await shell(
-        `content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/Pictures/${name}')"`,
-      ).catch(() => '')
+      await scan(shell, name)
       scanned = true
-      ;[added] = await query(`_display_name='${name}'`)
+      ;[added] = await query(shell, `_display_name='${name}'`)
     }
     if (added) {
       // Brings the picker's copy of the library up to date; the open picker shows it as it changes.
       await shell('content call --uri content://media --method sync_providers').catch(() => '')
       const from = Math.floor(added.ms / 60_000) * 60_000
       const photos = await query(
+        shell,
         `(datetaken >= ${from}) OR (datetaken IS NULL AND date_modified >= ${from / 1000})`,
       )
       why = behind(pickerLabels(await inspect()), photos, name, timeZone)
@@ -181,7 +221,7 @@ export async function waitForPhoto(opts: {
 }
 
 /** The device's time zone, which the picker's labels are in; its UTC offset if Node lacks the name. */
-async function zoneOf(shell: (command: string) => Promise<string>): Promise<string> {
+async function zoneOf(shell: Shell): Promise<string> {
   const name = (await shell('getprop persist.sys.timezone').catch(() => '')).trim()
   if (name && validZone(name)) return name
   const offset = (await shell('date +%z').catch(() => '')).trim()

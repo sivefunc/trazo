@@ -7,6 +7,7 @@ import {
   NO_LABELS,
   parseRows,
   pickerLabels,
+  waitForLibrary,
   waitForPhoto,
 } from '../src/picker.ts'
 
@@ -153,5 +154,44 @@ test('the wait polls until the picker catches up, and gives up with the reason',
   assert.equal(
     await waitForPhoto({ name: "it's.png", shell, inspect: stuck, timeout: 600 }),
     undefined,
+  )
+})
+
+test('for the Files picker the wait is for the library only: scanned until it has the file', async () => {
+  const library = rows([62, 'new.png', null, sec(AT)])
+  // In the library already: one query, no scan.
+  const asked: string[] = []
+  const has = async (c: string) => {
+    asked.push(c)
+    return library
+  }
+  assert.equal(await waitForLibrary({ name: 'new.png', shell: has, timeout: 600 }), undefined)
+  assert.deepEqual(asked.length, 1)
+  assert.ok(asked[0]?.includes(`--where "_display_name='new.png'"`))
+  // Not yet: scanned, then found, and said.
+  let scans = 0
+  const late = async (c: string) => {
+    if (c.includes('scan_file')) {
+      assert.match(c, /--arg "\$\(realpath '\/sdcard\/Pictures\/new\.png'\)"/)
+      scans++
+      return 'Result: Bundle[{}]'
+    }
+    return scans === 0 ? 'No result found.' : library
+  }
+  const said: string[] = []
+  const found = await waitForLibrary({
+    name: 'new.png',
+    shell: late,
+    timeout: 5000,
+    log: (l) => said.push(l),
+  })
+  assert.equal(found, undefined)
+  assert.equal(scans, 1)
+  assert.match(said.join('\n'), /had it scanned/)
+  // Never: gives up with the reason.
+  const never = async () => 'No result found.'
+  assert.match(
+    (await waitForLibrary({ name: 'new.png', shell: never, timeout: 600 })) ?? '',
+    /photo library does not have the new file \(new\.png\)/,
   )
 })

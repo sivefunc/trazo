@@ -2,7 +2,8 @@
 // their values filled in. Each flow starts with a fresh app. A piece that passed through the text
 // of an `{ id, text }` selector is written in its text form, as it ran.
 
-import type { ResolvedStep } from '@trazo/format'
+import { resolve as resolvePath } from 'node:path'
+import type { Action, ResolvedStep } from '@trazo/format'
 import {
   type Command,
   type CompileContext,
@@ -13,7 +14,7 @@ import {
   flowYaml,
   launchApp,
 } from './compile.ts'
-import { keychainReset } from './device.ts'
+import { filesGroupsCommand, keychainReset, LOCAL_STORAGE_GROUP } from './device.ts'
 
 /** For a step, the pieces (by index) that ran in their text form; none when left out. */
 export type UsedText = (step: ResolvedStep) => ReadonlySet<number> | undefined
@@ -25,6 +26,8 @@ export function replayFlow(
   usedText: UsedText = () => undefined,
   /** The simulator whose keychain the run wiped before each flow (`resetKeychain`), to say so. */
   keychain?: string,
+  /** The device the run used, for the commands the replay file says to run first. */
+  device = '<udid>',
 ): string {
   const commands: Command[] = []
   for (const steps of flows) {
@@ -42,6 +45,9 @@ export function replayFlow(
           commands.push(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
         // Waiting for the photo in the picker needs the photo library, which Maestro cannot read.
         else if (p.kind === 'picker') continue
+        // Putting the file in On My iPhone (iOS) is said at the top; Android's wait for the library
+        // needs `adb`, and the pick waits for the file instead.
+        else if (p.kind === 'place') continue
         // The run erased what the tree showed in the field; a file run by hand cannot read it.
         else if (p.kind === 'erase') commands.push(eraseText(ERASE_CHARACTERS))
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
@@ -55,14 +61,34 @@ export function replayFlow(
       }
     }
   }
-  const uploads = flows.some((f) =>
-    f.some((s) => s.do?.some((a) => typeof a === 'object' && 'upload' in a)),
-  )
+  const uploads = flows
+    .flat()
+    .flatMap((s) => s.do ?? [])
+    .filter(
+      (a): a is Extract<Action, { upload: unknown }> => typeof a === 'object' && 'upload' in a,
+    )
+  const photos = uploads.some((a) => a.upload.picker !== 'files')
+  const files = [
+    ...new Set(
+      uploads
+        .filter((a) => a.upload.picker === 'files')
+        .map((a) => resolvePath(ctx.configDir ?? '.', a.upload.file)),
+    ),
+  ]
   // The run added a fresh copy of each file; a file added again by hand keeps its own date.
-  const note =
-    uploads && ctx.platform === 'ios'
+  let note =
+    photos && ctx.platform === 'ios'
       ? '# The photo picker takes the newest photo, and the simulator dates a photo by its file:\n# before running this by hand, copy each addMedia file to a new file and point addMedia at it.\n'
       : ''
+  // The run copied each file into the simulator's On My iPhone, and removed it after.
+  if (files.length > 0 && ctx.platform === 'ios')
+    note += [
+      "# The Files picker picks each file below by its name in the simulator's On My iPhone: before",
+      '# running this by hand, copy them there (and remove them after):',
+      `#   dir="$(xcrun ${filesGroupsCommand(device).join(' ')} | awk -F '\\t' '$1 == "${LOCAL_STORAGE_GROUP}" { print $2 }')/File Provider Storage"`,
+      ...files.map((f) => `#   cp ${shellQuote(f)} "$dir/"`),
+      '',
+    ].join('\n')
   // Maestro cannot wipe the keychain; the run did it with simctl before each flow.
   const reset = keychain
     ? `# Before each flow the run wiped the simulator's whole keychain (resetKeychain), not only the app's:\n#   xcrun ${keychainReset(keychain).join(' ')}\n`
@@ -75,3 +101,6 @@ export function replayFlow(
     : ''
   return `${reset}${note}${secrets}${yaml}`
 }
+
+/** A path as one argument for a POSIX shell. */
+const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`

@@ -11,6 +11,7 @@ import {
   checkDevice,
   driversFor,
   isEmulator,
+  localStorageOf,
   prepare,
   restore,
   type Saved,
@@ -163,4 +164,15 @@ test('`physical: refuse` refuses a phone on adb, and `allow` (the default) never
   assert.equal(await checkDevice('android', 'R58N1234ABC'), 'android-pixel-7')
   assert.equal(await checkDevice('android', 'R58N1234ABC', 'allow'), 'android-pixel-7')
   assert.ok(!readFileSync(calls, 'utf8').includes('qemu'), '`allow` reads no qemu property')
+})
+
+test("finds the Files app's local storage in simctl's list of its groups", () => {
+  const groups = [
+    'group.com.apple.FileProvider.LocalStorage\t/sims/A/data/Containers/Shared/AppGroup/1111',
+    'group.com.apple.FileProvider.LocalStorageExtra\t/sims/A/data/Containers/Shared/AppGroup/2222',
+    'group.com.apple.Documents\t/sims/A/data/Containers/Shared/AppGroup/3333',
+    '',
+  ].join('\n')
+  assert.equal(localStorageOf(groups), '/sims/A/data/Containers/Shared/AppGroup/1111')
+  assert.equal(localStorageOf('group.com.apple.Documents\t/x\n'), undefined)
 })

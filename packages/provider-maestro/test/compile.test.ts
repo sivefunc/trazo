@@ -7,6 +7,7 @@ import {
   commandsYaml,
   compileStep,
   escapeRegExp,
+  filesCellId,
   PAUSE_ID,
   type Piece,
 } from '../src/compile.ts'
@@ -252,6 +253,112 @@ test('the replay adds the media and picks it; on iOS it says how to rerun it by 
   assert.deepEqual(parse(androidYaml.split('---\n')[1] ?? '').slice(-2), [
     { tapOn: { text: 'Photo taken on .*', index: 0 } },
     { tapOn: 'Done' },
+  ])
+})
+
+const files = (into: { id: string; text?: string }, file: string) =>
+  step({ do: [{ upload: { into, file, picker: 'files' } }] })
+const shape = (pieces: Piece[]) =>
+  pieces.map((p) =>
+    p.kind === 'run' ? [p.what, p.commands] : p.kind === 'place' ? [p.what, p.file] : [p.kind],
+  )
+
+test("a file's cell in the iOS Files picker: its name, a comma and its extension", () => {
+  assert.equal(filesCellId('1796876025242-1.png'), '1796876025242-1, png')
+  assert.equal(filesCellId('proof.v2.pdf'), 'proof.v2, pdf')
+  assert.equal(filesCellId('notes'), 'notes')
+})
+
+// Silent if wrong: a Files picker opened on the list of places, or a cell id unescaped, fails
+// only on a simulator left in that state or a name with a dot.
+test('upload through the Files picker on iOS: into On My iPhone, open, Browse, the cell by its id', () => {
+  const ctx = { ...ios, configDir: '/project', media: () => '/run/media/17-1.png' }
+  const pieces = compileStep(files({ id: 'proof-add' }, 'fixtures/proof.png'), ctx)
+  const cell = { id: '17-1, png' }
+  assert.deepEqual(shape(pieces), [
+    ['action 1, upload #proof-add, put the file in On My iPhone', '/run/media/17-1.png'],
+    ['action 1, upload #proof-add, open the picker', [{ tapOn: { id: 'proof-add' } }]],
+    [
+      'action 1, upload #proof-add, pick the file',
+      [
+        { tapOn: 'Browse' },
+        { extendedWaitUntil: { visible: cell, timeout: 5000, optional: true } },
+        { runFlow: { when: { notVisible: cell }, commands: [{ tapOn: 'On My iPhone' }] } },
+        { extendedWaitUntil: { visible: cell, timeout: 15000 } },
+        { tapOn: cell },
+      ],
+    ],
+  ])
+  // No addMedia: the photo library is not the Files picker's.
+  assert.ok(!JSON.stringify(pieces).includes('addMedia'))
+  const pick = pieces[2]
+  assert.match(
+    pick?.kind === 'run' ? (pick.hint ?? '') : '',
+    /Files picker did not show "17-1\.png"/,
+  )
+  // A name with regex characters matches only itself.
+  const dotted = compileStep(files({ id: 'proof-add' }, 'a.png'), {
+    ...ios,
+    media: () => '/run/media/proof (1).png',
+  })
+  assert.deepEqual(dotted[2]?.kind === 'run' && dotted[2].commands.at(-1), {
+    tapOn: { id: 'proof \\(1\\), png' },
+  })
+})
+
+test('upload through the Files picker on Android: addMedia, the library has it, open, Recent by name', () => {
+  const ctx = { ...android, configDir: '/project', media: () => '/run/media/17-1.png' }
+  const pieces = compileStep(
+    files({ id: 'proof-add', text: 'Upload from gallery or file' }, 'fixtures/proof.png'),
+    ctx,
+  )
+  const title = { id: 'android:id/title', text: '17-1\\.png' }
+  assert.deepEqual(shape(pieces), [
+    ['action 1, upload #proof-add, add the file', [{ addMedia: ['/run/media/17-1.png'] }]],
+    ['action 1, upload #proof-add, wait for the file in the photo library', '/run/media/17-1.png'],
+    ['action 1, upload #proof-add, open the picker', [{ tapOn: { id: 'proof-add' } }]],
+    [
+      'action 1, upload #proof-add, pick the file',
+      [{ extendedWaitUntil: { visible: title, timeout: 15000 } }, { tapOn: title }],
+    ],
+  ])
+  // The tap on `into` keeps its text fallback; the pick fails with what it looked for.
+  assert.deepEqual(pieces[2]?.kind === 'run' && pieces[2].fallback, [
+    { tapOn: 'Upload from gallery or file' },
+  ])
+  assert.match(pieces[3]?.kind === 'run' ? (pieces[3].hint ?? '') : '', /DocumentsUI.*Recent/)
+})
+
+test('the replay of a Files picker upload: on iOS it says how to put the file in On My iPhone', () => {
+  const up = files({ id: 'proof-add' }, "fixtures/it's.png")
+  const iosYaml = replayFlow(
+    'dev.example',
+    [[up]],
+    { ...ios, configDir: '/project' },
+    undefined,
+    undefined,
+    'SIM-1',
+  )
+  const notes = iosYaml.slice(0, iosYaml.indexOf('appId: '))
+  const body = iosYaml.slice(notes.length)
+  assert.match(notes, /^# The Files picker picks each file below by its name/)
+  assert.match(notes, /xcrun simctl get_app_container SIM-1 com\.apple\.DocumentsApp groups/)
+  assert.match(notes, /"group\.com\.apple\.FileProvider\.LocalStorage"/)
+  assert.ok(notes.includes(`#   cp '/project/fixtures/it'\\''s.png' "$dir/"\n`))
+  // Not the photo picker's note: nothing goes to the photo library.
+  assert.doesNotMatch(notes, /photo picker/)
+  const cmds = parse(body.split('---\n')[1] ?? '').slice(1)
+  assert.deepEqual(cmds[0], { tapOn: { id: 'proof-add' } })
+  assert.deepEqual(cmds.at(-1), { tapOn: { id: "it's, png" } })
+  // On Android addMedia is in the file, and the pick waits for the name.
+  // Plain YAML: a selector used twice is written twice, not as an anchor and an alias.
+  assert.doesNotMatch(iosYaml, /[&*]a\d/)
+  const androidYaml = replayFlow('dev.example', [[up]], { ...android, configDir: '/project' })
+  assert.match(androidYaml, /^appId: dev.example/)
+  assert.doesNotMatch(androidYaml, /[&*]a\d/)
+  assert.deepEqual(parse(androidYaml.split('---\n')[1] ?? '').slice(1, 3), [
+    { addMedia: ["/project/fixtures/it's.png"] },
+    { tapOn: { id: 'proof-add' } },
   ])
 })
 

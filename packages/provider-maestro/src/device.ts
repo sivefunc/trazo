@@ -371,6 +371,40 @@ export async function install(
   return `installed ${basename(path)} (${(size / 1e6).toFixed(1)} MB, modified ${info.mtime.toISOString()})`
 }
 
+/** The app group of the Files app's local storage, which the Files picker shows as On My iPhone. */
+export const LOCAL_STORAGE_GROUP = 'group.com.apple.FileProvider.LocalStorage'
+
+/**
+ * The command that lists the Files app's app groups on a simulator, one `<group>\t<folder>` a line.
+ * Asked for the group by name, or for `com.apple.FileProvider.LocalStorage`, simctl fails.
+ */
+export const filesGroupsCommand = (udid: string) => [
+  'simctl',
+  'get_app_container',
+  udid,
+  'com.apple.DocumentsApp',
+  'groups',
+]
+
+/** The local storage group's folder, from what `filesGroupsCommand` prints. */
+export function localStorageOf(output: string): string | undefined {
+  for (const line of output.split('\n')) {
+    const [group, folder] = line.split('\t')
+    if (group?.trim() === LOCAL_STORAGE_GROUP && folder?.trim()) return folder.trim()
+  }
+  return undefined
+}
+
+/** The folder whose files the iOS Files picker shows in On My iPhone, on a simulator. */
+export async function onMyIPhone(udid: string): Promise<string> {
+  const group = localStorageOf(await out('xcrun', filesGroupsCommand(udid)))
+  if (!group)
+    throw new Error(
+      `The simulator ${udid} has no Files app local storage (${LOCAL_STORAGE_GROUP}).`,
+    )
+  return join(group, 'File Provider Storage')
+}
+
 /** The command that wipes every keychain item on an iOS simulator, not only the app's. */
 export const keychainReset = (udid: string) => ['simctl', 'keychain', udid, 'reset']
 
