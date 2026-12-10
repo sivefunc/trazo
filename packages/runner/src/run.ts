@@ -180,6 +180,33 @@ export function allowedOn(
   return undefined
 }
 
+/**
+ * A flow with `needs:` reads values the flow that pulls it in saves, so it never runs alone: the
+ * sentence that says so, with the flows that run it (those that pull it in, or pull in one that
+ * does, and need nothing themselves). A shortcut is run through the flows that use its flow.
+ * Undefined for a flow that can run alone.
+ */
+export function needsCaller(flow: Flow, flows: ReadonlyMap<string, Flow>): string | undefined {
+  if (!flow.needs?.length) return undefined
+  const pulls = (f: Flow, name: string) =>
+    f.from?.flow === name || f.steps.some((s) => s.use === name)
+  const runners = new Set<string>()
+  const seen = new Set<string>()
+  const queue = [flow.shortcut ?? flow.name]
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    if (seen.has(name)) continue
+    seen.add(name)
+    for (const f of flows.values()) {
+      if (!pulls(f, name)) continue
+      if (f.needs?.length) queue.push(f.name)
+      else runners.add(f.name)
+    }
+  }
+  const values = flow.needs.map((v) => `\`${v}\``).join(', ')
+  const list = [...runners].sort()
+  return `\`${flow.name}\` needs ${values} from a flow that uses it; ${list.length ? `run one of those: ${list.join(', ')}` : 'no flow uses it yet'}.`
+}
+
 const ARRIVAL_MS = 5000
 const SETTLE_MS = 3000
 const SETTLE_POLL_MS = 150
@@ -235,7 +262,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     const flow = flows.get(name)
     if (!flow) throw new Error(`There is no flow named \`${name}\`.`)
     // Before any server starts: a flow never reaches an environment it does not list.
-    const refused = allowedOn(flow, opts.env, config, flows)
+    const refused = allowedOn(flow, opts.env, config, flows) ?? needsCaller(flow, flows)
     if (refused) throw new Error(refused)
   }
   if ((opts.from !== undefined || opts.to !== undefined) && opts.flows.length !== 1)

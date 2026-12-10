@@ -9,7 +9,7 @@ import {
   type SpeedProfile,
   speedProfile,
 } from '@trazo/format'
-import { allowedOn, run } from '@trazo/runner'
+import { allowedOn, needsCaller, run } from '@trazo/runner'
 import { openStore } from '@trazo/store'
 import { diagnosticLine, EXIT, printJson, stepLine, UsageError } from './output.ts'
 import { check, findConfig } from './validate.ts'
@@ -88,6 +88,12 @@ export async function runCommand(args: RunArgs): Promise<number> {
     throw new UsageError(
       `There is no flow named ${unknown.map((f) => `\`${f}\``).join(', ')}; \`trazo validate\` lists the flows folder's problems.`,
     )
+  // A flow with `needs:` runs only inside a flow that saves them.
+  for (const name of args.flows) {
+    const flow = checked.flows.get(name)
+    const refused = flow && needsCaller(flow, checked.flows)
+    if (refused) throw new UsageError(refused)
+  }
 
   // A slice past the end of the flow would run everything and capture nothing.
   if (from !== undefined || to !== undefined) {

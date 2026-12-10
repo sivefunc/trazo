@@ -2,6 +2,7 @@ export type { Commit } from './commits.ts'
 export {
   allowedOn,
   type FlowResult,
+  needsCaller,
   type RunOptions,
   type RunResult,
   run,

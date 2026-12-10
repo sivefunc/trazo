@@ -677,3 +677,41 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
   assert.equal(log.match(/use: sign-in through the shortcut sign-in-quick \(1 step instead of 2\)/g)?.length, 2)
 })
+
+test('a flow with needs: is refused before anything starts, naming the flows that run it', async () => {
+  const dir = mkdtempSync(join(root, 'p-'))
+  writeFileSync(
+    join(dir, 'flows.config.yaml'),
+    'flows: flows\nstore: .trazo\ntargets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n',
+  )
+  mkdirSync(join(dir, 'flows'))
+  const files: Record<string, string> = {
+    signin: `needs: [account, pin]\nsteps:\n${step('home')}`,
+    'signin-shortcut': `shortcut: signin\nneeds: [account]\nsteps:\n${step('home')}`,
+    // Needs a value too, so it passes its callers' values on: its own callers run it.
+    'dashboard': `needs: [account]\nsteps:\n  - use: signin\n`,
+    'app-home': `steps:\n  - use: signin\n`,
+    'app-profile': `steps:\n  - use: dashboard\n`,
+    'later': `from: signin@home\nsteps:\n${step('next')}`,
+  }
+  for (const [name, body] of Object.entries(files))
+    writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), `name: ${name}\ntitle: ${name}\n${body}`)
+  const config = loadConfig(join(dir, 'flows.config.yaml'))
+  const { store } = fakeStore()
+  let created = false
+  store.createRun = () => {
+    created = true
+  }
+  await assert.rejects(
+    run({ ...quick, config, flows: ['signin'], providers: fakeProvider(), store }),
+    {
+      message:
+        '`signin` needs `account`, `pin` from a flow that uses it; run one of those: app-home, app-profile, later.',
+    },
+  )
+  await assert.rejects(
+    run({ ...quick, config, flows: ['signin-shortcut'], providers: fakeProvider(), store }),
+    { message: /^`signin-shortcut` needs `account` from a flow that uses it; run one of those: app-home, app-profile, later\.$/ },
+  )
+  assert.equal(created, false)
+})
