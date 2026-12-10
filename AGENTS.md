@@ -79,6 +79,10 @@ Phones (spec 6.3, 6.4):
 - `waitToSettleTimeoutMs` bounds only Maestro's fallback hierarchy comparison, not the fixed waits before it
   (on iOS up to 3 s comparing two screenshots, on Android 750 ms), and `retryTapIfNoChange` is already
   `false` in 2.13.0. Neither makes a big cut by itself (speed spec 3.4).
+- A link opened right after a relaunch can be lost: the app's process is up but its code does not listen yet. On
+  Android the VIEW intent reached the activity while the app was still loading its native libraries, and the app
+  stayed on its first screen. Before an `open:` that comes right after the flow's relaunch, add a step that waits for
+  the app's first screen (its landmarks), then open the link.
 - On iOS, Maestro gives a control with a role (a radio, a switch) its state as `text` and `value`
   ("radio button, unchecked") and its name as the accessibility text. The tree names it by the
   accessibility text, so a landmark finds it by what it says.
