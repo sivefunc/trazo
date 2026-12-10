@@ -14,6 +14,7 @@ import {
   BANNER_SETTLE_MS,
   KILL_WAIT_MS,
   POST_WAIT_MS,
+  REOPEN_AFTER_MS,
   PhoneSession,
   postedCount,
 } from '../src/index.ts'
@@ -227,16 +228,31 @@ test('Android, background: no am kill', async () => {
   assert.ok(!events.some((e) => / am kill | force-stop/.test(e)))
 })
 
-test('Android: the step fails with its reason when the app posts nothing', async () => {
+test('Android: the step fails with its reason when the app posts nothing, after opening the link twice', async () => {
   const { s, events } = session('android', { posted: [2] })
   const r = await s.step(step({ notify: { payload: '{}', app: 'closed' } }), {})
   assert.equal(r.ok, false)
   assert.equal(
     r.error,
-    `Action 1, notify (app closed): the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened (\`dumpsys notification\` shows 2 of dev.example, as before).`,
+    `Action 1, notify (app closed): the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows 2 of dev.example, as before).`,
   )
+  assert.equal(events.filter((e) => e.includes('"openLink"')).length, 2)
   // Nothing after: no home key, no kill.
   assert.ok(!events.some((e) => /pressKey|am kill/.test(e)))
+})
+
+test('Android: a link dropped by an app still settling is opened once more', async () => {
+  // Nothing for the first REOPEN_AFTER_MS (reads every 250 ms), then the post.
+  const reads = REOPEN_AFTER_MS / 250 + 3
+  const { s, events } = session('android', { posted: [...Array(reads).fill(0), 1] })
+  const r = await s.step(step({ notify: { payload: '{}', app: 'background' } }), {})
+  assert.equal(r.ok, true, r.error)
+  const opens = events.filter((e) => e.includes('"openLink"'))
+  assert.equal(opens.length, 2)
+  // The second link is opened once the first had REOPEN_AFTER_MS to post, not before.
+  const at = Number(/@(\d+) /.exec(opens[1] ?? '')?.[1])
+  assert.ok(at >= REOPEN_AFTER_MS, `second link at ${at} ms`)
+  assert.equal(events.map(without).at(-1), 'maestro [{"pressKey":"home"}]')
 })
 
 test('Android: the step fails naming the process when am kill leaves it running', async () => {

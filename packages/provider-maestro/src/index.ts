@@ -223,6 +223,12 @@ export const BANNER_SETTLE_MS = 700
 
 /** How long `notify` on Android waits for the app to post the notification, in ms. */
 export const POST_WAIT_MS = 10000
+/**
+ * Android `notify`: if the app posts nothing this long after its notification link opened, the link is opened once
+ * more. An app still settling after a link a few seconds before (a sign-in link) can drop the next one: it routes to
+ * the link's screen and its own pending navigation runs over it before the screen posts.
+ */
+export const REOPEN_AFTER_MS = 4000
 /** How long `notify` with `app: closed` waits on Android for the app's process to die, in ms. */
 export const KILL_WAIT_MS = 3000
 /** How often the device is asked meanwhile, in ms. */
@@ -577,12 +583,27 @@ export class PhoneSession implements Session {
     } catch (e) {
       return firstLine(e)
     }
-    const until = this.now() + POST_WAIT_MS
+    let reopened = false
+    let until = this.now() + REOPEN_AFTER_MS
     for (;;) {
       const now = await count().catch(() => before)
       if (now > before) break
-      if (this.now() >= until)
-        return `the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened (\`dumpsys notification\` shows ${now} of ${appId}, as before).`
+      if (this.now() >= until) {
+        if (reopened)
+          return `the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows ${now} of ${appId}, as before).`
+        // See REOPEN_AFTER_MS: the first link may have been dropped by an app still settling.
+        reopened = true
+        this.setup.log(
+          `notify: the app posted nothing ${REOPEN_AFTER_MS / 1000} s after its link; opening it again`,
+        )
+        try {
+          await this.run([{ openLink: p.link }])
+        } catch (e) {
+          return firstLine(e)
+        }
+        until = this.now() + POST_WAIT_MS
+        continue
+      }
       await this.sleep(DEVICE_POLL_MS)
     }
     try {
