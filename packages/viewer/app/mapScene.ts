@@ -17,6 +17,7 @@ import {
   sizeOf,
   unvisitedAt,
   type Change,
+  type HookStep,
   type ProfKey,
   type Unvisited,
 } from './data'
@@ -129,6 +130,13 @@ export interface Mark {
   kind: 'hook' | 'sys'
   sys: SysKey
   title: string
+  hook?: HookStep & { flow: string } // a backend step's marker: the step, for its card
+}
+/** A backend step's one-line hover text: its number, then what it is for, else what it asked. */
+export function hookTitle(s: HookStep, flowTitle: string): string {
+  const what = s.note ?? s.request ?? s.target
+  const how = s.result === 'ok' ? '' : ` · ${s.result}`
+  return `Step ${s.step} · ${what}${how} · in “${flowTitle}”`
 }
 /* A backend step between two screens of a flow → a small marker on the arrow between them */
 export function hooksAt(run: number, pk: ProfKey) {
@@ -137,9 +145,9 @@ export function hooksAt(run: number, pk: ProfKey) {
     for (const [k, steps] of hooksOf(f.id, run, pk)) {
       const arr = out.get(k) ?? []
       for (const s of steps) {
-        const title = `${s} · in “${f.title}”`
+        const title = hookTitle(s, f.title)
         if (arr.length < 3 && !arr.some((m) => m.title === title))
-          arr.push({ kind: 'hook', sys: s.split(' · ')[0] ?? '', title })
+          arr.push({ kind: 'hook', sys: s.target, title, hook: { ...s, flow: f.id } })
       }
       out.set(k, arr)
     }

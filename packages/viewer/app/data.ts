@@ -346,16 +346,34 @@ export function flowScreens(id: string, run: number, prof: ProfKey): string[] {
 export function flowsThrough(screen: string, run: number, prof: ProfKey): Flow[] {
   return FLOWS.filter((f) => flowSteps(f.id, run, prof).some((s) => s[0] === screen))
 }
+/** A backend step as its marker shows it: what it is for, what it asked, and how it went. */
+export interface HookStep {
+  target: string
+  step: number
+  result: string
+  ms: number
+  request?: string // absent in runs from before Trazo kept it
+  note?: string
+  error?: string
+}
 /** Backend steps between two screens of a flow: drawn as small markers on the arrow. */
-export function hooksOf(id: string, run: number, prof: ProfKey): Map<string, string[]> {
+export function hooksOf(id: string, run: number, prof: ProfKey): Map<string, HookStep[]> {
   const v = visit(id, run, prof)
-  const out = new Map<string, string[]>()
+  const out = new Map<string, HookStep[]>()
   if (!v) return out
   let prev: string | undefined
-  let pending: string[] = []
+  let pending: HookStep[] = []
   for (const it of v.items) {
     if (it.platform === 'backend') {
-      pending.push(`${it.target} · step ${it.step}${it.result === 'ok' ? '' : ` · ${it.result}`}`)
+      pending.push({
+        target: it.target,
+        step: it.step,
+        result: it.result,
+        ms: it.ms,
+        ...(it.request ? { request: it.request } : {}),
+        ...(it.note ? { note: it.note } : {}),
+        ...(it.error ? { error: it.error } : {}),
+      })
       continue
     }
     if (!it.screen || it.result !== 'ok') continue

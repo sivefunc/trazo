@@ -293,6 +293,16 @@ export function Overview() {
   )
 }
 
+/* A round step for an axis: 1, 2 or 5 times a power of ten, at least `raw`. */
+function niceStep(raw: number): number {
+  const p = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-9)))
+  const f = raw / p
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p
+}
+
+/* Changes per run, stacked by kind. Built for any number of runs: about four round steps on the count axis,
+   a run label every so many runs so they never touch, and bars as wide as their slot allows (a hairline gap
+   between neighbours once there are many). */
 function ChangeChart({ from, to }: { from: number; to: number }) {
   const W = 560,
     H = 210,
@@ -304,13 +314,20 @@ function ChangeChart({ from, to }: { from: number; to: number }) {
   const per = runs.map((r) =>
     kinds.map((k) => CHANGES.filter((c) => c.run === r && c.kind === k).length),
   )
-  const max = Math.max(4, ...per.map((a) => a.reduce((x, y) => x + y, 0)))
+  const most = Math.max(4, ...per.map((a) => a.reduce((x, y) => x + y, 0)))
+  const yStep = Math.max(1, niceStep(most / 4)),
+    top = Math.ceil(most / yStep) * yStep,
+    ticks = Array.from({ length: top / yStep + 1 }, (_, i) => i * yStep)
   const step = (W - L - 10) / Math.max(1, runs.length),
-    bw = Math.max(6, Math.min(36, step - 8)),
-    y = (v: number) => H - B - (v / max) * (H - B - T)
+    gap = step >= 16 ? 8 : step >= 4 ? Math.max(1, step * 0.3) : Math.min(0.6, step * 0.3),
+    bw = Math.max(0.6, Math.min(36, step - gap)),
+    rx = bw >= 6 ? 3 : 0,
+    seg = bw >= 6 ? 2 : 0.8, // the surface gap between stacked kinds
+    every = runs.length > 9 ? niceStep(Math.ceil(30 / step)) : 1, // a label every `every` runs, ≥ 30 apart
+    y = (v: number) => H - B - (v / top) * (H - B - T)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Changes per run, stacked by kind">
-      {Array.from({ length: max + 1 }, (_, v) => (
+      {ticks.map((v) => (
         <g key={v}>
           <line className="gl" x1={L} x2={W - 6} y1={y(v)} y2={y(v)} />
           <text className="ax" x={L - 8} y={y(v) + 3.5} textAnchor="end">
@@ -330,35 +347,43 @@ function ChangeChart({ from, to }: { from: number; to: number }) {
             <rect
               key={k}
               x={x}
-              y={y1 + 1}
+              y={y1 + seg / 2}
               width={bw}
-              height={Math.max(0, y0 - y1 - 2)}
-              rx="3"
+              height={Math.max(0.6, y0 - y1 - seg)}
+              rx={rx}
               style={{ fill: `var(--${kinds[k]})` }}
             >
               <title>{`run ${r}: ${v} ${KINDS[kinds[k]]}`}</title>
             </rect>
           )
         })
+        const shaded = r > from && r <= to
         return (
           <g key={r}>
-            {r > from && r <= to && (
+            {shaded && (
               <rect
-                x={L + i * step + 3}
+                x={L + i * step + Math.min(3, step * 0.15)}
                 y={T - 6}
-                width={step - 6}
+                width={Math.max(1.5, step - 2 * Math.min(3, step * 0.15))}
                 height={H - B - T + 6}
-                rx="6"
+                rx={Math.min(6, step / 2)}
                 style={{ fill: 'var(--accent-soft)' }}
               />
             )}
             {bars}
             {CHANGES.some((c) => c.run === r && c.label === 'bug') && (
-              <circle cx={x + bw / 2} cy={y(acc) - 9} r="4" style={{ fill: 'var(--gone)' }} />
+              <circle
+                cx={x + bw / 2}
+                cy={y(acc) - 7}
+                r={Math.max(2, Math.min(4, bw / 2 + 1))}
+                style={{ fill: 'var(--gone)' }}
+              />
             )}
-            <text className="ax" x={x + bw / 2} y={H - 8} textAnchor="middle">
-              {runs.length > 9 ? r : `run ${r}`}
-            </text>
+            {(every === 1 || r % every === 0) && (
+              <text className="ax" x={x + bw / 2} y={H - 8} textAnchor="middle">
+                {runs.length > 9 ? r : `run ${r}`}
+              </text>
+            )}
           </g>
         )
       })}

@@ -1,6 +1,8 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -225,6 +227,8 @@ const RouteNode = memo(function RouteNode({ data: d }: NodeProps<Node<RouteNodeD
   )
 })
 type EMark = Mark & { x: number; y: number }
+/* A tap on a backend step's marker opens its card; the map gives the handler, the edges call it. */
+const MarkTap = createContext<((k: EMark, e: RME) => void) | null>(null)
 interface RouteData extends Record<string, unknown> {
   d: string
   cls: string
@@ -232,6 +236,7 @@ interface RouteData extends Record<string, unknown> {
   marks?: EMark[]
 }
 function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
+  const tap = useContext(MarkTap)
   if (!data) return null
   return (
     <>
@@ -245,7 +250,15 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
       />
       {data.marks?.map((k, i) => (
         <g key={i} transform={`translate(${k.x} ${k.y})`}>
-          <g className={`emark k-${k.kind}`}>
+          <g
+            className={`emark k-${k.kind}`}
+            onClick={(ev) => {
+              // the marker's own card, not the arrow's «used by» note
+              if (!k.hook || !tap) return
+              ev.stopPropagation()
+              tap(k, ev)
+            }}
+          >
             <title>{k.title}</title>
             <circle r={12} />
             <g transform="translate(-7.5 -7.5) scale(0.625)">
@@ -430,6 +443,17 @@ function MapInner() {
   }, [scene, st, cmp, from, to, pk, flips, q, hasChanges, cFlows.length])
 
   const [pop, setPop] = useState<string | null>(null)
+  const [hookCard, setHookCard] = useState<{ k: EMark; x: number; y: number } | null>(null)
+  const tapMark = useCallback(
+    (k: EMark, e: RME) => setHookCard({ k, x: e.clientX, y: e.clientY }),
+    [],
+  )
+  useEffect(() => {
+    if (!hookCard) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setHookCard(null)
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [hookCard])
   const edges = useMemo(() => {
     if (!scene) return [] as Edge[]
     const mk = (c: string) => ({ type: MarkerType.ArrowClosed, width: 16, height: 16, color: c })
@@ -968,82 +992,93 @@ function MapInner() {
               Laying out the map…
             </div>
           )}
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            forceColorMode={s.theme}
-            onMove={onMove}
-            minZoom={0.05}
-            maxZoom={1.6}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            zoomOnDoubleClick={false}
-            proOptions={{ hideAttribution: true }}
-            onlyRenderVisibleElements={false}
-            onNodeClick={(_, n) => {
-              if (n.type === 'head') {
-                const h = n.data as HeadData
-                if (h.multi) pickFlow(h.flow)
-                return
-              }
-              if (n.type === 'route') {
-                const r = n.data as RouteNodeData
-                app.notify(
-                  `${r.route}: not visited`,
-                  `No step of the runs up to run ${to} reached this route on this profile.`,
-                )
-                return
-              }
-              setPop(null)
-              app.openScreen((n.data as ScreenData).n)
-            }}
-            onNodeMouseEnter={(e, n) => {
-              if (n.type !== 'screen') return
-              setPop((n.data as ScreenData).n)
-              requestAnimationFrame(() => placePop(e))
-            }}
-            onNodeMouseMove={(e, n) => {
-              if (n.type === 'screen') placePop(e)
-            }}
-            onNodeMouseLeave={() => setPop(null)}
-            onMoveStart={() => setPop(null)}
-            onEdgeClick={(_, e) => {
-              const fl = (e.data as RouteData | undefined)?.flows
-              if (fl?.length)
-                app.notify(
-                  `${byId.get(e.source)?.n ?? e.source} → ${byId.get(e.target)?.n ?? e.target}`,
-                  `Used by ${fl.length} flow${fl.length === 1 ? '' : 's'}: ${fl.map((id) => flowById(id).title).join(' · ')}`,
-                )
-            }}
-            onPaneClick={() => set({ drawer: false })}
-          >
-            {/* the flow strips fit the canvas whole, so the minimap would only cover screens; keep it for the whole map */}
-            {whole && (
-              <MiniMap
-                pannable
-                zoomable
-                position="bottom-right"
-                nodeStrokeWidth={0}
-                nodeBorderRadius={4}
-                maskColor="color-mix(in oklab, var(--background) 55%, transparent)"
-                nodeColor={(n) =>
-                  n.type === 'head'
-                    ? 'transparent'
-                    : n.type === 'route'
-                      ? 'var(--panel-3)'
-                      : KIND_COLOR[(n.data as ScreenData).cls || ''] || 'var(--border-2)'
+          <MarkTap.Provider value={tapMark}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              forceColorMode={s.theme}
+              onMove={onMove}
+              minZoom={0.05}
+              maxZoom={1.6}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              zoomOnDoubleClick={false}
+              proOptions={{ hideAttribution: true }}
+              onlyRenderVisibleElements={false}
+              onNodeClick={(_, n) => {
+                if (n.type === 'head') {
+                  const h = n.data as HeadData
+                  if (h.multi) pickFlow(h.flow)
+                  return
                 }
-              />
-            )}
-            <Controls position="bottom-left" showInteractive={false} />
-          </ReactFlow>
+                if (n.type === 'route') {
+                  const r = n.data as RouteNodeData
+                  app.notify(
+                    `${r.route}: not visited`,
+                    `No step of the runs up to run ${to} reached this route on this profile.`,
+                  )
+                  return
+                }
+                setPop(null)
+                app.openScreen((n.data as ScreenData).n)
+              }}
+              onNodeMouseEnter={(e, n) => {
+                if (n.type !== 'screen') return
+                setPop((n.data as ScreenData).n)
+                requestAnimationFrame(() => placePop(e))
+              }}
+              onNodeMouseMove={(e, n) => {
+                if (n.type === 'screen') placePop(e)
+              }}
+              onNodeMouseLeave={() => setPop(null)}
+              onMoveStart={() => {
+                setPop(null)
+                setHookCard(null)
+              }}
+              onEdgeClick={(_, e) => {
+                const fl = (e.data as RouteData | undefined)?.flows
+                if (fl?.length)
+                  app.notify(
+                    `${byId.get(e.source)?.n ?? e.source} → ${byId.get(e.target)?.n ?? e.target}`,
+                    `Used by ${fl.length} flow${fl.length === 1 ? '' : 's'}: ${fl.map((id) => flowById(id).title).join(' · ')}`,
+                  )
+              }}
+              onPaneClick={() => {
+                set({ drawer: false })
+                setHookCard(null)
+              }}
+            >
+              {/* the flow strips fit the canvas whole, so the minimap would only cover screens; keep it for the whole map */}
+              {whole && (
+                <MiniMap
+                  pannable
+                  zoomable
+                  position="bottom-right"
+                  nodeStrokeWidth={0}
+                  nodeBorderRadius={4}
+                  maskColor="color-mix(in oklab, var(--background) 55%, transparent)"
+                  nodeColor={(n) =>
+                    n.type === 'head'
+                      ? 'transparent'
+                      : n.type === 'route'
+                        ? 'var(--panel-3)'
+                        : KIND_COLOR[(n.data as ScreenData).cls || ''] || 'var(--border-2)'
+                  }
+                />
+              )}
+              <Controls position="bottom-left" showInteractive={false} />
+            </ReactFlow>
+          </MarkTap.Provider>
         </div>
         <TimeBar />
       </div>
 
+      {hookCard?.k.hook && (
+        <HookCard k={hookCard.k} x={hookCard.x} y={hookCard.y} onClose={() => setHookCard(null)} />
+      )}
       <div ref={popEl} className={`pop${pop ? ' on' : ''}`} aria-hidden="true">
         {pop && (
           <Card className="p-3" style={{ boxShadow: 'var(--shadow-3)' }}>
@@ -1051,6 +1086,50 @@ function MapInner() {
           </Card>
         )}
       </div>
+    </div>
+  )
+}
+
+/* A backend step's card: what it is for, the request it made, how it went. It stays until a tap elsewhere,
+   Escape or its close button, so the request can be read or copied. */
+const HOOK_CARD_W = 380
+function HookCard({ k, x, y, onClose }: { k: EMark; x: number; y: number; onClose: () => void }) {
+  const h = k.hook
+  if (!h) return null
+  const ok = h.result === 'ok'
+  const left = Math.max(8, Math.min(x + 14, innerWidth - HOOK_CARD_W - 8))
+  const top = Math.max(8, Math.min(y + 14, innerHeight - 240))
+  return (
+    <div
+      className="hookcard"
+      style={{ left, top, width: HOOK_CARD_W }}
+      role="dialog"
+      aria-label={`Step ${h.step}`}
+    >
+      <Card className="p-3" style={{ boxShadow: 'var(--shadow-3)' }}>
+        <div className="hc-head">
+          <SysIcon s={h.target} size={14} />
+          <b>Step {h.step}</b>
+          <span className="faint">{sysLabel(h.target)}</span>
+          <span className="grow" />
+          <span className={`hc-res ${ok ? 'ok' : 'bad'}`}>
+            {ok ? 'ok' : h.result} · {h.ms < 1000 ? `${h.ms} ms` : `${(h.ms / 1000).toFixed(1)} s`}
+          </span>
+          <button type="button" className="hc-x" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {h.note && <p className="hc-note">{h.note}</p>}
+        {h.request ? (
+          <code className="hc-req mono">{h.request}</code>
+        ) : (
+          <p className="hc-none faint">
+            This run did not keep the request: it ran before Trazo recorded it.
+          </p>
+        )}
+        {h.error && <p className="hc-err">{h.error}</p>}
+        <p className="hc-flow faint">in “{flowById(h.flow).title}”</p>
+      </Card>
     </div>
   )
 }

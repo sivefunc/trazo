@@ -3550,6 +3550,7 @@ h3.h3 {
 }
 .emark.k-hook {
   color: #d97706;
+  cursor: pointer;
 }
 .emark.k-hook circle {
   stroke: #d97706;
@@ -3557,6 +3558,66 @@ h3.h3 {
 }
 .emark.k-sys {
   color: var(--accent);
+}
+/* a backend step's card (MapView HookCard) */
+.hookcard {
+  position: fixed;
+  z-index: 61;
+  max-width: calc(100vw - 16px);
+}
+.hookcard .hc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.hookcard .hc-res {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.hookcard .hc-res.ok {
+  color: var(--new);
+}
+.hookcard .hc-res.bad {
+  color: var(--gone);
+}
+.hookcard .hc-x {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.hookcard .hc-note {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text);
+}
+.hookcard .hc-req {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.hookcard .hc-none,
+.hookcard .hc-flow {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.hookcard .hc-err {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--gone);
+  overflow-wrap: anywhere;
 }
 .emark.k-sys circle {
   stroke: var(--accent);
