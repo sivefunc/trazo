@@ -8,9 +8,9 @@ On a full app (17 flows, one app on iOS, Android and the web, plus a staff site)
 about 10 minutes on the web, 20 on iOS and 22 on Android. Measured on the store of those rounds:
 
 - **Repeated sign-in.** 7 of the 17 flows start with `from:` another flow, which re-runs that flow's steps up
-  to the screen. Most of the others sign in through the same 4 screens with steps of their own. On iOS, 40 % of
-  the step time was in steps inherited through `from:`/`use:`, and 63 % in the 4 sign-in screens (a partial
-  round of 14 flows).
+  to the screen. Most of the others sign in through the same 4 screens with steps of their own. In a full iOS
+  round (16 flows, 25 min), 12 % of the step time was in steps inherited through `from:`/`use:`, and 26 %
+  (6.6 min) in the 4 sign-in screens.
 - **Each phone step has a floor.** On iOS, a Maestro `run` call with one tap took 2.1 s at least (median
   2.8 s, 106 calls). Per touch, Maestro's iOS driver read the view hierarchy about 7 times and asked "is the
   screen static?" 6 times. Trazo itself spent about 1.1 s per step outside Maestro (arrival check, still-screen
