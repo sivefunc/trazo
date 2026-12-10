@@ -140,6 +140,22 @@ on the step it cut off (`The run stopped here: …`) and in the last line. A ste
 not be read or saved fails too, so a ✓ always has its capture. The line before the last names the run id. `--viewport 1280x800` runs the app's web build at
 another size (its profile becomes `web-1280`); `--flows <dir>` runs another flows folder.
 
+### Speed
+
+`speed:` in the config names profiles; `--speed <name>` picks one, and without it the run uses the config's
+`default` (`full` when the key is missing). `full` is a person's pace: every sign-in in full, animations on,
+Maestro's normal settle after each tap. A profile changes only `shortcuts` (`once`, `always`, `never`),
+`animations` (`off` quiets the device) and `settle` (`quick` shortens the wait after a tap). The run log's
+second line names the profile; `--json` has `speed`.
+
+A flow with `shortcut: sign-in` stands in for `use: sign-in`: under `once` the first `use: sign-in` of the run
+runs in full and the later ones take the shortcut; under `always` all do. The shortcut must end on the same
+screen and save the same values on each platform it has steps for (`validate` checks both). A flow with
+`needs: [..]` reads values its caller saves; run one of its callers, not the flow itself.
+
+A profile never changes a screen: a capture that differs between a `full` and a `fast` round is a finding or a
+bug. Design and as-built detail: `docs/design/speed.md`.
+
 ### Environments
 
 A config may name environments (`environments:` in `flows.config.yaml`): each one changes target

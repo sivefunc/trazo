@@ -71,6 +71,14 @@ Phones (spec 6.3, 6.4):
   `transition_animation_scale` and `animator_duration_scale` (1 is Android's default), and
   `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled` (or
   `defaults write … -bool YES` if Reduce Motion was on before).
+- Each Maestro `run` call costs about 1.3 s on iOS beyond its commands (it fits Maestro's crash check,
+  `simctl … log show`, at the end of every flow; inferred, not timed alone), and `inputText` about 1.2 s
+  whatever the text's length. In one full iOS round, 230 calls had a median of 3.08 s. The provider joins a
+  step's commands into as few calls as give the same result (speed spec 3.6): before adding a call, see
+  whether it can join the one before.
+- `waitToSettleTimeoutMs` bounds only Maestro's fallback hierarchy comparison, not the fixed waits before it
+  (on iOS up to 3 s comparing two screenshots, on Android 750 ms), and `retryTapIfNoChange` is already
+  `false` in 2.13.0. Neither makes a big cut by itself (speed spec 3.4).
 - On iOS, Maestro gives a control with a role (a radio, a switch) its state as `text` and `value`
   ("radio button, unchecked") and its name as the accessibility text. The tree names it by the
   accessibility text, so a landmark finds it by what it says.
