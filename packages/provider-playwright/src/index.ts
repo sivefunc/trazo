@@ -39,6 +39,7 @@ import {
   typeSecret,
   writeStorage,
 } from './locate.ts'
+import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import { browserPermissions } from './permissions.ts'
 import { replayScript } from './replay.ts'
 import { domTree } from './tree.ts'
@@ -62,8 +63,10 @@ export function playwrightProvider(): Provider {
         actions: [
           'tap',
           'click',
+          'longPress',
           'type',
           'scroll',
+          'swipe',
           'back',
           'upload',
           'wait',
@@ -293,6 +296,31 @@ class WebSession implements Session {
       if (await loc.evaluate(isPassword).catch(fail(`tap ${label(sel)}`)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await loc.click().catch(fail(`tap ${label(sel)}`))
+    } else if ('longPress' in a) {
+      // No long-press method: the button is held down (`HOLD_MS`).
+      const what = `long press ${label(a.longPress)}`
+      const loc = await locate(page, a.longPress)
+      if (await loc.evaluate(isPassword).catch(fail(what)))
+        throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
+      await loc.click({ delay: HOLD_MS }).catch(fail(what))
+    } else if ('swipe' in a) {
+      // From the element's center, or the viewport's for a bare direction, to Maestro's end point.
+      const on = typeof a.swipe === 'object' ? a.swipe.on : undefined
+      const direction = typeof a.swipe === 'object' ? a.swipe.direction : a.swipe
+      const what = `swipe ${direction}${on === undefined ? '' : ` on ${label(on)}`}`
+      let from = { x: this.viewport.width / 2, y: this.viewport.height / 2 }
+      if (on !== undefined) {
+        const loc = await locate(page, on)
+        await loc.scrollIntoViewIfNeeded().catch(fail(what))
+        const box = await loc.boundingBox().catch(fail(what))
+        if (!box) throw new Error(`Action ${n}, ${what}: the element has no box on the page.`)
+        from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      const to = swipeEnd(from, direction, this.viewport)
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: SWIPE_STEPS })
+      await page.mouse.up()
     } else if ('type' in a) {
       const loc = await locate(page, a.type.into)
       const what = `type into ${label(a.type.into)}`

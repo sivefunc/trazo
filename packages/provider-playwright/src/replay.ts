@@ -4,6 +4,7 @@
 
 import { resolve as resolvePath } from 'node:path'
 import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
+import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import {
   blurPassword,
   isPassword,
@@ -48,6 +49,11 @@ function action(a: Action, configDir: string, height: number): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
   if ('tap' in a) return `await tapOn(${loc(a.tap)})`
   if ('click' in a) return `await tapOn(${loc(a.click)})`
+  if ('longPress' in a) return `await tapOn(${loc(a.longPress)}, ${HOLD_MS})`
+  if ('swipe' in a)
+    return typeof a.swipe === 'object'
+      ? `await swipe(${loc(a.swipe.on)}, ${j(a.swipe.direction)})`
+      : `await swipe(null, ${j(a.swipe)})`
   if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${typed(a.type.text)})`
   if ('scroll' in a) {
     if (typeof a.scroll === 'object') return `await ${loc(a.scroll.to)}.scrollIntoViewIfNeeded()`
@@ -101,9 +107,9 @@ async function typeInto(locator, text) {
   if (await locator.evaluate(typeSecret, text)) return
   await locator.fill(text)
 }
-async function tapOn(locator) {
+async function tapOn(locator, hold = 0) {
   if (await locator.evaluate(isPassword)) throw new Error('Trazo never taps a password field; type into it.')
-  await locator.click()
+  await locator.click({ delay: hold })
 }
 // After every action: a password field the page focused itself loses the focus, and the replay stops.
 async function guard(what) {
@@ -189,6 +195,22 @@ async function textEquals(locator, want, timeout) {
   }
 }
 ${passwordHelpers}
+const swipeEnd = ${source(swipeEnd)}
+// From the element's center (the viewport's for a bare direction) to 90 % or 10 % of the viewport.
+async function swipe(locator, direction) {
+  const viewport = page.viewportSize()
+  let from = { x: viewport.width / 2, y: viewport.height / 2 }
+  if (locator) {
+    await locator.scrollIntoViewIfNeeded()
+    const box = await locator.boundingBox()
+    from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  const to = swipeEnd(from, direction, viewport)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: ${SWIPE_STEPS} })
+  await page.mouse.up()
+}
 async function relaunch(permissions = []) {
   await context?.close()
   context = await browser.newContext({ viewport: ${j(setup.viewport)}${setup.mobile ? ', deviceScaleFactor: 2, isMobile: true' : ''}${setup.reducedMotion ? ", reducedMotion: 'reduce'" : ''}, permissions })

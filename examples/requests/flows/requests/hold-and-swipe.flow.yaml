@@ -1,0 +1,29 @@
+# `longPress` holds an element: Maestro holds 3 s, the web 1 s, over any 500 ms long-press handler.
+# `swipe: { on, direction }` starts on the element's center and ends at 90 % (right) or 10 % (left)
+# of the screen's width, as Maestro does: the staff's message is left-aligned and full width, so a
+# swipe right from its center moves well past the app's 64 points.
+name: hold-and-swipe
+title: Person opens a request's menu by holding it and marks a message read with a swipe
+description: Ana holds her request in My requests, opens its messages from the menu, and swipes the staff's question to the right to mark it read.
+from: case-happy-path@my-requests
+steps:
+  - on: mobile
+    screen: my-requests-menu
+    do:
+      - longPress: { id: 'request-row-${requestId}' }
+    landmarks: [{ id: request-menu-chat }, { id: request-menu-close }]
+
+  - on: mobile
+    screen: chat
+    do:
+      - tap: { id: request-menu-chat }
+    mask: [{ id: chat-updated }] # the machine's time, different every run
+    landmarks: ['Messages', { id: chat-message-4 }, { id: chat-input }]
+
+  - on: mobile
+    screen: chat-message-read
+    do:
+      - swipe: { on: { id: chat-message-4 }, direction: right }
+    expect:
+      - visible: { id: chat-read-4 }
+    mask: [{ id: chat-updated }]

@@ -20,6 +20,7 @@ export type {
   CaptureStatus,
   Config,
   Diagnostic,
+  Direction,
   EnvironmentConfig,
   Expect,
   Flow,

@@ -1,7 +1,8 @@
-// chat: refreshes on focus and every 3 seconds.
+// chat: refreshes on focus and every 3 seconds. Swiping a staff message to the right marks it read
+// (`swipe: { on, direction: right }` in a flow).
 import { useFocusEffect, useLocalSearchParams } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { StyleSheet, Text } from 'react-native'
+import { type ReactNode, useCallback, useRef, useState } from 'react'
+import { PanResponder, StyleSheet, Text, View } from 'react-native'
 import { getMessages, type Message, sendMessage, when } from '../../../src/api'
 import { Button, Field, Screen, Title } from '../../../src/ui'
 import { useVersion } from '../../../src/version'
@@ -13,6 +14,7 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [text, setText] = useState('')
   const [updated, setUpdated] = useState('')
+  const [read, setRead] = useState<number[]>([]) // the staff messages swiped, by index
   const version = useVersion()
 
   const load = useCallback(
@@ -55,20 +57,56 @@ export default function Chat() {
       {version >= 4 && updated ? (
         <Text testID="chat-updated" style={styles.updated}>{`Updated ${updated}`}</Text>
       ) : null}
-      {messages.map((m, i) => (
-        <Text
+      {messages.map((m, i) =>
+        m.from === 'staff' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: messages only grow
-          key={i}
-          testID={`chat-message-${i + 1}`}
-          style={m.from === 'system' ? styles.system : m.from === 'person' ? styles.mine : null}
-        >
-          {m.from === 'system' ? m.text : `${senders[m.from]}: ${m.text}`} · {when(m.at)}
-        </Text>
-      ))}
+          <SwipeRight key={i} onSwipe={() => setRead((r) => (r.includes(i) ? r : [...r, i]))}>
+            <Line message={m} n={i + 1} />
+            {read.includes(i) ? (
+              <Text testID={`chat-read-${i + 1}`} style={styles.read}>
+                Marked as read
+              </Text>
+            ) : null}
+          </SwipeRight>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: messages only grow
+          <Line key={i} message={m} n={i + 1} />
+        ),
+      )}
       <Field label="Message" testID="chat-input" value={text} onChangeText={setText} />
       <Button testID="chat-send" label="Send" onPress={send} />
     </Screen>
   )
+}
+
+function Line({ message: m, n }: { message: Message; n: number }) {
+  return (
+    <Text
+      testID={`chat-message-${n}`}
+      style={m.from === 'system' ? styles.system : m.from === 'person' ? styles.mine : null}
+    >
+      {m.from === 'system' ? m.text : `${senders[m.from]}: ${m.text}`} · {when(m.at)}
+    </Text>
+  )
+}
+
+/**
+ * A row that calls `onSwipe` when a finger (or the mouse, on the web) moves it right by 64 points
+ * or more. A move mostly sideways claims the gesture; an up or down move stays the page's scroll.
+ */
+function SwipeRight({ onSwipe, children }: { onSwipe: () => void; children: ReactNode }) {
+  const latest = useRef(onSwipe)
+  latest.current = onSwipe
+  // Made once: a responder made again on each render would lose a swipe under way.
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => g.dx > 20 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx >= 64) latest.current()
+      },
+    }),
+  ).current
+  return <View {...pan.panHandlers}>{children}</View>
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -77,4 +115,5 @@ const styles = StyleSheet.create({
   updated: { color: '#666' },
   system: { color: '#666', fontStyle: 'italic' },
   mine: { alignSelf: 'flex-end' },
+  read: { color: '#666', fontSize: 12 },
 })

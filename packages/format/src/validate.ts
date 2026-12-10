@@ -537,6 +537,8 @@ function selectorsOf(step: Step): Selector[] {
     if (a === 'back') continue
     if ('tap' in a) out.push(a.tap)
     else if ('click' in a) out.push(a.click)
+    else if ('longPress' in a) out.push(a.longPress)
+    else if ('swipe' in a && typeof a.swipe === 'object') out.push(a.swipe.on)
     else if ('type' in a) out.push(a.type.into)
     else if ('upload' in a) out.push(a.upload.into)
     else if ('wait' in a && 'for' in a.wait) out.push(a.wait.for)

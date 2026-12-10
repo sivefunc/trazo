@@ -462,3 +462,38 @@ test('permissions: an unknown name is an error; notifications with iOS and a pul
   assert.deepEqual(of('permissions-from'), [])
   assert.deepEqual(of('permissions-web'), [])
 })
+
+test('longPress and swipe on an element parse; a swipe on an element needs its direction', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-gestures-'))
+  try {
+    writeFileSync(
+      join(dir, 'flows.config.yaml'),
+      'targets:\n  mobile: { kind: app, web: http://127.0.0.1:1 }\n',
+    )
+    mkdirSync(join(dir, 'flows'))
+    writeFileSync(
+      join(dir, 'flows', 'g.flow.yaml'),
+      [
+        'name: g',
+        'title: g',
+        'steps:',
+        '  - on: mobile',
+        '    screen: a',
+        '    do:',
+        '      - longPress: { id: row-1 }',
+        '      - swipe: { on: Hello, direction: right }',
+        '      - swipe: left',
+        '      - swipe: { on: Hello }',
+        '',
+      ].join('\n'),
+    )
+    const c = loadConfig(join(dir, 'flows.config.yaml'))
+    const { diagnostics } = loadFlows(c)
+    assert.deepEqual(
+      diagnostics.map((d) => [d.line, d.message]),
+      [[10, 'Step 1, action 4, `swipe` is missing `direction`.']],
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

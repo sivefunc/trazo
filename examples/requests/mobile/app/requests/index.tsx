@@ -1,7 +1,7 @@
 // my-requests: refreshes on focus and every 3 seconds, so a change made in the back office shows
-// up while the screen is open.
+// up while the screen is open. Holding a row opens its menu (`longPress` in a flow).
 import { Redirect, router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { categoryNames, listRequests, type RequestSummary } from '../../src/api'
 import { useSession } from '../../src/session'
@@ -18,6 +18,7 @@ export default function MyRequests() {
   const { person } = useSession()
   const [requests, setRequests] = useState<RequestSummary[] | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [menu, setMenu] = useState<number | null>(null) // the row whose menu is open
 
   useFocusEffect(
     useCallback(() => {
@@ -53,21 +54,37 @@ export default function MyRequests() {
         <Text testID="requests-empty">No requests here</Text>
       ) : null}
       {shown.map((r) => (
-        // The status is a sibling of the row, not inside it, so its text stays its own element.
-        <View key={r.id} style={styles.row}>
-          <Pressable
-            testID={`request-row-${r.id}`}
-            style={styles.rowButton}
-            onPress={() => router.push(`/requests/${r.id}`)}
-          >
-            <Text>
-              #{r.id} · {categoryNames[r.category]}
+        <Fragment key={r.id}>
+          {/* The status is a sibling of the row, not inside it, so its text stays its own element. */}
+          <View style={styles.row}>
+            <Pressable
+              testID={`request-row-${r.id}`}
+              style={styles.rowButton}
+              onPress={() => router.push(`/requests/${r.id}`)}
+              onLongPress={() => setMenu(r.id)}
+            >
+              <Text>
+                #{r.id} · {categoryNames[r.category]}
+              </Text>
+            </Pressable>
+            <Text testID={`request-status-${r.id}`} style={styles.status}>
+              {r.label}
             </Text>
-          </Pressable>
-          <Text testID={`request-status-${r.id}`} style={styles.status}>
-            {r.label}
-          </Text>
-        </View>
+          </View>
+          {menu === r.id ? (
+            <View style={styles.menu}>
+              <Button
+                testID="request-menu-chat"
+                label="Open messages"
+                onPress={() => {
+                  setMenu(null)
+                  router.push(`/requests/${r.id}/chat`)
+                }}
+              />
+              <Button testID="request-menu-close" label="Close" onPress={() => setMenu(null)} />
+            </View>
+          ) : null}
+        </Fragment>
       ))}
     </Screen>
   )
@@ -84,4 +101,5 @@ const styles = StyleSheet.create({
   },
   rowButton: { flex: 1, padding: 14 },
   status: { padding: 14, fontWeight: '600' },
+  menu: { flexDirection: 'row', gap: 8 },
 })

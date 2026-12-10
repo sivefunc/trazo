@@ -195,8 +195,51 @@
                   "required": ["to"],
                   "additionalProperties": false
                 },
+                "longPress": {
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "type": ["string", "object"],
+                  "minLength": 1,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
                 "swipe": {
-                  "enum": ["left", "right", "up", "down"]
+                  "description": "a swipe is `left`, `right`, `up`, `down`, or `{ on: selector, direction }` to start on an element",
+                  "type": ["string", "object"],
+                  "pattern": "^(left|right|up|down)$",
+                  "properties": {
+                    "on": {
+                      "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                      "type": ["string", "object"],
+                      "minLength": 1,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "minProperties": 1
+                    },
+                    "direction": {
+                      "enum": ["left", "right", "up", "down"]
+                    }
+                  },
+                  "required": ["on", "direction"],
+                  "additionalProperties": false
                 },
                 "back": {
                   "const": true

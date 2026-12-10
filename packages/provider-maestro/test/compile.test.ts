@@ -403,3 +403,39 @@ test('settle: quick writes the shorter settle on every tap, nested ones and retr
   const replay = parse(replayFlow('dev.example', [[s]], quick).split('---\n')[1] ?? '') as object[]
   assert.equal(JSON.stringify(replay).match(/waitToSettleTimeoutMs/g)?.length, 4)
 })
+
+test('longPress holds the element; with { id, text } its fallback holds the text', () => {
+  const pieces = compileStep(step({ do: [{ longPress: { id: 'row-1', text: 'Row 1' } }] }), ios)
+  assert.deepEqual(pieces, [
+    {
+      kind: 'run',
+      what: 'action 1, longPress #row-1',
+      commands: [{ longPressOn: { id: 'row-1' } }],
+      fallback: [{ longPressOn: 'Row 1' }],
+      of: { id: 'row-1', text: 'Row 1' },
+    },
+  ])
+  assert.deepEqual(commands(compileStep(step({ do: [{ longPress: 'Hold me (1)' }] }), android)), [
+    { longPressOn: 'Hold me \\(1\\)' },
+  ])
+})
+
+test('a swipe on an element starts from it; a bare swipe stays a screen swipe', () => {
+  assert.deepEqual(
+    commands(
+      compileStep(step({ do: [{ swipe: { on: { id: 'message-4' }, direction: 'right' } }] }), ios),
+    ),
+    [{ swipe: { from: { id: 'message-4' }, direction: 'RIGHT' } }],
+  )
+  const pieces = compileStep(
+    step({ do: [{ swipe: { on: { id: 'm', text: 'Hi' }, direction: 'left' } }] }),
+    android,
+  )
+  assert.equal(pieces[0]?.what, 'action 1, swipe left on #m')
+  assert.deepEqual(pieces[0]?.kind === 'run' && pieces[0].fallback, [
+    { swipe: { from: 'Hi', direction: 'LEFT' } },
+  ])
+  assert.deepEqual(commands(compileStep(step({ do: [{ swipe: 'up' }] }), ios)), [
+    { swipe: { direction: 'UP' } },
+  ])
+})

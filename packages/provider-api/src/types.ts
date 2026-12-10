@@ -11,7 +11,7 @@ export interface ProviderInfo {
   name: string // "maestro", "playwright"
   version: string // of the underlying tool
   platforms: Platform[]
-  actions: string[] // action kinds it can run: tap, click, type, scroll, swipe, back, upload, wait, open
+  actions: string[] // action kinds it can run: tap, click, longPress, type, scroll, swipe, back, upload, wait, open
   selectors: ('text' | 'id')[]
 }
 

@@ -43,7 +43,16 @@ const action = {
       required: ['to'],
       additionalProperties: false,
     },
-    swipe: { enum: ['left', 'right', 'up', 'down'] },
+    longPress: selector,
+    swipe: {
+      description:
+        'a swipe is `left`, `right`, `up`, `down`, or `{ on: selector, direction }` to start on an element',
+      type: ['string', 'object'],
+      pattern: '^(left|right|up|down)$',
+      properties: { on: selector, direction: { enum: ['left', 'right', 'up', 'down'] } },
+      required: ['on', 'direction'],
+      additionalProperties: false,
+    },
     back: { const: true },
     upload: {
       type: 'object',

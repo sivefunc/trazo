@@ -120,7 +120,13 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
       return [{ scrollUntilVisible: { element: s(a.scroll.to), direction: 'DOWN' } }]
     return a.scroll === 'down' ? ['scroll'] : [{ swipe: { direction: 'DOWN' } }]
   }
-  if ('swipe' in a) return [{ swipe: { direction: a.swipe.toUpperCase() } }]
+  if ('longPress' in a) return [{ longPressOn: s(a.longPress) }]
+  if ('swipe' in a) {
+    if (typeof a.swipe === 'string') return [{ swipe: { direction: a.swipe.toUpperCase() } }]
+    // From the element's center to 90 % or 10 % of the screen (Maestro 2.13, AndroidDriver.kt and
+    // IOSDriver.kt): an element near the right edge moves little to the right.
+    return [{ swipe: { from: s(a.swipe.on), direction: a.swipe.direction.toUpperCase() } }]
+  }
   if ('wait' in a) {
     // Maestro has no plain pause: waiting for an id no screen has, marked optional, times out after
     // `ms` and goes on.
@@ -138,9 +144,11 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
 }
 
 function actionSelector(a: Action): Selector | undefined {
-  if (a === 'back' || 'back' in a || 'swipe' in a) return undefined
+  if (a === 'back' || 'back' in a) return undefined
+  if ('swipe' in a) return typeof a.swipe === 'object' ? a.swipe.on : undefined
   if ('tap' in a) return a.tap
   if ('click' in a) return a.click
+  if ('longPress' in a) return a.longPress
   if ('type' in a) return a.type.into
   if ('upload' in a) return a.upload.into
   if ('wait' in a) return 'for' in a.wait ? a.wait.for : undefined
@@ -153,7 +161,10 @@ function actionName(a: Action): string {
   const kind = Object.keys(a)[0] ?? ''
   const sel = actionSelector(a)
   if ('scroll' in a && typeof a.scroll === 'string') return `scroll ${a.scroll}`
-  if ('swipe' in a) return `swipe ${a.swipe}`
+  if ('swipe' in a)
+    return typeof a.swipe === 'string'
+      ? `swipe ${a.swipe}`
+      : `swipe ${a.swipe.direction} on ${label(a.swipe.on)}`
   return sel === undefined ? kind : `${kind} ${label(sel)}`
 }
 

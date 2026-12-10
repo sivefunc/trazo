@@ -11,7 +11,11 @@ export type Action =
   | { click: Selector } // same action; `click` reads better on sites
   | { type: { into: Selector; text: string } } // replaces the field's content
   | { scroll: { to: Selector } | 'down' | 'up' }
-  | { swipe: 'left' | 'right' | 'up' | 'down' }
+  // Held long enough for any long-press handler (Maestro holds 3 s, the web 1 s).
+  | { longPress: Selector }
+  // A bare direction swipes the screen; `{ on, direction }` starts on that element's center and
+  // ends at 90 % (right, down) or 10 % (left, up) of the screen, as Maestro does.
+  | { swipe: Direction | { on: Selector; direction: Direction } }
   | { back: true }
   | 'back'
   // `file` is relative to the config file. `picker`: the system picker `into` opens on a phone,
@@ -21,8 +25,10 @@ export type Action =
   // that waits on a clock (a cache that only refetches after so many seconds): prefer `for`.
   | { wait: { for: Selector; timeout?: number } | { ms: number } }
 
+export type Direction = 'left' | 'right' | 'up' | 'down'
+
 export type ActionKind =
-  'tap' | 'click' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'
+  'tap' | 'click' | 'longPress' | 'type' | 'scroll' | 'swipe' | 'back' | 'upload' | 'wait' | 'open'
 
 /** What a capture shows (spec 6.5): `ok` unless a target's `statuses:` matcher says otherwise. */
 export type CaptureStatus = 'ok' | 'empty-state' | 'loading' | 'error' | 'auth-wall' | 'not-found'

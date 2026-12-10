@@ -102,6 +102,24 @@ iPhone, opens "Browse" and picks the file by its name, and removes the copy when
 simulator must be in English. On Android it adds the file to the photo library and picks it by its
 name in the picker's "Recent"; there the file must be an image or a video. The web ignores `picker`.
 
+`longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
+long-press handler. `swipe` takes a direction (the whole screen) or
+`{ on: <selector>, direction }`, which starts on the element's center and ends at 90 % (right,
+down) or 10 % (left, up) of the screen, as Maestro does on a phone. So an element near the right
+edge moves little to the right: swipe a left-aligned or full-width element right.
+
+```yaml
+- on: mobile
+  screen: chat-message-read
+  do:
+    - swipe: { on: { id: chat-message-4 }, direction: right }
+  expect:
+    - visible: { id: chat-read-4 }
+```
+
+On the web both are mouse moves (a held click; a press, a move in steps, a release): whether the
+app reacts to them is up to its gesture code.
+
 `permissions:` on a flow gives the app, at that flow's start, what a person can refuse:
 `allow`, `deny` or `unset` (the app never asked, so the system asks when it does) for `camera`,
 `contacts`, `location`, `microphone`, `photos`, `calendar` and `notifications`. Off when left out:

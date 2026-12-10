@@ -1,0 +1,54 @@
+// The web's long press and swipe (spec 6.2) without a browser: the swipe's end points, and the
+// replay script's calls.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { ResolvedStep } from '@trazo/format'
+import { swipeEnd } from '../src/gesture.ts'
+import { replayScript } from '../src/replay.ts'
+
+// Silent if wrong: a swipe that stops short of a handler's threshold does nothing, with no error.
+test('a swipe ends at 90 % or 10 % of a 390 × 844 viewport, as Maestro on a phone', () => {
+  const vp = { width: 390, height: 844 }
+  const from = { x: 195, y: 300 }
+  assert.deepEqual(swipeEnd(from, 'right', vp), { x: 351, y: 300 })
+  assert.deepEqual(swipeEnd(from, 'left', vp), { x: 39, y: 300 })
+  assert.deepEqual(swipeEnd(from, 'down', vp), { x: 195, y: 759.6 })
+  assert.deepEqual(swipeEnd(from, 'up', vp), { x: 195, y: 84.4 })
+})
+
+test('the replay script holds through the password rule and swipes with the same end points', () => {
+  const at = { file: 'g.flow.yaml', line: 1, col: 1 }
+  const steps: ResolvedStep[] = [
+    {
+      on: 'app',
+      flow: 'g',
+      index: 1,
+      at,
+      do: [
+        { longPress: { id: 'row-1' } },
+        { swipe: { on: { id: 'message-4' }, direction: 'right' } },
+        { swipe: 'left' },
+      ],
+    },
+  ]
+  const script = replayScript([steps], {
+    target: 'app',
+    base: 'http://127.0.0.1:1',
+    viewport: { width: 390, height: 844 },
+    mobile: true,
+    configDir: '/tmp',
+  })
+  const body = script.slice(script.indexOf('\ntry {'))
+  assert.match(body, /await tapOn\(byId\("row-1"\), 1000\)/)
+  assert.match(body, /await swipe\(byId\("message-4"\), "right"\)/)
+  assert.match(body, /await swipe\(null, "left"\)/)
+  // The script's own copy of the end points is the provider's.
+  const end = new Function(
+    `${script.match(/const swipeEnd = [\s\S]*?\n\}/)?.[0]}\nreturn swipeEnd`,
+  )()
+  assert.deepEqual(end({ x: 195, y: 300 }, 'right', { width: 390, height: 844 }), {
+    x: 351,
+    y: 300,
+  })
+})

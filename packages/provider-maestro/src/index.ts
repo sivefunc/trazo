@@ -75,7 +75,18 @@ export function maestroProvider(): Provider {
         version: known ?? 'checked when a session starts',
         platforms: ['ios', 'android'],
         // `upload` picks the file in the system photo picker, or in the Files picker (`picker: files`).
-        actions: ['tap', 'click', 'type', 'scroll', 'swipe', 'back', 'upload', 'wait', 'open'],
+        actions: [
+          'tap',
+          'click',
+          'longPress',
+          'type',
+          'scroll',
+          'swipe',
+          'back',
+          'upload',
+          'wait',
+          'open',
+        ],
         selectors: ['text', 'id'],
       }
     },
