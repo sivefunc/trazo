@@ -246,7 +246,8 @@ question). The permission does not carry over to the next flow.
       notificationLink: /test/notify?payload={payload}
   ```
 
-  Trazo opens it and waits until `dumpsys notification` shows one more notification of the app; if
+  Trazo opens it and waits until `dumpsys notification` shows a new notification record of the app
+  (a new notification, or one that replaced another with the same id: the count can stay); if
   nothing comes in 4 s it opens the link once more (an app still settling after a link a few seconds
   before, such as a sign-in link, can drop it) and waits up to 10 s (the step fails saying so
   otherwise). Then it presses home, and with `closed` ends the process with

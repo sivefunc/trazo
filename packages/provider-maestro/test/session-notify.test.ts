@@ -17,6 +17,7 @@ import {
   REOPEN_AFTER_MS,
   PhoneSession,
   postedCount,
+  postedRecords,
 } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
@@ -30,6 +31,8 @@ const record = (id: number) =>
 interface Device {
   /** Android: how many notifications `dumpsys` shows, read by read; the last one repeats. */
   posted?: number[]
+  /** Android, instead of `posted`: the records' addresses `dumpsys` shows, read by read; the last one repeats. */
+  records?: number[][]
   /** Android: what `pidof` prints, read by read; the last one repeats. */
   pids?: string[]
   /** A Maestro call that fails, by a word in its YAML. */
@@ -56,6 +59,10 @@ function session(platform: 'ios' | 'android', device: Device = {}) {
     events.push(`${cmd}@${clock} ${args.join(' ')}`)
     const shell = args[3] ?? ''
     if (shell.startsWith('dumpsys notification')) {
+      if (device.records) {
+        const ids = device.records[Math.min(reads++, device.records.length - 1)] ?? []
+        return `NOTIFICATION MANAGER\n${ids.map(record).join('\n')}\n`
+      }
       const posted = device.posted ?? [0]
       const n = posted[Math.min(reads++, posted.length - 1)] ?? 0
       return `NOTIFICATION MANAGER\n${Array.from({ length: n }, (_, i) => record(i + 1)).join('\n')}\n`
@@ -234,11 +241,19 @@ test('Android: the step fails with its reason when the app posts nothing, after 
   assert.equal(r.ok, false)
   assert.equal(
     r.error,
-    `Action 1, notify (app closed): the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows 2 of dev.example, as before).`,
+    `Action 1, notify (app closed): the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows 2 of dev.example, none new).`,
   )
   assert.equal(events.filter((e) => e.includes('"openLink"')).length, 2)
   // Nothing after: no home key, no kill.
   assert.ok(!events.some((e) => /pressKey|am kill/.test(e)))
+})
+
+test('Android: a notification that replaces the one before (same count, new record) counts as posted', async () => {
+  // One notification before (record 1); the post replaces it (record 7): the count stays at 1.
+  const { s, events } = session('android', { records: [[1], [1], [7]] })
+  const r = await s.step(step({ notify: { payload: '{}', app: 'background' } }), {})
+  assert.equal(r.ok, true, r.error)
+  assert.equal(events.filter((e) => e.includes('"openLink"')).length, 1)
 })
 
 test('Android: a link dropped by an app still settling is opened once more', async () => {
@@ -283,6 +298,7 @@ test("postedCount counts the package's notification records only", () => {
     record(2),
   ].join('\n')
   assert.equal(postedCount(dumpsys, 'dev.example'), 2)
+  assert.deepEqual([...postedRecords(dumpsys, 'dev.example')], ['0x01', '0x02'])
 })
 
 test('the replay file says where the run delivered and tapped the notification', () => {

@@ -243,6 +243,22 @@ export function postedCount(dumpsys: string, appId: string): number {
   return dumpsys.split('\n').filter((l) => l.includes('NotificationRecord(') && pkg.test(l)).length
 }
 
+/**
+ * The `NotificationRecord` objects of `appId` in `dumpsys notification`, by their address. A post makes a new record,
+ * also when it replaces a notification with the same id or tag (an app that keeps one notification per conversation
+ * replaces it): the count stays, the address changes.
+ */
+export function postedRecords(dumpsys: string, appId: string): Set<string> {
+  const pkg = new RegExp(`\\bpkg=${appId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`)
+  const out = new Set<string>()
+  for (const line of dumpsys.split('\n')) {
+    if (!pkg.test(line)) continue
+    const m = /NotificationRecord\((0x[0-9a-f]+)/.exec(line)
+    if (m?.[1]) out.add(m[1])
+  }
+  return out
+}
+
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
 const notFound = (message: string) =>
   /not found|no visible|not visible|Assertion is false/i.test(message)
@@ -575,22 +591,30 @@ export class PhoneSession implements Session {
     }
     // Android: the app posts the notification itself, from its test-only link.
     const shell = (command: string) => this.exec('adb', ['-s', device, 'shell', command])
-    const count = async () => postedCount(await shell('dumpsys notification --noredact'), appId)
-    let before: number
+    const read = () => shell('dumpsys notification --noredact')
+    let before: Set<string>
+    let shown: number
     try {
-      before = await count()
+      const dumpsys = await read()
+      before = postedRecords(dumpsys, appId)
+      shown = postedCount(dumpsys, appId)
       await this.run([{ openLink: p.link }])
     } catch (e) {
       return firstLine(e)
     }
+    // Posted: a record that was not there before (a new notification, or one that replaced another).
+    const posted = async () => {
+      const dumpsys = await read().catch(() => '')
+      shown = postedCount(dumpsys, appId)
+      return [...postedRecords(dumpsys, appId)].some((r) => !before.has(r))
+    }
     let reopened = false
     let until = this.now() + REOPEN_AFTER_MS
     for (;;) {
-      const now = await count().catch(() => before)
-      if (now > before) break
+      if (await posted()) break
       if (this.now() >= until) {
         if (reopened)
-          return `the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows ${now} of ${appId}, as before).`
+          return `the app posted no notification within ${POST_WAIT_MS / 1000} s after its notification link opened a second time (\`dumpsys notification\` shows ${shown} of ${appId}, none new).`
         // See REOPEN_AFTER_MS: the first link may have been dropped by an app still settling.
         reopened = true
         this.setup.log(
