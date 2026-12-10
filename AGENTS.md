@@ -101,6 +101,22 @@ Phones (spec 6.3, 6.4):
   device itself (`simctl io`, `adb exec-out screencap`) for lossless PNGs.
 - A blinking cursor in a focused field changes the pixels between runs. The sample masks the
   Android PIN field after a wrong PIN.
+- On iOS, Maestro 2.13 ends every `run` call with an app-crash check (`IOSAppTerminationFinder`:
+  `xcrun simctl spawn <udid> log show …`), measured alone at 1.04 to 1.11 s; Android has none. A
+  round's iOS time goes with its number of calls: fewer calls is what shortens it (speed spec 3.6).
+- On the iOS 27.2 simulator, an app's "open settings" (`UIApplication.openSettingsURLString`)
+  opened the Settings list, not the app's page. Others report the same when the app is not listed
+  in Settings yet (developer.apple.com/forums/thread/721854); not checked on a device. A flow that
+  ends in Settings checks what the simulator shows.
+- A freshly booted iOS simulator answers notification-permission queries late (minutes): an app
+  that gives up after a few seconds skips its notifications prompt in the first round. Warm the
+  simulator up before a round whose screens depend on it.
+- A label whose last word wraps out of its box keeps its whole text in the tree: only the
+  screenshot shows the word missing. Seen with a synthesized italic on Android (a font loaded
+  without its italic face): one word of two drawn in 5 of 10 runs.
+- What lies behind a sheet is not in the phone's tree, so a mask by id cannot reach it there (the
+  pixels still show it). Mask it with a `rect`, in that platform's tree units, in a step per
+  platform.
 
 Android:
 
@@ -159,6 +175,8 @@ iOS:
   window closes and the simulator restarts. A field then keeps its focus after a tap elsewhere.
   The prep turns `AutomaticMinimizationEnabled` off (`simctl spawn <udid> defaults`) and `stop`
   puts it back. Quitting Xcode's device window also shuts down the simulator.
+- Android 16 (API 36) Contacts is Jetpack Compose: no resource ids, and its window is secure (a
+  screenshot comes out black). Wait for it by its title text.
 
 Web:
 
