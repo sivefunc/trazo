@@ -8,6 +8,7 @@ import type {
   EnvironmentConfig,
   Platform,
   ServerConfig,
+  SpeedProfile,
   TargetConfig,
   ValueSource,
 } from './types.ts'
@@ -33,6 +34,31 @@ interface RawConfig {
   environments?: Record<string, RawEnvironment>
   devices?: { physical?: 'allow' | 'refuse' }
   network?: { allow: string[] }
+  speed?: { default?: string; profiles?: Record<string, Partial<Omit<SpeedProfile, 'name'>>> }
+}
+
+/** The built-in profile: what Trazo does without a speed profile. It cannot be redefined. */
+export const FULL: SpeedProfile = {
+  name: 'full',
+  shortcuts: 'never',
+  animations: 'on',
+  settle: 'normal',
+}
+
+/**
+ * The profile a run uses: `name` (`--speed`), else the config's `speed.default`, else `full`. A
+ * profile names only what it changes; the rest is as in `full`. Throws with a plain sentence on
+ * an unknown name.
+ */
+export function speedProfile(config: Config, name?: string): SpeedProfile {
+  const wanted = name ?? config.speed?.default ?? FULL.name
+  if (wanted === FULL.name) return FULL
+  const profile = config.speed?.profiles[wanted]
+  if (!profile)
+    throw new Error(
+      `There is no speed profile named \`${wanted}\`; the config has ${[FULL.name, ...Object.keys(config.speed?.profiles ?? {})].map((p) => `\`${p}\``).join(', ')}.`,
+    )
+  return profile
 }
 
 /** `~/x` → the home folder's `x`; any other path as it is. */
@@ -168,6 +194,22 @@ export function loadConfig(file: string): Config {
       }
     }
   }
+  const profiles = raw.speed?.profiles ?? {}
+  if (FULL.name in profiles)
+    add(
+      ['speed', 'profiles'],
+      FULL.name,
+      'speed-full',
+      '`full` is built in (shortcuts never, animations on, settle normal) and cannot be redefined; give the profile another name.',
+    )
+  const wanted = raw.speed?.default
+  if (wanted !== undefined && wanted !== FULL.name && !(wanted in profiles))
+    add(
+      ['speed'],
+      'default',
+      'speed-default',
+      `There is no speed profile named \`${wanted}\` in \`speed.profiles\`.`,
+    )
   if (errors.length > 0) throw new ConfigError(errors)
 
   const targets: Record<string, TargetConfig> = {}
@@ -192,6 +234,13 @@ export function loadConfig(file: string): Config {
   if (raw.servers) config.servers = raw.servers
   if (raw.devices?.physical) config.devices = { physical: raw.devices.physical }
   if (raw.network) config.network = { allow: [...new Set(raw.network.allow.map(hostOnly))] }
+  if (raw.speed)
+    config.speed = {
+      default: wanted ?? FULL.name,
+      profiles: Object.fromEntries(
+        Object.entries(profiles).map(([name, p]) => [name, { ...FULL, ...p, name }]),
+      ),
+    }
   if (envs.length > 0) {
     config.environments = {}
     for (const [name, e] of envs) {

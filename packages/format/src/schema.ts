@@ -215,6 +215,11 @@ export const flowSchema = {
       type: 'string',
       pattern: '^[a-z0-9]+(-[a-z0-9]+)*@[^@\\s]+$',
     },
+    shortcut: {
+      description: 'a `shortcut` names the flow this one stands in for, such as `sign-in`',
+      type: 'string',
+      pattern: kebab,
+    },
     environments: {
       type: 'array',
       items: {
@@ -377,6 +382,33 @@ export const configSchema = {
         },
       },
       required: ['allow'],
+      additionalProperties: false,
+    },
+    speed: {
+      type: 'object',
+      properties: {
+        default: {
+          description: 'a profile name is kebab-case, such as `fast`',
+          type: 'string',
+          pattern: kebab,
+        },
+        profiles: {
+          type: 'object',
+          propertyNames: {
+            description: 'a profile name is kebab-case, such as `fast`',
+            pattern: kebab,
+          },
+          additionalProperties: {
+            type: 'object',
+            properties: {
+              shortcuts: { enum: ['once', 'always', 'never'] },
+              animations: { enum: ['on', 'off'] },
+              settle: { enum: ['normal', 'quick'] },
+            },
+            additionalProperties: false,
+          },
+        },
+      },
       additionalProperties: false,
     },
     environments: {

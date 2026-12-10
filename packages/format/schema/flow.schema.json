@@ -21,6 +21,11 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[^@\\s]+$"
     },
+    "shortcut": {
+      "description": "a `shortcut` names the flow this one stands in for, such as `sign-in`",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
     "environments": {
       "type": "array",
       "items": {

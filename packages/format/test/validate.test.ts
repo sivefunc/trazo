@@ -255,3 +255,104 @@ test('a value every environment of the flow gives counts as saved; one that some
     'f.flow.yaml:8 value-before-save The value `token` is used before any earlier step saves it.',
   ])
 })
+
+// `shortcut:` (speed spec 3.2): each rule is an error on the `shortcut:` line, naming the flow.
+const plainConfig = `targets:
+  mobile: { kind: app, web: http://127.0.0.1:8081 }
+  api: { kind: backend, url: http://127.0.0.1:4010/api }
+`
+const signInFlow = `name: sign-in
+title: Sign in
+steps:
+  - on: mobile
+    screen: welcome
+  - on: mobile
+    screen: home
+    save: { token: { textOf: Token } }
+`
+/** A flow named `name` standing in for `sign-in`, its steps from the YAML list given. */
+const shortcutFlow = (name: string, steps: string, of = 'sign-in') =>
+  `name: ${name}\ntitle: Quick\nshortcut: ${of}\nsteps:\n${steps}`
+const quickSteps = `  - on: api
+    call: { method: POST, path: /test/session }
+    save: { token: { json: token } }
+  - on: mobile
+    screen: home
+    open: /enter
+`
+
+test('a shortcut that ends where its flow ends and saves its values is valid', () => {
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signInFlow, quick: shortcutFlow('quick', quickSteps) }),
+    [],
+  )
+})
+
+test('a shortcut for a flow that does not exist, or for a flow that has one already', () => {
+  assert.deepEqual(check(plainConfig, { quick: shortcutFlow('quick', quickSteps, 'nowhere') }), [
+    'quick.flow.yaml:3 shortcut-flow The flow `nowhere` named in `shortcut:` does not exist.',
+  ])
+  assert.deepEqual(
+    check(plainConfig, {
+      'sign-in': signInFlow,
+      quick: shortcutFlow('quick', quickSteps),
+      fast: shortcutFlow('fast', quickSteps),
+    }),
+    [
+      'fast.flow.yaml:3 shortcut-twice The flow `sign-in` has another shortcut: `quick`; a flow has one.',
+      'quick.flow.yaml:3 shortcut-twice The flow `sign-in` has another shortcut: `fast`; a flow has one.',
+    ],
+  )
+})
+
+test('a shortcut for a shortcut, and a shortcut that pulls in its flow', () => {
+  assert.deepEqual(
+    check(plainConfig, {
+      'sign-in': signInFlow,
+      quick: shortcutFlow('quick', quickSteps),
+      quicker: shortcutFlow('quicker', quickSteps, 'quick'),
+    }),
+    [
+      'quicker.flow.yaml:3 shortcut-of-shortcut The flow `quick` is itself a shortcut (for `sign-in`); a shortcut stands in for a flow that is not one.',
+    ],
+  )
+  assert.deepEqual(
+    check(plainConfig, {
+      'sign-in': signInFlow,
+      wrapper: 'name: wrapper\ntitle: W\nsteps:\n  - use: sign-in\n',
+      quick: shortcutFlow('quick', '  - use: wrapper\n'),
+    }),
+    [
+      'quick.flow.yaml:3 shortcut-pulls This shortcut pulls in `sign-in`, the flow it stands in for, through `from:` or `use:`.',
+    ],
+  )
+})
+
+test('a shortcut that ends elsewhere on a platform, or does not save a value of its flow', () => {
+  const ends = `  - on: api
+    call: { method: POST, path: /test/session }
+    save: { token: { json: token } }
+  - on: mobile
+    screen: home
+    open: /enter
+  - on: mobile
+    screen: pin
+    only: [web]
+`
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signInFlow, quick: shortcutFlow('quick', ends) }),
+    [
+      'quick.flow.yaml:3 shortcut-screen On web, this shortcut ends on `mobile/pin` and `sign-in` on `mobile/home`; it must end where `sign-in` ends.',
+    ],
+  )
+  const unsaved = `  - on: mobile
+    screen: home
+    open: /enter
+`
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signInFlow, quick: shortcutFlow('quick', unsaved) }),
+    [
+      'quick.flow.yaml:3 shortcut-value The flow `sign-in` saves `token`, and this shortcut does not; the steps after a `use: sign-in` may read it.',
+    ],
+  )
+})

@@ -76,6 +76,8 @@ export interface Flow {
   category: string // the folder under the flows folder; "" at the top
   from?: { flow: string; screen: string }
   environments?: string[] // the environments it may run on besides the default
+  /** This flow stands in for `use: <shortcut>` when the run's speed profile says so (speed spec 3.2). */
+  shortcut?: string
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes
@@ -131,6 +133,14 @@ export interface ServerConfig {
   platforms?: Platform[] // only runs on these platforms need it; default all
 }
 
+/** A speed profile (speed spec 3.1): what a run does to go faster. `full` changes nothing. */
+export interface SpeedProfile {
+  name: string
+  shortcuts: 'once' | 'always' | 'never' // when a `use:` takes its flow's shortcut (3.2)
+  animations: 'on' | 'off' // off: the device prep turns animations down (3.3)
+  settle: 'normal' | 'quick' // quick: shorter waits after a tap (3.4)
+}
+
 export interface Config {
   file: string
   dir: string
@@ -144,6 +154,8 @@ export interface Config {
   devices?: { physical: 'allow' | 'refuse' } // `refuse`: Android runs on an emulator only
   /** Web runs only: every request to a host not on `allow` is aborted. Hosts in lower case, no port. */
   network?: { allow: string[] }
+  /** The config's `speed:`: its profiles (never `full`, which is built in) and the default. */
+  speed?: { default: string; profiles: Record<string, SpeedProfile> }
 }
 
 export interface Diagnostic {

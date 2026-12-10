@@ -4,13 +4,15 @@ export {
   ConfigError,
   expandHome,
   expandVars,
+  FULL,
   loadConfig,
   SECRET_MIN,
   type Selected,
   selectEnvironment,
+  speedProfile,
 } from './config.ts'
 export { loadFlows, parseFlow } from './parse.ts'
-export { allPlatforms, ResolveError, resolve } from './resolve.ts'
+export { allPlatforms, ResolveError, resolve, Shortcuts } from './resolve.ts'
 export { configSchema, flowSchema } from './schema.ts'
 export type {
   Action,
@@ -31,6 +33,7 @@ export type {
   ScreenExpect,
   Selector,
   ServerConfig,
+  SpeedProfile,
   Step,
   TargetConfig,
   ValueSource,

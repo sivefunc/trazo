@@ -10,6 +10,7 @@ import type {
   Flow,
   Platform,
   ProviderCaps,
+  ResolvedStep,
   Selector,
   Step,
 } from './types.ts'
@@ -173,8 +174,118 @@ export function validate(
     }
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     checkValues(flow, flows, add, givenValues(flow, config))
+    checkShortcut(flow, flows, add, broken)
   }
   return out
+}
+
+/** The flows a flow pulls in through `from:` and `use:`, and theirs, by name. */
+function pulledIn(flow: Flow, flows: Map<string, Flow>): Set<string> {
+  const seen = new Set<string>()
+  const queue = [flow]
+  for (let f = queue.shift(); f; f = queue.shift()) {
+    const names = [
+      ...(f.from ? [f.from.flow] : []),
+      ...f.steps.flatMap((s) => (s.use === undefined ? [] : [s.use])),
+    ]
+    for (const name of names) {
+      const next = flows.get(name)
+      if (seen.has(name) || !next) continue
+      seen.add(name)
+      queue.push(next)
+    }
+  }
+  return seen
+}
+
+/**
+ * `shortcut: <flow>` (speed spec 3.2): the flow exists, has no other shortcut and is not one
+ * itself; the shortcut does not pull it in; on each platform both have steps for, both end on
+ * the same screen, and the shortcut saves every value the flow saves.
+ */
+function checkShortcut(
+  flow: Flow,
+  flows: Map<string, Flow>,
+  add: Add,
+  broken: ReadonlySet<string>,
+): void {
+  const name = flow.shortcut
+  if (name === undefined) return
+  const pos = flowPositions(flow)
+  const at = { file: flow.file, ...(pos.shortcut ?? pos.name) }
+  const real = flows.get(name)
+  if (!real) {
+    if (!broken.has(name))
+      add(
+        at,
+        'error',
+        'shortcut-flow',
+        `The flow \`${name}\` named in \`shortcut:\` does not exist.`,
+      )
+    return
+  }
+  const others = [...flows.values()].filter((f) => f !== flow && f.shortcut === name)
+  if (others.length > 0)
+    add(
+      at,
+      'error',
+      'shortcut-twice',
+      `The flow \`${name}\` has another shortcut: ${others.map((f) => `\`${f.name}\``).join(', ')}; a flow has one.`,
+    )
+  if (real.shortcut !== undefined)
+    add(
+      at,
+      'error',
+      'shortcut-of-shortcut',
+      `The flow \`${name}\` is itself a shortcut (for \`${real.shortcut}\`); a shortcut stands in for a flow that is not one.`,
+    )
+  if (name === flow.name || pulledIn(flow, flows).has(name)) {
+    add(
+      at,
+      'error',
+      'shortcut-pulls',
+      `This shortcut pulls in \`${name}\`, the flow it stands in for, through \`from:\` or \`use:\`.`,
+    )
+    return
+  }
+  const end = (s: ResolvedStep | undefined) => (s ? `${s.on}/${s.screen ?? '(no screen)'}` : '')
+  const ends = new Map<string, Platform[]>() // "<shortcut's end>|<flow's end>" -> platforms
+  const unsaved = new Map<string, Platform[]>() // a value the flow saves -> platforms
+  const both: Platform[] = [] // the platforms both have steps on
+  for (const p of allPlatforms) {
+    let mine: ResolvedStep[]
+    let theirs: ResolvedStep[]
+    try {
+      mine = resolve(flow.name, flows, p)
+      theirs = resolve(name, flows, p)
+    } catch {
+      return // a missing flow, screen or a cycle: reported on its own line
+    }
+    if (mine.length === 0 || theirs.length === 0) continue
+    both.push(p)
+    const pair = `${end(mine.at(-1))}|${end(theirs.at(-1))}`
+    const [a, b] = pair.split('|')
+    if (a !== b) ends.set(pair, [...(ends.get(pair) ?? []), p])
+    const saves = new Set(mine.flatMap((s) => Object.keys(s.save ?? {})))
+    for (const v of new Set(theirs.flatMap((s) => Object.keys(s.save ?? {}))))
+      if (!saves.has(v)) unsaved.set(v, [...(unsaved.get(v) ?? []), p])
+  }
+  for (const [pair, ps] of ends) {
+    const [a, b] = pair.split('|')
+    add(
+      at,
+      'error',
+      'shortcut-screen',
+      `On ${ps.join(', ')}, this shortcut ends on \`${a}\` and \`${name}\` on \`${b}\`; it must end where \`${name}\` ends.`,
+    )
+  }
+  for (const [v, ps] of unsaved)
+    add(
+      at,
+      'error',
+      'shortcut-value',
+      `The flow \`${name}\` saves \`${v}\`${ps.length < both.length ? ` on ${ps.join(', ')}` : ''}, and this shortcut does not; the steps after a \`use: ${name}\` may read it.`,
+    )
 }
 
 type Add = (

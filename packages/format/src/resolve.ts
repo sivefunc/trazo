@@ -1,4 +1,4 @@
-import type { Flow, Platform, ResolvedStep, Step } from './types.ts'
+import type { Flow, Platform, ResolvedStep, SpeedProfile, Step } from './types.ts'
 
 export const allPlatforms: Platform[] = ['ios', 'android', 'web']
 
@@ -21,19 +21,78 @@ interface Item {
 }
 
 /**
+ * Which flow a whole `use:` runs, for one run on one platform (speed spec 3.2): the flow, or the
+ * flow whose `shortcut:` names it. `never` keeps the flow; `always` takes the shortcut; `once`
+ * runs the flow in full the first time the run meets it and takes the shortcut after. A
+ * shortcut with no steps on the platform is never taken. What it decided is kept in `notes`,
+ * for the run log.
+ */
+export class Shortcuts {
+  /** The run log's lines, in order; the runner takes them after each flow is resolved. */
+  notes: string[] = []
+  private mode: SpeedProfile['shortcuts']
+  private flows: Map<string, Flow>
+  private platform: Platform
+  private of = new Map<string, string>() // flow -> the flow that is its shortcut
+  private full = new Set<string>() // flows a `use:` already ran in full in this run (`once`)
+  private told = new Set<string>() // shortcuts named once as having no steps on the platform
+
+  constructor(flows: Map<string, Flow>, platform: Platform, mode: SpeedProfile['shortcuts']) {
+    this.flows = flows
+    this.platform = platform
+    this.mode = mode
+    for (const f of flows.values())
+      if (f.shortcut !== undefined && !this.of.has(f.shortcut)) this.of.set(f.shortcut, f.name)
+  }
+
+  /** The flow to run for a whole `use: name` that runs on the platform. */
+  pick(name: string): string {
+    const shortcut = this.of.get(name)
+    if (this.mode === 'never' || shortcut === undefined) return name
+    const count = (flow: string) => resolve(flow, this.flows, this.platform).length
+    const steps = count(shortcut)
+    if (steps === 0) {
+      if (!this.told.has(shortcut)) {
+        this.told.add(shortcut)
+        this.notes.push(
+          `use: ${name} in full: its shortcut ${shortcut} has no steps on ${this.platform}`,
+        )
+      }
+      return name
+    }
+    if (this.mode === 'once' && !this.full.has(name)) {
+      this.full.add(name)
+      this.notes.push(`use: ${name} in full (the first in this run; later ones take ${shortcut})`)
+      return name
+    }
+    this.notes.push(
+      `use: ${name} through the shortcut ${shortcut} (${steps} steps instead of ${count(name)})`,
+    )
+    return shortcut
+  }
+
+  /** The notes since the last call. */
+  take(): string[] {
+    return this.notes.splice(0)
+  }
+}
+
+/**
  * The steps that run for `flowName` on `platform`: the `from:` flow up to and including the
  * first step that ends on the named screen and runs on this platform, then this flow's steps
  * with every `use:` step replaced by that flow's steps, then without the steps whose `only:`
  * excludes the platform. A step inlined by `use:` keeps only the platforms both it and the
- * `use:` step allow.
+ * `use:` step allow. With `shortcuts`, a `use:` included whole, in this flow or in what it pulls
+ * in, can run its flow's shortcut instead; one the `from:` screen is inside runs its own steps.
  */
 export function resolve(
   flowName: string,
   flows: Map<string, Flow>,
   platform: Platform,
+  shortcuts?: Shortcuts,
 ): ResolvedStep[] {
-  return expand(flowName, flows, [], platform)
-    .filter((it) => runsOn(it, platform))
+  return expand(flowName, { flows, platform, shortcuts }, [])
+    .items.filter((it) => runsOn(it, platform))
     .map((it, i) => {
       const r: ResolvedStep = { ...it.step, flow: it.flow, index: i + 1 }
       if (it.only !== undefined) r.only = it.only
@@ -43,12 +102,23 @@ export function resolve(
 
 const runsOn = (it: Item, platform: Platform) => it.only === undefined || it.only.includes(platform)
 
+interface Ctx {
+  flows: Map<string, Flow>
+  platform: Platform
+  shortcuts?: Shortcuts | undefined
+}
+
+/**
+ * A flow's items. With `until`, they stop at the first step that ends on that screen and runs on
+ * the platform (`reached`). `outer` is the `only:` of the `use:` steps around it.
+ */
 function expand(
   name: string,
-  flows: Map<string, Flow>,
+  ctx: Ctx,
   chain: string[],
-  platform: Platform,
-): Item[] {
+  until?: string,
+  outer?: Platform[],
+): { items: Item[]; reached: boolean } {
   const seen = chain.indexOf(name)
   if (seen >= 0) {
     const cycle = [...chain.slice(seen), name]
@@ -58,36 +128,56 @@ function expand(
       cycle,
     )
   }
-  const flow = flows.get(name)
+  const flow = ctx.flows.get(name)
   if (!flow) throw new ResolveError('missing-flow', `There is no flow named \`${name}\`.`)
   const next = [...chain, name]
+  // Without shortcuts, what runs is what the flows say: one pass is enough.
+  const plain: Ctx = { flows: ctx.flows, platform: ctx.platform }
+  const reaches = (items: Item[]) =>
+    until !== undefined && items.some((it) => it.step.screen === until && runsOn(it, ctx.platform))
+  const within = (items: Item[]): Item[] =>
+    items.map((it) => {
+      const only = intersect(outer, it.only)
+      return only === undefined ? { step: it.step, flow: it.flow } : { ...it, only }
+    })
   const out: Item[] = []
   if (flow.from) {
     const { flow: fromFlow, screen } = flow.from
-    const before = expand(fromFlow, flows, next, platform)
-    // A step that does not run on this platform never reaches the screen here.
-    const cut = before.findIndex((it) => it.step.screen === screen && runsOn(it, platform))
-    if (cut < 0) {
+    // The `from:` cut looks at the steps' own `only:`, not at the `use:` around this flow. A step
+    // that does not run on this platform never reaches the screen here.
+    const before = expand(fromFlow, plain, next, screen)
+    if (!before.reached)
       throw new ResolveError(
         'missing-screen',
-        `The flow \`${fromFlow}\` never reaches the screen \`${screen}\` on ${platform}.`,
+        `The flow \`${fromFlow}\` never reaches the screen \`${screen}\` on ${ctx.platform}.`,
       )
-    }
-    out.push(...before.slice(0, cut + 1))
+    // The screen asked for is inside the `from:` part: that flow up to it.
+    if (reaches(within(before.items))) return expand(fromFlow, ctx, next, until, outer)
+    out.push(...within(ctx.shortcuts ? expand(fromFlow, ctx, next, screen).items : before.items))
   }
   for (const step of flow.steps) {
+    const only = intersect(outer, step.only)
     if (step.use === undefined) {
-      out.push(
-        step.only === undefined ? { step, flow: name } : { step, flow: name, only: step.only },
-      )
+      out.push(only === undefined ? { step, flow: name } : { step, flow: name, only })
+      if (reaches(out.slice(-1))) return { items: out, reached: true }
       continue
     }
-    for (const it of expand(step.use, flows, next, platform)) {
-      const only = intersect(step.only, it.only)
-      out.push(only === undefined ? { step: it.step, flow: it.flow } : { ...it, only })
+    const used = expand(step.use, plain, next, until, only)
+    if (used.reached) {
+      // The screen is inside the used flow: its own steps up to it, never its shortcut.
+      out.push(...(ctx.shortcuts ? expand(step.use, ctx, next, until, only) : used).items)
+      return { items: out, reached: true }
     }
+    // Included whole: a shortcut can stand in for it, where it runs at all.
+    const runs = used.items.some((it) => runsOn(it, ctx.platform))
+    const pick = runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use) : step.use
+    out.push(
+      ...(pick === step.use && !ctx.shortcuts
+        ? used.items
+        : expand(pick, ctx, next, undefined, only).items),
+    )
   }
-  return out
+  return { items: out, reached: false }
 }
 
 function intersect(a: Platform[] | undefined, b: Platform[] | undefined): Platform[] | undefined {

@@ -252,6 +252,39 @@
       "required": ["allow"],
       "additionalProperties": false
     },
+    "speed": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "a profile name is kebab-case, such as `fast`",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "profiles": {
+          "type": "object",
+          "propertyNames": {
+            "description": "a profile name is kebab-case, such as `fast`",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "shortcuts": {
+                "enum": ["once", "always", "never"]
+              },
+              "animations": {
+                "enum": ["on", "off"]
+              },
+              "settle": {
+                "enum": ["normal", "quick"]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "environments": {
       "type": "object",
       "propertyNames": {

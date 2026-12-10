@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Flow, type Platform, ResolveError, resolve, type Step } from '../src/index.ts'
+import {
+  type Flow,
+  type Platform,
+  ResolveError,
+  resolve,
+  Shortcuts,
+  type Step,
+} from '../src/index.ts'
 
 let line = 0
 function step(fields: Partial<Step>): Step {
@@ -98,4 +105,94 @@ test('from: cuts the other flow after its only: filter, per platform', () => {
       e.kind === 'missing-screen' &&
       e.message === 'The flow `split` never reaches the screen `done` on ios.',
   )
+})
+
+// Shortcuts (speed spec 3.2). Silent if wrong: a run would sign in through the wrong steps, or
+// never through the real ones, and still pass.
+const signIn = flow('sign-in', [
+  step({ screen: 'welcome' }),
+  step({ screen: 'pin' }),
+  step({ screen: 'home', save: { token: { textOf: 'Token' } } }),
+])
+const quick = (() => {
+  const f = flow('sign-in-quick', [step({ on: 'api' }), step({ screen: 'home' })])
+  f.shortcut = 'sign-in'
+  return f
+})()
+const pay = flow('pay', [
+  step({ screen: 'cart' }),
+  step({ use: 'sign-in' }),
+  step({ screen: 'paid' }),
+])
+const send = flow('send', [step({ use: 'sign-in' }), step({ screen: 'sent' })])
+const shortcutFlows = () => flows(signIn, quick, pay, send)
+/** Each flow resolved in run order with one Shortcuts, as the runner does: who ran, and the notes. */
+function runOrder(mode: 'once' | 'always' | 'never', names: string[], all = shortcutFlows()) {
+  const sc = new Shortcuts(all, 'ios', mode)
+  return {
+    flows: names.map((n) => [...new Set(resolve(n, all, 'ios', sc).map((s) => s.flow))].join(' ')),
+    notes: sc.take(),
+  }
+}
+
+test('shortcuts once: the first use runs the flow in full, the later ones its shortcut', () => {
+  const r = runOrder('once', ['pay', 'send', 'pay'])
+  assert.deepEqual(r.flows, ['pay sign-in', 'sign-in-quick send', 'pay sign-in-quick'])
+  assert.deepEqual(r.notes, [
+    'use: sign-in in full (the first in this run; later ones take sign-in-quick)',
+    'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
+    'use: sign-in through the shortcut sign-in-quick (2 steps instead of 3)',
+  ])
+})
+
+test('shortcuts always: every use runs the shortcut; never: none does', () => {
+  assert.deepEqual(runOrder('always', ['pay', 'send']).flows, [
+    'pay sign-in-quick',
+    'sign-in-quick send',
+  ])
+  const never = runOrder('never', ['pay', 'send'])
+  assert.deepEqual(never.flows, ['pay sign-in', 'sign-in send'])
+  assert.deepEqual(never.notes, [])
+  // The shortcut's steps are recorded under its own name, numbered in the run's order.
+  const all = shortcutFlows()
+  assert.deepEqual(
+    resolve('pay', all, 'ios', new Shortcuts(all, 'ios', 'always')).map(
+      (s) => `${s.index}:${s.flow}:${s.screen ?? '-'}`,
+    ),
+    ['1:pay:cart', '2:sign-in-quick:-', '3:sign-in-quick:home', '4:pay:paid'],
+  )
+})
+
+test('from: a parent whose use: is whole takes the shortcut; a cut inside the use runs its steps', () => {
+  const all = shortcutFlows()
+  all.set('after-pay', flow('after-pay', [step({ screen: 'receipt' })], 'pay@paid'))
+  all.set('at-pin', flow('at-pin', [step({ screen: 'help' })], 'pay@pin'))
+  const sc = new Shortcuts(all, 'ios', 'always')
+  const ran = (name: string) =>
+    resolve(name, all, 'ios', sc).map((s) => `${s.flow}:${s.screen ?? '-'}`)
+  assert.deepEqual(ran('after-pay'), [
+    'pay:cart',
+    'sign-in-quick:-',
+    'sign-in-quick:home',
+    'pay:paid',
+    'after-pay:receipt',
+  ])
+  assert.deepEqual(ran('at-pin'), ['pay:cart', 'sign-in:welcome', 'sign-in:pin', 'at-pin:help'])
+  // The cut is not a use of sign-in: under `once` it does not count as the first.
+  const once = new Shortcuts(all, 'ios', 'once')
+  resolve('at-pin', all, 'ios', once)
+  assert.deepEqual(once.take(), [])
+})
+
+test('a shortcut with no steps on the platform is not taken, and the notes say so once', () => {
+  const all = shortcutFlows()
+  all.set('sign-in-quick', {
+    ...quick,
+    steps: quick.steps.map((s) => ({ ...s, only: ['web'] as Platform[] })),
+  })
+  const r = runOrder('always', ['pay', 'send'], all)
+  assert.deepEqual(r.flows, ['pay sign-in', 'sign-in send'])
+  assert.deepEqual(r.notes, [
+    'use: sign-in in full: its shortcut sign-in-quick has no steps on ios',
+  ])
 })

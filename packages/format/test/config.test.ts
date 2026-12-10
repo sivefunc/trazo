@@ -8,8 +8,10 @@ import {
   ConfigError,
   type Diagnostic,
   expandVars,
+  FULL,
   loadConfig,
   selectEnvironment,
+  speedProfile,
 } from '../src/index.ts'
 
 /** The config with one server whose `ready:` is the given YAML; its diagnostics, or the config. */
@@ -297,4 +299,60 @@ test('`network.allow` lists hosts: off when left out, a port dropped, a bad entr
   assert.match(messages('network: { allow: localhost }\n')[0] ?? '', /network/)
   assert.match(messages('network: {}\n')[0] ?? '', /allow/)
   assert.match(messages('network: { allow: [], block: [] }\n')[0] ?? '', /Unknown key `block`/)
+})
+
+/** A config with the given `speed:` YAML; its diagnostics as `line code message`, or the config. */
+function withSpeed(speed: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-config-'))
+  try {
+    const file = join(dir, 'flows.config.yaml')
+    writeFileSync(
+      file,
+      `targets:\n  api: { kind: backend, url: http://127.0.0.1:4010/api }\nspeed:\n${speed}`,
+    )
+    try {
+      return { config: loadConfig(file), errors: [] as string[] }
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e
+      return {
+        config: undefined,
+        errors: e.diagnostics.map((d) => `${d.line} ${d.code} ${d.message}`),
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('speed profiles: what a profile leaves out is as in `full`; the run picks one', () => {
+  const { config, errors } = withSpeed(
+    '  default: fast\n  profiles:\n    fast: { shortcuts: once, animations: off }\n',
+  )
+  assert.deepEqual(errors, [])
+  if (!config) return
+  assert.deepEqual(speedProfile(config), {
+    name: 'fast',
+    shortcuts: 'once',
+    animations: 'off',
+    settle: 'normal',
+  })
+  assert.deepEqual(speedProfile(config, 'full'), FULL)
+  assert.throws(
+    () => speedProfile(config, 'turbo'),
+    /There is no speed profile named `turbo`; the config has `full`, `fast`\./,
+  )
+})
+
+test('speed: `full` cannot be redefined, `default` must name a profile, values are checked', () => {
+  assert.deepEqual(
+    withSpeed('  default: quick\n  profiles:\n    full: { settle: quick }\n').errors,
+    [
+      '6 speed-full `full` is built in (shortcuts never, animations on, settle normal) and cannot be redefined; give the profile another name.',
+      '4 speed-default There is no speed profile named `quick` in `speed.profiles`.',
+    ],
+  )
+  const bad = withSpeed('  profiles:\n    fast: { shortcuts: sometimes }\n').errors
+  assert.equal(bad.length, 1)
+  assert.match(bad[0] ?? '', /^5 /)
+  assert.match(bad[0] ?? '', /shortcuts/)
 })
