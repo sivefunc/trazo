@@ -126,8 +126,16 @@ steps:
     naming the other. "Pulls in" follows `from:` and `use:` through every flow they pull in. The last screens are
     compared as `<target>/<screen>` of the last step of each, and the values as the names each one saves, on
     each platform both have steps on.
-  - **Not checked:** that the shortcut lists the environments of the flows that use `sign-in`. A run on an
-    environment the shortcut does not list still takes it.
+  - **Not checked:** that the shortcut lists the environments of the flows that use `sign-in` (5, left open).
+  - **`needs: [account, pin]`** on a flow lists the values it reads that the flow pulling it in saves: a shared
+    sign-in that each caller feeds from its own seeded record. Checked on its own, the flow counts them as saved;
+    at each `use:` (and a `from:` through it) the resolved-order check still asks the caller to save them first.
+    A shortcut may need only what its flow needs (`shortcut-needs`, on the `needs:` line), since a caller saves
+    nothing else. A name no step reads, its own or those it pulls in, is a warning (`needs-unused`). `trazo run`
+    refuses a flow with `needs:` before anything starts: "`sign-in` needs `account`, `pin` from a flow that uses
+    it; run one of those: pay, send." The list is the flows that pull it in through `use:` or `from:`, going up
+    through the ones that have `needs:` themselves; a shortcut is run through the flows that use its flow. So a
+    shortcut with `needs:` cannot be run by name, unlike the rule above: it is checked through those flows.
 
 Why `use:` and not `from:`: the flows that sign in differ in what they set up before (each its own seeded
 record) and share only the sign-in, which `use:` already expresses. A `from:` gets it for free when its parent
@@ -224,3 +232,5 @@ between the two rounds (each one a finding or explained).
 - Snapshots of a device's state (Android emulator snapshots; the iOS app container) for points no shortcut can
   reach, after a spike shows the Maestro driver survives a restore.
 - Parallel runs on several simulators.
+- `validate` checking that a shortcut lists the environments of the flows that use its flow (3.2): today a run
+  on an environment the shortcut does not list still takes it.
