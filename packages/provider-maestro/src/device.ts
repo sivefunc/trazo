@@ -26,6 +26,11 @@ export function adbShell(device: string, command: string): Promise<string> {
   return out('adb', ['-s', device, 'shell', command])
 }
 
+/** Copies a file from this machine to a path on the Android device. */
+export async function adbPush(device: string, from: string, to: string): Promise<void> {
+  await out('adb', ['-s', device, 'push', from, to])
+}
+
 const kebab = (s: string) =>
   s
     .toLowerCase()

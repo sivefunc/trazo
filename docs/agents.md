@@ -99,8 +99,11 @@ must be English.
 When the app opens the system Files picker instead (a document picker), add `picker: files`:
 `upload: { into, file, picker: files }`. On iOS Trazo copies the file into the simulator's On My
 iPhone, opens "Browse" and picks the file by its name, and removes the copy when the run ends; the
-simulator must be in English. On Android it adds the file to the photo library and picks it by its
-name in the picker's "Recent"; there the file must be an image or a video. The web ignores `picker`.
+simulator must be in English. On Android a photo (`.png`, `.jpg`, `.jpeg`, `.gif`) goes to the
+photo library and any other file (a PDF, a Word file, a video) to the device's Download folder;
+the picker's "Recent" lists both, and Trazo picks the file there by its name. When the run ends,
+Trazo removes every file `upload` put on the device, photos too, each with its entry in the
+device's media library. The web ignores `picker`.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
 long-press handler. `swipe` takes a direction (the whole screen) or

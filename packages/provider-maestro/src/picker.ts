@@ -6,8 +6,10 @@
 // until the picker's newest photos are the library's. The picker labels each photo "Photo
 // taken on <date>", to the minute: the picker is in step when its newest label is the new photo's
 // minute and it shows as many photos of that minute as the library has. The Files picker's Recent
-// lists the library's files too, by name, so for it Trazo only waits until the library has the file
-// (`waitForLibrary`). The library is read with `adb`; all but the two waits is pure.
+// lists the library's files too, by name, the photos in Pictures and the files in Download alike,
+// so for it Trazo only waits until the library has the file (`waitForLibrary`). What a session put
+// on the device goes at `stop` (`removeCommand`). The library is read with `adb`; all but the two
+// waits is pure.
 
 import { parseBounds } from './tree.ts'
 
@@ -136,41 +138,75 @@ const query = (shell: Shell, where: string) =>
     `content query --uri content://media/external/images/media --projection _id:_display_name:datetaken:date_modified --where "${where}"`,
   ).then(parseRows)
 
-/** Maestro's driver puts an added file in Pictures; the scan adds it to the library now. */
-const scan = (shell: Shell, name: string) =>
+/**
+ * Where a file Trazo put on an Android device is: Maestro's driver puts an `addMedia` photo in
+ * Pictures, and the provider pushes any other file for the Files picker to Download. Each folder's
+ * files are a table of the media library.
+ */
+export type Folder = 'Pictures' | 'Download'
+const TABLE: Record<Folder, string> = { Pictures: 'images/media', Download: 'downloads' }
+const LIBRARY: Record<Folder, string> = { Pictures: 'photo library', Download: 'media library' }
+
+/** The scan adds the file to the library now. */
+const scan = (shell: Shell, folder: Folder, name: string) =>
   shell(
-    `content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/Pictures/${name}')"`,
+    `content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/${folder}/${name}')"`,
   ).catch(() => '')
 
+/** Whether the library's table for `folder` has a file named `name`. */
+async function listed(shell: Shell, folder: Folder, name: string): Promise<boolean> {
+  const out = await shell(
+    `content query --uri content://media/external/${TABLE[folder]} --projection _id:_display_name --where "_display_name='${name}'"`,
+  )
+  return out.split('\n').some((line) => {
+    const m = /\b_display_name=(.*?)(?:, \w+=.*)?\s*$/.exec(line)
+    return m?.[1] === name
+  })
+}
+
 /**
- * Waits until the photo library has the file named `name`, which `addMedia` added, having it
- * scanned while it lacks it: the Files picker's Recent lists the library's files. Returns
- * undefined then, or why not after `timeout` ms.
+ * Waits until the media library has the file named `name` in `folder`, having it scanned while it
+ * lacks it: the Files picker's Recent lists the library's files. A pushed file (Download) is
+ * scanned first, since nothing else adds it; an `addMedia` photo (Pictures) usually needs no scan.
+ * Returns undefined then, or why not after `timeout` ms.
  */
 export async function waitForLibrary(opts: {
   name: string
+  folder?: Folder
   shell: Shell
   timeout: number
   log?: (line: string) => void
 }): Promise<string | undefined> {
   const { name, shell } = opts
+  const folder = opts.folder ?? 'Pictures'
   if (!SAFE.test(name)) return undefined // Trazo names its copies; another name is not checked
   const started = Date.now()
+  if (folder === 'Download') await scan(shell, folder, name)
   let scanned = false
   for (;;) {
-    if ((await query(shell, `_display_name='${name}'`)).length > 0) {
+    if (await listed(shell, folder, name)) {
       if (scanned)
         opts.log?.(
-          `picker: the photo library had not found the new file, so Trazo had it scanned; it was there after ${((Date.now() - started) / 1000).toFixed(1)} s`,
+          `picker: the ${LIBRARY[folder]} had not found the new file, so Trazo had it scanned; it was there after ${((Date.now() - started) / 1000).toFixed(1)} s`,
         )
       return undefined
     }
     if (Date.now() - started > opts.timeout)
-      return `the photo library does not have the new file (${name})`
-    await scan(shell, name)
+      return `the ${LIBRARY[folder]} does not have the new file (${name})`
+    await scan(shell, folder, name)
     scanned = true
     await new Promise((r) => setTimeout(r, 500))
   }
+}
+
+/**
+ * The device shell command that removes a file Trazo put in `folder`: its media library row, then
+ * the file. One string, for `adb shell`, which joins its arguments into one: the `where` clause
+ * stays one quoted argument. Undefined for a name Trazo did not make, which is never removed.
+ */
+export function removeCommand(folder: Folder, name: string): string | undefined {
+  if (!SAFE.test(name)) return undefined
+  return `content delete --uri content://media/external/${TABLE[folder]} --where "_display_name='${name}'"; rm -f '/sdcard/${folder}/${name}'`
 }
 
 /**
@@ -196,7 +232,7 @@ export async function waitForPhoto(opts: {
   for (;;) {
     let [added] = await query(shell, `_display_name='${name}'`)
     if (!added) {
-      await scan(shell, name)
+      await scan(shell, 'Pictures', name)
       scanned = true
       ;[added] = await query(shell, `_display_name='${name}'`)
     }

@@ -31,6 +31,7 @@ import {
   type PhonePlatform,
 } from './compile.ts'
 import {
+  adbPush,
   adbShell,
   checkDevice,
   install,
@@ -47,7 +48,7 @@ import {
 } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
-import { NO_LABELS, waitForLibrary, waitForPhoto } from './picker.ts'
+import { type Folder, NO_LABELS, removeCommand, waitForLibrary, waitForPhoto } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
 import { eraseCount, normalize, showsId, showsText } from './tree.ts'
@@ -203,6 +204,11 @@ export class PhoneSession implements Session {
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
+  /**
+   * Files put on the Android device, by name, removed at `stop` with their media library rows:
+   * the `addMedia` photos (Pictures) and the files pushed for the Files picker (Download).
+   */
+  private onDevice: { folder: Folder; name: string }[] = []
   /** The permissions of each relaunch that went through, in order: one per flow, for the replay file. */
   private launches: FlowPermissions[] = []
   /**
@@ -264,6 +270,14 @@ export class PhoneSession implements Session {
     } catch (e) {
       return done(e instanceof Error ? e.message : String(e))
     }
+    // Each photo the step adds stays in Pictures until `stop`, also when the step fails after it.
+    if (this.setup.platform === 'android')
+      for (const p of pieces)
+        if (p.kind === 'run')
+          for (const c of p.commands)
+            if (typeof c === 'object' && Array.isArray(c.addMedia))
+              for (const f of c.addMedia as string[])
+                this.onDevice.push({ folder: 'Pictures', name: basename(f) })
     // Every `run` call costs a fixed time besides its commands (on iOS about 1.3 s, Maestro's crash
     // check at the end of each flow), so the step's commands go in as few calls as give the same
     // result (speed spec 3.6). A call ends only where the provider must read the screen, wait on
@@ -355,7 +369,7 @@ export class PhoneSession implements Session {
               : `${capital(p.what)}: after ${p.timeout / 1000} s, the picker did not show the new photo first (what it shows is not kept: capture: false).`,
           )
       } else if (p.kind === 'place') {
-        const why = await this.place(p.file, p.timeout)
+        const why = await this.place(p.file, p.timeout, p.push)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else if (p.kind === 'openIn') {
         // The answer joins the next call. A screen that cannot be read gets Maestro's own
@@ -452,10 +466,11 @@ export class PhoneSession implements Session {
 
   /**
    * Puts a file where the system Files picker finds it. On iOS, a copy in the simulator's On My
-   * iPhone, removed at `stop`; on Android, where `addMedia` put it, once the photo library has it.
+   * iPhone, removed at `stop`. On Android, once the media library has it: a photo where `addMedia`
+   * put it; another file pushed to `push` (in Download) and scanned, removed at `stop`.
    * Returns why not, or undefined.
    */
-  private async place(file: string, timeout: number): Promise<string | undefined> {
+  private async place(file: string, timeout: number, push?: string): Promise<string | undefined> {
     const { platform, device } = this.setup
     if (platform === 'ios') {
       try {
@@ -469,15 +484,26 @@ export class PhoneSession implements Session {
         return `the file could not be put in the simulator's On My iPhone: ${firstLine(e)}`
       }
     }
+    const name = basename(file)
+    if (push !== undefined) {
+      // Kept before the push: a push cut halfway can leave part of the file.
+      this.onDevice.push({ folder: 'Download', name })
+      try {
+        await adbPush(device, file, push)
+      } catch (e) {
+        return `the file could not be pushed to ${push}: ${firstLine(e)}`
+      }
+    }
     const why = await waitForLibrary({
-      name: basename(file),
+      name,
+      folder: push === undefined ? 'Pictures' : 'Download',
       shell: (command) => adbShell(device, command),
       timeout,
       log: this.setup.log,
     })
     return why === undefined
       ? undefined
-      : `after ${timeout / 1000} s, ${why}. The Files picker's Recent lists the photo library's files.`
+      : `after ${timeout / 1000} s, ${why}. The Files picker's Recent lists the media library's files.`
   }
 
   private async poll(of: Selector, equals: string, timeout: number): Promise<string> {
@@ -546,6 +572,14 @@ export class PhoneSession implements Session {
       await rm(file, { force: true }).catch((e: unknown) =>
         this.setup.log(`${file} could not be removed from On My iPhone: ${firstLine(e)}`),
       )
+    // So do the photos and files it put on the Android device, each with its media library row.
+    for (const { folder, name } of this.onDevice.splice(0)) {
+      const command = removeCommand(folder, name)
+      if (command === undefined) continue
+      await adbShell(device, command).catch((e: unknown) =>
+        this.setup.log(`${name} could not be removed from the device's ${folder}: ${firstLine(e)}`),
+      )
+    }
     await stopDriver(this.setup.platform, this.setup.device)
       .then((pids) => {
         if (pids.length > 0)

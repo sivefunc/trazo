@@ -34,8 +34,9 @@ export type Command = string | Record<string, unknown>
  * the open photo picker shows the photo just added as its newest (`picker.ts`). `erase`: emptying
  * the field `type` just tapped, by as many characters as the tree shows in it (`eraseCount`).
  * `place`: for the system Files picker, putting the file where it finds it: on iOS a copy in the
- * simulator's On My iPhone, removed when the session stops; on Android, waiting until the photo
- * library has the file `addMedia` added (the picker's Recent lists the library's files).
+ * simulator's On My iPhone, removed when the session stops; on Android, waiting until the media
+ * library has the file (the picker's Recent lists the library's files): a photo `addMedia` added,
+ * or, with `push`, a file the provider pushes to that path on the device and has scanned.
  * `openIn`: on iOS, after `openLink`, answering «Open in "<app>"?» when it shows. The provider reads
  * the screen for the question and sends `answer` only when it is there; `commands` is Maestro's own
  * conditional answer, for the replay file and for a step whose screen cannot be read.
@@ -52,7 +53,7 @@ export type Piece =
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
   | { kind: 'erase'; what: string; of: Selector }
-  | { kind: 'place'; what: string; file: string; timeout: number }
+  | { kind: 'place'; what: string; file: string; timeout: number; push?: string }
   | { kind: 'openIn'; what: string; answer: Command[]; commands: Command[] }
 
 export const DEFAULT_TIMEOUT = 15000
@@ -232,9 +233,9 @@ export function filesCellId(name: string): string {
  *   last left elsewhere, the list of places (not seen; then "On My iPhone" is tapped). Each file is
  *   a cell with the id `filesCellId(name)`; tapping it picks the file and returns to the app.
  *   "Browse" and "On My iPhone" follow the simulator's language.
- * - Android opens DocumentsUI on "Recent", which lists the photo library's files; each file's
- *   `android:id/title` is its name. Tapping it picks it and returns to the app. The name does not
- *   depend on the language.
+ * - Android opens DocumentsUI on "Recent", which lists the media library's files, the photos in
+ *   Pictures and the files in Download alike; each file's `android:id/title` is its name. Tapping
+ *   it picks it and returns to the app. The name does not depend on the language.
  */
 export const PICK_FILE: Record<
   PhonePlatform,
@@ -267,28 +268,46 @@ export const PICK_FILE: Record<
 }
 
 /**
+ * The images Maestro 2.13's `addMedia` takes (`MediaExt`: also `mp4`), which reach the photo
+ * library's images: on Android every other file, a video too, is pushed to Download instead.
+ */
+const PHOTO = new Set(['.png', '.jpg', '.jpeg', '.gif'])
+export const isPhoto = (file: string) => PHOTO.has(extname(file).toLowerCase())
+
+/** Where the provider pushes a file for the Android Files picker. */
+export const DOWNLOAD = '/sdcard/Download'
+
+/**
  * `upload` with `picker: files` on a phone: the file goes where the system Files picker finds it
  * (`place`), `into` opens the picker, and the picker takes the file by its name, which is unique
- * (the provider's fresh copy). On Android `addMedia` adds it to the photo library first.
+ * (the provider's fresh copy). On Android `addMedia` adds a photo to the photo library first;
+ * any other file the provider pushes to Download.
  */
 function uploadFile(file: string, open: Piece, what: string, ctx: CompileContext): Piece[] {
-  const pick = PICK_FILE[ctx.platform](basename(file))
+  const name = basename(file)
+  const pick = PICK_FILE[ctx.platform](name)
   const pieces: Piece[] = []
-  if (ctx.platform === 'android')
+  const photo = ctx.platform === 'android' && isPhoto(file)
+  if (photo)
     pieces.push({ kind: 'run', what: `${what}, add the file`, commands: [{ addMedia: [file] }] })
-  pieces.push(
-    {
-      kind: 'place',
-      what:
-        ctx.platform === 'ios'
-          ? `${what}, put the file in On My iPhone`
-          : `${what}, wait for the file in the photo library`,
-      file,
-      timeout: DEFAULT_TIMEOUT,
-    },
-    open,
-    { kind: 'run', what: `${what}, pick the file`, commands: pick.commands, hint: pick.hint },
-  )
+  const place: Extract<Piece, { kind: 'place' }> = {
+    kind: 'place',
+    what:
+      ctx.platform === 'ios'
+        ? `${what}, put the file in On My iPhone`
+        : photo
+          ? `${what}, wait for the file in the photo library`
+          : `${what}, put the file in Download`,
+    file,
+    timeout: DEFAULT_TIMEOUT,
+  }
+  if (ctx.platform === 'android' && !photo) place.push = `${DOWNLOAD}/${name}`
+  pieces.push(place, open, {
+    kind: 'run',
+    what: `${what}, pick the file`,
+    commands: pick.commands,
+    hint: pick.hint,
+  })
   return pieces
 }
 

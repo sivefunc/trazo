@@ -267,13 +267,20 @@ const files = (into: { id: string; text?: string }, file: string) =>
   step({ do: [{ upload: { into, file, picker: 'files' } }] })
 const shape = (pieces: Piece[]) =>
   pieces.map((p) =>
-    p.kind === 'run' ? [p.what, p.commands] : p.kind === 'place' ? [p.what, p.file] : [p.kind],
+    p.kind === 'run'
+      ? [p.what, p.commands]
+      : p.kind === 'place'
+        ? [p.what, p.file, ...(p.push === undefined ? [] : [p.push])]
+        : [p.kind],
   )
 
 test("a file's cell in the iOS Files picker: its name, a comma and its extension", () => {
   assert.equal(filesCellId('1796876025242-1.png'), '1796876025242-1, png')
   assert.equal(filesCellId('proof.v2.pdf'), 'proof.v2, pdf')
   assert.equal(filesCellId('notes'), 'notes')
+  // Documents too (iOS takes any file from On My iPhone; not yet seen on a simulator).
+  assert.equal(filesCellId('prueba-a.pdf'), 'prueba-a, pdf')
+  assert.equal(filesCellId('prueba-b.docx'), 'prueba-b, docx')
 })
 
 // Silent if wrong: a Files picker opened on the list of places, or a cell id unescaped, fails
@@ -334,6 +341,38 @@ test('upload through the Files picker on Android: addMedia, the library has it, 
     { tapOn: 'Upload from gallery or file' },
   ])
   assert.match(pieces[3]?.kind === 'run' ? (pieces[3].hint ?? '') : '', /DocumentsUI.*Recent/)
+})
+
+// Silent if wrong: a document handed to addMedia fails on the device only (it takes images and
+// videos), and a photo pushed instead would leave the path every photo upload measured.
+test('upload of a document through the Files picker on Android: pushed to Download, scanned, Recent by name', () => {
+  const ctx = { ...android, configDir: '/project', media: () => '/run/media/17-1.pdf' }
+  const pieces = compileStep(files({ id: 'proof-add' }, 'fixtures/document.pdf'), ctx)
+  const title = { id: 'android:id/title', text: '17-1\\.pdf' }
+  assert.deepEqual(shape(pieces), [
+    [
+      'action 1, upload #proof-add, put the file in Download',
+      '/run/media/17-1.pdf',
+      '/sdcard/Download/17-1.pdf',
+    ],
+    ['action 1, upload #proof-add, open the picker', [{ tapOn: { id: 'proof-add' } }]],
+    [
+      'action 1, upload #proof-add, pick the file',
+      [{ extendedWaitUntil: { visible: title, timeout: 15000 } }, { tapOn: title }],
+    ],
+  ])
+  assert.ok(!JSON.stringify(pieces).includes('addMedia'))
+  // An image keeps addMedia whatever the case of its extension; anything else is pushed.
+  for (const [copy, pushed] of [
+    ['/run/media/17-2.JPG', false],
+    ['/run/media/17-3.docx', true],
+    ['/run/media/17-4.mp4', true],
+  ] as const) {
+    const p = compileStep(files({ id: 'proof-add' }, 'x'), { ...ctx, media: () => copy })
+    const place = p.find((q) => q.kind === 'place')
+    assert.equal(place?.kind === 'place' && place.push !== undefined, pushed, copy)
+    assert.equal(JSON.stringify(p).includes('addMedia'), !pushed, copy)
+  }
 })
 
 test('the replay of a Files picker upload: on iOS it says how to put the file in On My iPhone', () => {

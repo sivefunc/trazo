@@ -2,17 +2,19 @@
 // their values filled in. Each flow starts with a fresh app. A piece that passed through the text
 // of an `{ id, text }` selector is written in its text form, as it ran.
 
-import { resolve as resolvePath } from 'node:path'
+import { basename, resolve as resolvePath } from 'node:path'
 import type { Action, FlowPermissions, ResolvedStep } from '@trazo/format'
 import {
   type Command,
   type CompileContext,
   commandsYaml,
   compileStep,
+  DOWNLOAD,
   ERASE_CHARACTERS,
   escapeRegExp,
   eraseText,
   flowYaml,
+  isPhoto,
   launchApp,
 } from './compile.ts'
 import { filesGroupsCommand, keychainReset, LOCAL_STORAGE_GROUP } from './device.ts'
@@ -61,8 +63,8 @@ export function replayFlow(
         if (p.kind === 'run') add(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
         // Waiting for the photo in the picker needs the photo library, which Maestro cannot read.
         else if (p.kind === 'picker') continue
-        // Putting the file in On My iPhone (iOS) is said at the top; Android's wait for the library
-        // needs `adb`, and the pick waits for the file instead.
+        // Putting the file in On My iPhone (iOS) or in Download (Android) is said at the top;
+        // Android's wait for the library needs `adb`, and the pick waits for the file instead.
         else if (p.kind === 'place') continue
         // The run erased what the tree showed in the field; a file run by hand cannot read it.
         else if (p.kind === 'erase') add(eraseText(ERASE_CHARACTERS))
@@ -107,6 +109,23 @@ export function replayFlow(
       '# running this by hand, copy them there (and remove them after):',
       `#   dir="$(xcrun ${filesGroupsCommand(device).join(' ')} | awk -F '\\t' '$1 == "${LOCAL_STORAGE_GROUP}" { print $2 }')/File Provider Storage"`,
       ...files.map((f) => `#   cp ${shellQuote(f)} "$dir/"`),
+      '',
+    ].join('\n')
+  // The run pushed each file that is not a photo to the device's Download, scanned it, and
+  // removed it after.
+  const pushed = ctx.platform === 'android' ? files.filter((f) => !isPhoto(f)) : []
+  if (pushed.length > 0)
+    note += [
+      '# The Files picker picks each file below by its name in its Recent files: before running this by',
+      "# hand, push them to the device's Download folder and scan them (and remove them after):",
+      ...pushed.flatMap((f) => {
+        const to = `${DOWNLOAD}/${basename(f)}`
+        const scan = `content call --uri content://media --method scan_file --arg "$(realpath ${shellQuote(to)})"`
+        return [
+          `#   adb -s ${device} push ${shellQuote(f)} ${shellQuote(to)}`,
+          `#   adb -s ${device} shell ${shellQuote(scan)}`,
+        ]
+      }),
       '',
     ].join('\n')
   // Maestro cannot wipe the keychain; the run did it with simctl before each flow.

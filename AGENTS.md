@@ -95,9 +95,12 @@ Android:
 
 - The system photo picker has labels and no ids, in its own language. Trazo sets the picker apps
   alone to English for the run (per-app languages, Android 13 and later) and puts them back.
-- The Files picker (DocumentsUI) opens on "Recent", which lists the photo library's files by
-  name (`android:id/title`). `upload` with `picker: files` adds the file with `addMedia`, so the
-  file must be an image or a video.
+- The Files picker (DocumentsUI) opens on "Recent", which lists the media library's files by
+  name (`android:id/title`): the photos in Pictures and the files in Download alike. `addMedia`
+  takes only `png`, `jpg`, `jpeg`, `gif` and `mp4`, and Trazo's wait reads the library's images, so
+  `upload` with `picker: files` pushes any other file, a video too, to `/sdcard/Download/` and scans
+  it (`content call … scan_file`). `stop` removes every file `upload` put on the device (Download and
+  Pictures), with its media row; after a `kill -9`, look there for Trazo's names, `<ms>-<n>.<ext>`.
 - A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
   library has to find the file, then the picker's copy of the library has to catch up. Trazo scans
   the file and syncs the picker (`content call … scan_file`, `sync_providers`), then waits until
