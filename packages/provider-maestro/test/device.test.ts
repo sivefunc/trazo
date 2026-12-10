@@ -186,6 +186,7 @@ test('iOS prep shows the keyboard whatever keyboard is connected, and restore pu
     `#!/bin/sh
 echo "$*" >> "${xcrunCalls}"
 if [ "$4" = defaults ] && [ "$5" = read ]; then
+  if [ -f "${dir}/kbd-fails" ]; then echo "simctl: the device did not answer" >&2; exit 1; fi
   if [ -f "${dir}/kbd" ]; then cat "${dir}/kbd"; exit 0; fi
   echo "The domain/default pair does not exist" >&2; exit 1
 fi
@@ -193,10 +194,12 @@ fi
   )
   chmodSync(join(dir, 'xcrun'), 0o755)
   const defaults = (line: string) => line.split(' ').slice(3).join(' ')
-  const run = async (kbd: string | null) => {
+  const run = async (kbd: string | null, readFails = false) => {
     writeFileSync(xcrunCalls, '')
     if (kbd === null) rmSync(join(dir, 'kbd'), { force: true })
     else writeFileSync(join(dir, 'kbd'), `${kbd}\n`)
+    if (readFails) writeFileSync(join(dir, 'kbd-fails'), '')
+    else rmSync(join(dir, 'kbd-fails'), { force: true })
     const saved: Saved = {}
     await prepare('ios', 'SIM-1', saved)
     await prepare('ios', 'SIM-1', saved) // after a relaunch: the value from before the first run stays
@@ -223,4 +226,8 @@ fi
     defaults(unset.calls.at(-1) ?? ''),
     'defaults delete com.apple.keyboard.preferences AutomaticMinimizationEnabled',
   )
+  // A read that fails for another reason records nothing: restore leaves the user's value alone.
+  const failed = await run('1', true)
+  assert.deepEqual(failed.saved, {})
+  assert.ok(!failed.calls.some((l) => / delete | -bool YES/.test(l)), failed.calls.join('\n'))
 })

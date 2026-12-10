@@ -180,14 +180,20 @@ export async function prepare(
       '--wifiBars',
       '3',
     ])
-    if (!('keyboardMinimization' in saved))
-      saved.keyboardMinimization = await out(
+    if (!('keyboardMinimization' in saved)) {
+      // `defaults read` fails when the key is not set ("does not exist"): then restore deletes it.
+      // Any other failure records nothing, so restore leaves the key alone and the next prep (after
+      // a relaunch) reads it again.
+      const was = await out(
         'xcrun',
         simDefaults(device, ['read', ...IOS_KEYBOARD_MINIMIZATION]),
       ).then(
-        (now) => now.trim(),
-        () => null, // `defaults read` fails when the key is not set
+        (now): string | null => now.trim(),
+        (e: unknown): string | null | undefined =>
+          /does not exist/.test(String((e as { stderr?: unknown }).stderr ?? e)) ? null : undefined,
       )
+      if (was !== undefined) saved.keyboardMinimization = was
+    }
     await out('xcrun', simDefaults(device, ['write', ...IOS_KEYBOARD_MINIMIZATION, '-bool', 'NO']))
     return
   }
