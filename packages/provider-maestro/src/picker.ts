@@ -179,7 +179,7 @@ export async function waitForLibrary(opts: {
 }): Promise<string | undefined> {
   const { name, shell } = opts
   const folder = opts.folder ?? 'Pictures'
-  if (!SAFE.test(name)) return undefined // Trazo names its copies; another name is not checked
+  if (!SAFE.test(name)) return undefined // Trazo puts no such name on a device (`safeName`)
   const started = Date.now()
   if (folder === 'Download') await scan(shell, folder, name)
   let scanned = false
@@ -202,12 +202,31 @@ export async function waitForLibrary(opts: {
 /**
  * The device shell command that removes a file Trazo put in `folder`: its media library row, then
  * the file. One string, for `adb shell`, which joins its arguments into one: the `where` clause
- * stays one quoted argument. Undefined for a name Trazo did not make, which is never removed.
+ * stays one quoted argument. Undefined for a name Trazo never puts on a device (`safeName`),
+ * which is never removed.
  */
 export function removeCommand(folder: Folder, name: string): string | undefined {
   if (!SAFE.test(name)) return undefined
   return `content delete --uri content://media/external/${TABLE[folder]} --where "_display_name='${name}'"; rm -f '/sdcard/${folder}/${name}'`
 }
+
+/** Whether Trazo may put a file named `name` on a device: removed at `stop` and queried by name. */
+export const safeName = (name: string) => SAFE.test(name)
+
+/**
+ * The device shell command that tells whether a file named `name` may go in `folder` under its own
+ * name: whether the folder has a file by that name, and whether the media library has one anywhere
+ * (the Files picker's Recent lists the whole library, and picks by the name). Both ignore case, as
+ * Maestro's text match does: `LIKE` ignores it for ASCII, and a `_` in the name matches any
+ * character, which only finds more. Read the answer with `nameFree`. Undefined for an unsafe name.
+ */
+export function takenCommand(folder: Folder, name: string): string | undefined {
+  if (!SAFE.test(name)) return undefined
+  return `[ -e '/sdcard/${folder}/${name}' ] && echo 'on disk'; content query --uri content://media/external/file --projection _id --where "_display_name LIKE '${name}'"`
+}
+
+/** `takenCommand`'s answer: free only when the library found nothing and the folder has no file. */
+export const nameFree = (output: string) => output.trim() === 'No result found.'
 
 /**
  * Waits until the picker, open on screen, shows the photo named `name` as its newest. Returns
@@ -225,7 +244,7 @@ export async function waitForPhoto(opts: {
   const started = Date.now()
   let scanned = false
   let looks = 0
-  if (!SAFE.test(name)) return undefined // Trazo names its copies; another name is not checked
+  if (!SAFE.test(name)) return undefined // Trazo puts no such name on a device (`safeName`)
   const timeZone = await zoneOf(shell)
   const until = Date.now() + opts.timeout
   let why: string | undefined

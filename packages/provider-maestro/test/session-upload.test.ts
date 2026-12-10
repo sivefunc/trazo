@@ -35,13 +35,19 @@ fi
 `,
 )
 chmodSync(join(dir, 'xcrun'), 0o755)
-// Logs each call; a media library query finds the name it asks for, as when the file is there.
+// Logs each call. Asked whether a name is taken (`takenCommand`), it answers from `taken`, one
+// name a line; any other media library query finds the name it asks for, as when the file is there.
 const adbLog = join(dir, 'adb.log')
+const taken = join(dir, 'taken')
+writeFileSync(taken, '')
 writeFileSync(
   join(dir, 'adb'),
   `#!/bin/sh
 printf '%s\\n' "$*" >> "${adbLog}"
 case "$4" in
+  *"external/file"*)
+    name=$(printf '%s' "$4" | sed -n "s/.*LIKE '\\([^']*\\)'.*/\\1/p")
+    if grep -qixF "$name" "${taken}"; then echo "Row: 0 _id=9"; else echo "No result found."; fi ;;
   *"content query"*)
     name=$(printf '%s' "$4" | sed -n "s/.*_display_name='\\([^']*\\)'.*/\\1/p")
     echo "Row: 0 _id=1, _display_name=$name" ;;
@@ -51,126 +57,137 @@ esac
 chmodSync(join(dir, 'adb'), 0o755)
 process.env.PATH = `${dir}:${process.env.PATH}`
 
-// Silent if wrong: files left in On My iPhone pile up in the simulator's Files picker, run after run.
-test('the Files picker upload puts the file in On My iPhone, and stop removes it', async () => {
-  const configDir = join(dir, 'project')
-  mkdirSync(join(configDir, 'fixtures'), { recursive: true })
-  writeFileSync(join(configDir, 'fixtures/proof.png'), 'png')
+const session = (platform: 'ios' | 'android', configDir: string, runDir: string, log: string[]) => {
   const sent: string[] = []
-  let shown: string[] = []
+  const shown: string[][] = []
   const maestro = {
     async run(yaml: string) {
       sent.push(yaml)
       // What On My iPhone holds when the picker is open.
-      if (yaml.includes('Browse')) shown = existsSync(onMyIPhone) ? readdirSync(onMyIPhone) : []
+      if (yaml.includes('Browse')) shown.push(existsSync(onMyIPhone) ? readdirSync(onMyIPhone) : [])
     },
     inspect: async () => '{}',
     async close() {},
   } as unknown as Maestro
-  const target: TargetConfig = { name: 'mobile', kind: 'app', ios: 'dev.example' }
+  const target: TargetConfig = { name: 'mobile', kind: 'app', [platform]: 'dev.example' }
   const s = new PhoneSession(maestro, {
-    platform: 'ios',
-    device: 'SIM-1',
+    platform,
+    device: platform === 'ios' ? 'SIM-1' : 'EMU-1',
     appId: 'dev.example',
     target,
-    profile: 'ios-x',
-    log: () => {},
+    profile: `${platform}-x`,
+    log: (line) => log.push(line),
     saved: {},
     configDir,
-    runDir: join(dir, 'run'),
+    runDir,
     keychain: false,
     prep: new DevicePrep({ prepare: async () => {}, log: () => {}, now: () => 0 }),
   })
-  const at = { file: 'x.flow.yaml', line: 1, col: 1 }
-  const result = await s.step(
-    {
-      on: 'mobile',
-      flow: 'x',
-      index: 1,
-      at,
-      do: [{ upload: { into: { id: 'proof-add' }, file: 'fixtures/proof.png', picker: 'files' } }],
-    },
-    {},
-  )
-  assert.deepEqual(result.ok, true, JSON.stringify(result))
-  // The fresh copy, by its unique name, was there when the picker was open, and only it.
-  assert.equal(shown.length, 1)
-  assert.match(shown[0] ?? '', /^\d+-1\.png$/)
-  const cell = (shown[0] ?? '').replace(/\.png$/, ', png')
-  assert.ok(sent.some((y) => y.includes(cell)))
-  await s.stop()
-  assert.deepEqual(readdirSync(onMyIPhone), [])
+  return { s, sent, shown }
+}
+
+const files = (...names: string[]) => ({
+  on: 'mobile',
+  flow: 'x',
+  index: 1,
+  at: { file: 'x.flow.yaml', line: 1, col: 1 },
+  do: names.map((n) => ({
+    upload: { into: { id: 'attach' }, file: `fixtures/${n}`, picker: 'files' as const },
+  })),
 })
 
-// Silent if wrong: a document handed to addMedia fails only on a device, and files left in
-// Download and Pictures pile up in the Files picker's Recent, run after run.
-test('on Android a document is pushed to Download and scanned, a photo added, and stop removes both', async () => {
+// Silent if wrong: files left in On My iPhone pile up in the simulator's Files picker, run after
+// run; one put over the simulator's own file, or removed at stop, loses it; a numbered name shows in
+// the app and changes every run.
+test('the Files picker upload puts the file in On My iPhone by its own name when free, and stop removes only it', async () => {
+  const configDir = join(dir, 'project')
+  mkdirSync(join(configDir, 'fixtures'), { recursive: true })
+  writeFileSync(join(configDir, 'fixtures/proof.png'), 'png')
+  writeFileSync(join(configDir, 'fixtures/taken.pdf'), '%PDF-1.4 ours')
+  // The simulator's own file, by the same name in other letter case.
+  mkdirSync(onMyIPhone, { recursive: true })
+  writeFileSync(join(onMyIPhone, 'TAKEN.pdf'), 'theirs')
+  const log: string[] = []
+  const { s, sent, shown } = session('ios', configDir, join(dir, 'run'), log)
+  const result = await s.step(files('proof.png', 'proof.png', 'taken.pdf'), {})
+  assert.deepEqual(result.ok, true, JSON.stringify(result))
+  // When each picker was open: the file by its own name; the same file again, and the name the
+  // simulator has, numbered.
+  assert.equal(shown.length, 3)
+  assert.deepEqual(shown[0], ['TAKEN.pdf', 'proof.png'])
+  const second = (shown[1] ?? []).find((f) => /^\d+-2\.png$/.test(f))
+  const third = (shown[2] ?? []).find((f) => /^\d+-3\.pdf$/.test(f))
+  assert.ok(second && third, JSON.stringify(shown))
+  assert.ok(sent.some((y) => y.includes('proof, png')))
+  assert.ok(sent.some((y) => y.includes(second.replace(/\.png$/, ', png'))))
+  assert.ok(log.some((l) => l.includes('On My iPhone already has a file named taken.pdf')))
+  await s.stop()
+  assert.deepEqual(readdirSync(onMyIPhone), ['TAKEN.pdf'])
+  assert.equal(readFileSync(join(onMyIPhone, 'TAKEN.pdf'), 'utf8'), 'theirs')
+})
+
+// Silent if wrong: a document handed to addMedia fails only on a device; files left in Download
+// and Pictures pile up in the Files picker's Recent, run after run; a file pushed over the device's
+// own, or removed at stop, loses it.
+test('on Android a document is pushed to Download and a photo added, by their own names when free, and stop removes only them', async () => {
   const configDir = join(dir, 'android')
   mkdirSync(join(configDir, 'fixtures'), { recursive: true })
   writeFileSync(join(configDir, 'fixtures/document.pdf'), '%PDF-1.4')
   writeFileSync(join(configDir, 'fixtures/proof.png'), 'png')
+  writeFileSync(join(configDir, 'fixtures/taken.pdf'), '%PDF-1.4')
   writeFileSync(adbLog, '')
-  const sent: string[] = []
-  const maestro = {
-    async run(yaml: string) {
-      sent.push(yaml)
-    },
-    inspect: async () => '{}',
-    async close() {},
-  } as unknown as Maestro
-  const target: TargetConfig = { name: 'mobile', kind: 'app', android: 'dev.example' }
-  const s = new PhoneSession(maestro, {
-    platform: 'android',
-    device: 'EMU-1',
-    appId: 'dev.example',
-    target,
-    profile: 'android-x',
-    log: () => {},
-    saved: {},
-    configDir,
-    runDir: join(dir, 'android-run'),
-    keychain: false,
-    prep: new DevicePrep({ prepare: async () => {}, log: () => {}, now: () => 0 }),
-  })
-  const into = { id: 'attach' }
-  const result = await s.step(
-    {
-      on: 'mobile',
-      flow: 'x',
-      index: 1,
-      at: { file: 'x.flow.yaml', line: 1, col: 1 },
-      do: [
-        { upload: { into, file: 'fixtures/document.pdf', picker: 'files' } },
-        { upload: { into, file: 'fixtures/proof.png', picker: 'files' } },
-      ],
-    },
-    {},
-  )
+  writeFileSync(taken, 'taken.pdf\n')
+  const log: string[] = []
+  const runDir = join(dir, 'android-run')
+  const { s, sent } = session('android', configDir, runDir, log)
+  const result = await s.step(files('document.pdf', 'proof.png', 'document.pdf', 'taken.pdf'), {})
   assert.deepEqual(result.ok, true, JSON.stringify(result))
   const calls = () =>
     readFileSync(adbLog, 'utf8')
       .split('\n')
       .filter((l) => /push|content|rm -f/.test(l))
   const during = calls()
-  const pdf = /\/(\d+-1\.pdf)$/.exec(during[0] ?? '')?.[1] ?? ''
-  const png = /\/(\d+-2\.png)$/m.exec(sent.join('\n'))?.[1] ?? ''
-  assert.ok(pdf && png, `${during.join('\n')}\n${sent.join('\n')}`)
-  // The document: pushed, scanned, found in the library's downloads; never handed to addMedia.
-  assert.deepEqual(during.slice(0, 3), [
-    `-s EMU-1 push ${join(dir, 'android-run/media', pdf)} /sdcard/Download/${pdf}`,
-    `-s EMU-1 shell content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/Download/${pdf}')"`,
-    `-s EMU-1 shell content query --uri content://media/external/downloads --projection _id:_display_name --where "_display_name='${pdf}'"`,
+  // Asked once per name, before anything is put on the device: the second document is the
+  // session's own name again, and is not asked about.
+  const asked = during.filter((l) => l.includes('external/file'))
+  assert.deepEqual(
+    asked.map((l) => /LIKE '([^']*)'/.exec(l)?.[1]),
+    ['document.pdf', 'proof.png', 'taken.pdf'],
+  )
+  assert.ok(asked[1]?.includes("[ -e '/sdcard/Pictures/proof.png' ]"))
+  const pushes = during.filter((l) => l.includes(' push '))
+  const copy = /push (\S+\/media\/\d+-1\/document\.pdf) /.exec(pushes[0] ?? '')?.[1] ?? ''
+  const again = /\/(\d+-3\.pdf)$/.exec(pushes[1] ?? '')?.[1] ?? ''
+  const other = /\/(\d+-4\.pdf)$/.exec(pushes[2] ?? '')?.[1] ?? ''
+  assert.ok(copy && again && other, pushes.join('\n'))
+  assert.equal(pushes.length, 3)
+  // The document: pushed by its own name, scanned, found in the library's downloads.
+  const at = during.indexOf(pushes[0] as string)
+  assert.deepEqual(during.slice(at, at + 3), [
+    `-s EMU-1 push ${copy} /sdcard/Download/document.pdf`,
+    `-s EMU-1 shell content call --uri content://media --method scan_file --arg "$(realpath '/sdcard/Download/document.pdf')"`,
+    `-s EMU-1 shell content query --uri content://media/external/downloads --projection _id:_display_name --where "_display_name='document.pdf'"`,
   ])
+  assert.ok(copy.startsWith(join(runDir, 'media')))
   assert.ok(!sent.some((y) => y.includes('addMedia') && y.includes('.pdf')))
-  assert.ok(sent.some((y) => y.includes(`text: ${pdf.replace('.', '\\.')}`)))
-  // The photo: addMedia, then the library's images have it.
-  assert.ok(sent.some((y) => y.includes('addMedia') && y.includes(png)))
-  assert.ok(during.some((l) => l.includes('external/images/media') && l.includes(png)))
+  assert.ok(sent.some((y) => y.includes('text: document\\.pdf')))
+  assert.ok(sent.some((y) => y.includes(`text: ${again.replace('.', '\\.')}`)))
+  // The device's own taken.pdf: never pushed over, never picked; the copy is numbered.
+  assert.ok(
+    !during.some((l) => l.includes('/sdcard/Download/taken.pdf') && !l.includes('external/file')),
+  )
+  assert.ok(!sent.some((y) => y.includes('taken')))
+  assert.ok(log.some((l) => l.includes('the device already has a file named taken.pdf')))
+  // The photo: addMedia by its own name, then the library's images have it.
+  assert.ok(sent.some((y) => y.includes('addMedia') && /\/\d+-2\/proof\.png/.test(y)))
+  assert.ok(during.some((l) => l.includes('external/images/media') && l.includes("'proof.png'")))
   // Nothing is removed while the run goes on; at stop, each file and its row, by name.
   assert.ok(!during.some((l) => /delete|rm -f/.test(l)))
   await s.stop()
   assert.deepEqual(calls().slice(during.length), [
-    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='${png}'"; rm -f '/sdcard/Pictures/${png}'`,
-    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${pdf}'"; rm -f '/sdcard/Download/${pdf}'`,
+    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='proof.png'"; rm -f '/sdcard/Pictures/proof.png'`,
+    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='document.pdf'"; rm -f '/sdcard/Download/document.pdf'`,
+    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${again}'"; rm -f '/sdcard/Download/${again}'`,
+    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${other}'"; rm -f '/sdcard/Download/${other}'`,
   ])
 })

@@ -2,7 +2,7 @@
 // approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
 // screenshot from the device itself.
 
-import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { constants, copyFile, mkdir, readdir, rm } from 'node:fs/promises'
 import { basename, join, resolve as resolvePath } from 'node:path'
 import type { FlowPermissions, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
@@ -24,6 +24,7 @@ import {
   ERASE_CHARACTERS,
   eraseText,
   flowYaml,
+  isPhoto,
   label,
   launchApp,
   OPEN_IN_QUESTION,
@@ -48,7 +49,16 @@ import {
 } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
 import { freshCopies } from './media.ts'
-import { type Folder, NO_LABELS, removeCommand, waitForLibrary, waitForPhoto } from './picker.ts'
+import {
+  type Folder,
+  NO_LABELS,
+  nameFree,
+  removeCommand,
+  safeName,
+  takenCommand,
+  waitForLibrary,
+  waitForPhoto,
+} from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
 import { eraseCount, normalize, showsId, showsText } from './tree.ts'
@@ -202,6 +212,8 @@ export class PhoneSession implements Session {
   /** Per step as the runner passed it: the pieces that only passed through their text. */
   private usedText = new WeakMap<ResolvedStep, Set<number>>()
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
+  /** Own names that Files picker uploads took this session, lower case: a second is numbered. */
+  private named = new Set<string>()
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
   /**
@@ -457,11 +469,66 @@ export class PhoneSession implements Session {
    * A fresh copy for each upload in the step, written now in the run folder: the photo library
    * dates a photo by its file, and the picker takes the newest, so the copy must be the newest.
    * The step compiles its uploads in order, so each call hands out the next copy of that file.
+   * A Files picker upload keeps the file's own name when it may (`ownName`): the app under test
+   * shows the picked file's name, as the web does, and the same in every run.
    */
   private async media(step: ResolvedStep): Promise<(file: string) => string> {
     const { configDir, runDir } = this.setup
-    const copies = await freshCopies(step, configDir, runDir, () => ++this.copies)
+    const copies = await freshCopies(
+      step,
+      configDir,
+      runDir,
+      () => ++this.copies,
+      async (upload, real) => upload.picker === 'files' && (await this.ownName(real)),
+    )
     return (file) => copies.get(file)?.shift() ?? resolvePath(configDir, file)
+  }
+
+  /**
+   * Whether a Files picker upload may put its file on the device under its own name, and takes it
+   * for the session if so: only when no earlier upload of the session took the name, and the
+   * device has no file by that name where Trazo puts it (On My iPhone; on Android the folder,
+   * or anywhere in the media library, since Recent lists it all), ignoring case, as Maestro's
+   * match does: the picker would take either, and `stop` would remove the device's own file. A
+   * name `stop` could not remove, or a device Trazo cannot read, gets the numbered name too.
+   */
+  private async ownName(name: string): Promise<boolean> {
+    const key = name.toLowerCase()
+    if (!safeName(name) || this.named.has(key)) return false
+    const { platform, device, log } = this.setup
+    const numbered = (why: string) => {
+      log(`upload: ${why}, so Trazo gives its copy of ${name} a numbered name`)
+      return false
+    }
+    if (platform === 'ios') {
+      try {
+        const there = await readdir(await onMyIPhone(device)).catch((e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT') return []
+          throw e
+        })
+        if (there.some((f) => f.toLowerCase() === key))
+          return numbered(`On My iPhone already has a file named ${name}`)
+      } catch (e) {
+        return numbered(`On My iPhone could not be read (${firstLine(e)})`)
+      }
+    } else {
+      const folder: Folder = isPhoto(name) ? 'Pictures' : 'Download'
+      const command = takenCommand(folder, name) as string
+      let out: string
+      try {
+        out = await adbShell(device, command)
+      } catch (e) {
+        return numbered(`the device could not be asked for a file named ${name} (${firstLine(e)})`)
+      }
+      if (!nameFree(out))
+        return numbered(
+          /^on disk$|^Row: /m.test(out)
+            ? `the device already has a file named ${name}`
+            : `the device's answer about a file named ${name} was not understood (${firstLine(out)})`,
+        )
+    }
+    this.named.add(key)
+    return true
   }
 
   /**
@@ -477,8 +544,12 @@ export class PhoneSession implements Session {
         const folder = await onMyIPhone(device)
         await mkdir(folder, { recursive: true })
         const to = join(folder, basename(file))
+        // Never over a file the session did not put there: a copy cut halfway is the session's.
+        await copyFile(file, to, constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
+          if (e.code !== 'EEXIST') this.placed.push(to)
+          throw e
+        })
         this.placed.push(to)
-        await copyFile(file, to)
         return undefined
       } catch (e) {
         return `the file could not be put in the simulator's On My iPhone: ${firstLine(e)}`

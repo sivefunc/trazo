@@ -279,9 +279,10 @@ export const DOWNLOAD = '/sdcard/Download'
 
 /**
  * `upload` with `picker: files` on a phone: the file goes where the system Files picker finds it
- * (`place`), `into` opens the picker, and the picker takes the file by its name, which is unique
- * (the provider's fresh copy). On Android `addMedia` adds a photo to the photo library first;
- * any other file the provider pushes to Download.
+ * (`place`), `into` opens the picker, and the picker takes the file by its name: the file's own
+ * name when the device has no file by it, else a numbered one (the provider's fresh copy, `media`).
+ * On Android `addMedia` adds a photo to the photo library first; any other file the provider
+ * pushes to Download.
  */
 function uploadFile(file: string, open: Piece, what: string, ctx: CompileContext): Piece[] {
   const name = basename(file)

@@ -73,3 +73,42 @@ test('two uploads of the same file get two copies, in the order of the uploads',
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('an upload that may keep its name gets it, in a folder of its own; the others are numbered', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-media-'))
+  try {
+    writeFileSync(join(dir, 'proof.pdf'), '%PDF-1.4')
+    writeFileSync(join(dir, 'window.png'), 'png bytes')
+    let n = 0
+    const step = {
+      on: 'mobile',
+      flow: 'f',
+      index: 4,
+      at: { file: 'f.flow.yaml', line: 1, col: 1 },
+      do: [
+        { upload: { into: { id: 'a' }, file: 'proof.pdf', picker: 'files' as const } },
+        { upload: { into: { id: 'a' }, file: 'proof.pdf', picker: 'files' as const } },
+        { upload: { into: { id: 'b' }, file: 'window.png' } },
+      ],
+    }
+    const asked: string[] = []
+    const copies = await freshCopies(
+      step,
+      dir,
+      join(dir, 'run'),
+      () => ++n,
+      async (u, real) => {
+        asked.push(`${u.picker ?? 'photos'} ${real}`)
+        return u.picker === 'files' && asked.length === 1
+      },
+    )
+    const proofs = copies.get('proof.pdf') as string[]
+    assert.match(proofs[0] as string, /run\/media\/\d+-1\/proof\.pdf$/)
+    assert.match(proofs[1] as string, /run\/media\/\d+-2\.pdf$/)
+    assert.equal(readFileSync(proofs[0] as string, 'utf8'), '%PDF-1.4')
+    assert.match((copies.get('window.png') as string[])[0] as string, /\d+-3\.png$/)
+    assert.deepEqual(asked, ['files proof.pdf', 'files proof.pdf', 'photos window.png'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

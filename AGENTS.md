@@ -99,8 +99,10 @@ Android:
   name (`android:id/title`): the photos in Pictures and the files in Download alike. `addMedia`
   takes only `png`, `jpg`, `jpeg`, `gif` and `mp4`, and Trazo's wait reads the library's images, so
   `upload` with `picker: files` pushes any other file, a video too, to `/sdcard/Download/` and scans
-  it (`content call … scan_file`). `stop` removes every file `upload` put on the device (Download and
-  Pictures), with its media row; after a `kill -9`, look there for Trazo's names, `<ms>-<n>.<ext>`.
+  it (`content call … scan_file`). A file keeps its own name unless the media library or the folder
+  already has one by it, in any letter case: then it is numbered, `<ms>-<n>.<ext>`. `stop` removes
+  every file `upload` put on the device (Download and Pictures), with its media row, and none that
+  was there before; after a `kill -9`, look there for the uploaded files' names.
 - A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
   library has to find the file, then the picker's copy of the library has to catch up. Trazo scans
   the file and syncs the picker (`content call … scan_file`, `sync_providers`), then waits until
@@ -124,8 +126,9 @@ iOS:
   the Files app's `group.com.apple.FileProvider.LocalStorage` folder, which
   `xcrun simctl get_app_container <udid> com.apple.DocumentsApp groups` lists (asked for the group
   itself, simctl fails). A file's cell id is `<name without extension>, <extension>`. "Browse"
-  and "On My iPhone" follow the simulator's language: English only. `stop` removes the copies;
-  after a `kill -9`, look in that folder.
+  and "On My iPhone" follow the simulator's language: English only. A file keeps its own name
+  unless that folder already has one by it, in any letter case: then it is numbered. `stop` removes
+  the copies, never a file that was there; after a `kill -9`, look in that folder.
 - `clearState` leaves an app's keychain items, so an app that keeps its session there can start a
   flow signed in. `resetKeychain: true` on the target wipes the simulator's whole keychain before
   each flow (`xcrun simctl keychain <udid> reset`): every app's items, so use a simulator kept for

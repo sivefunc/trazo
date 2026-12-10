@@ -108,7 +108,16 @@ simulator must be in English. On Android a photo (`.png`, `.jpg`, `.jpeg`, `.gif
 photo library and any other file (a PDF, a Word file, a video) to the device's Download folder;
 the picker's "Recent" lists both, and Trazo picks the file there by its name. When the run ends,
 Trazo removes every file `upload` put on the device, photos too, each with its entry in the
-device's media library. The web ignores `picker`.
+device's media library, and never one that was there before. The web ignores `picker`.
+
+The file keeps its own name on the device, so an app that shows the picked file's name shows the
+same name as on the web, run after run. Trazo numbers it instead (`<ms>-<n>.<ext>`, a new name
+every run, so mask it or rename the file) when the device already has a file by that name where
+Trazo puts it, in any letter case (On My iPhone; on Android the folder, or anywhere in the media
+library, which "Recent" lists), when an earlier upload of the run took the name, or when the name
+has a character other than ASCII letters, digits, `_`, `.`, `-`, spaces and parentheses. The run
+log says which. A photo picked with the photo picker keeps a numbered name: Trazo picks the newest
+photo there, not a name.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
 long-press handler. `swipe` takes a direction (the whole screen) or

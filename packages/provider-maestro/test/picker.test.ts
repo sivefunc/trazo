@@ -5,8 +5,10 @@ import {
   labelMinute,
   minuteOf,
   NO_LABELS,
+  nameFree,
   parseRows,
   pickerLabels,
+  takenCommand,
   waitForLibrary,
   waitForPhoto,
 } from '../src/picker.ts'
@@ -194,4 +196,20 @@ test('for the Files picker the wait is for the library only: scanned until it ha
     (await waitForLibrary({ name: 'new.png', shell: never, timeout: 600 })) ?? '',
     /photo library does not have the new file \(new\.png\)/,
   )
+})
+
+// Silent if wrong: a name taken on the device would be pushed over, picked twice in Recent, and
+// removed at `stop`.
+test('a file keeps its own name only when the device answers that it has none by that name', () => {
+  assert.equal(
+    takenCommand('Download', 'proof (2).pdf'),
+    `[ -e '/sdcard/Download/proof (2).pdf' ] && echo 'on disk'; content query --uri content://media/external/file --projection _id --where "_display_name LIKE 'proof (2).pdf'"`,
+  )
+  assert.equal(takenCommand('Download', "it's.pdf"), undefined)
+  assert.equal(takenCommand('Pictures', 'año.png'), undefined)
+  assert.ok(nameFree('No result found.\n'))
+  assert.ok(!nameFree('on disk\nNo result found.\n'))
+  assert.ok(!nameFree('Row: 0 _id=31\n'))
+  assert.ok(!nameFree('Error while accessing provider:media\n'))
+  assert.ok(!nameFree(''))
 })
