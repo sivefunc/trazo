@@ -342,6 +342,11 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 600000
+              },
+              "wait": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600000
               }
             },
             "required": ["method", "path"],

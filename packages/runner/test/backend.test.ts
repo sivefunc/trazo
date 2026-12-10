@@ -81,3 +81,48 @@ test('a call gives up after its own timeout, and says so', async () => {
     server.close()
   }
 })
+
+test('a call with wait asks again while the answer is an error, and stops at the first good one', async () => {
+  const { createServer } = await import('node:http')
+  let asked = 0
+  const server = createServer((_req, res) => {
+    asked++
+    if (asked < 3) {
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not yet"}')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"sent":true}')
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    const port = (server.address() as import('node:net').AddressInfo).port
+    const api = { name: 'api', kind: 'backend', url: `http://127.0.0.1:${port}` } as TargetConfig
+    const step: ResolvedStep = {
+      on: 'api',
+      flow: 'f',
+      index: 1,
+      at,
+      call: { method: 'GET', path: '/mailbox', wait: 5000 },
+    }
+    const r = await runBackend(step, api, '.')
+    assert.equal(r.ok, true, r.error)
+    assert.deepEqual(r.json, { sent: true })
+    assert.equal(asked, 3)
+
+    // Without wait, the first error is the answer; with a short wait, the last one.
+    asked = -10
+    const once = await runBackend({ ...step, call: { method: 'GET', path: '/mailbox' } }, api, '.')
+    assert.equal(once.ok, false)
+    assert.equal(asked, -9)
+    const short = await runBackend(
+      { ...step, call: { method: 'GET', path: '/mailbox', wait: 1200 } },
+      api,
+      '.',
+    )
+    assert.equal(short.ok, false)
+    assert.match(short.error ?? '', /GET \/mailbox answered 404: \{"error":"not yet"\}/)
+    assert.equal(asked, -6)
+  } finally {
+    server.close()
+  }
+})

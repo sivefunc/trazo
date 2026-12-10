@@ -56,12 +56,15 @@ export interface Step {
   only?: Platform[]
   open?: string // app: a route path; site: a URL path
   do?: Action[]
-  // `timeout`: ms the call may take before the step fails (default 60000)
+  // `timeout`: ms the call may take before the step fails (default 60000). `wait`: ms to keep asking
+  // while the answer is an error (4xx or 5xx), every half second, for what the backend does a moment
+  // after the step before (a queued job); the step fails with the last answer.
   call?: {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     path: string
     body?: unknown
     timeout?: number
+    wait?: number
   }
   run?: string // backend only: a shell command, run from the config's folder
   expect?: Expect[]

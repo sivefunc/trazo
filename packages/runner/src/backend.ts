@@ -24,47 +24,13 @@ export async function runBackend(
   const started = Date.now()
   const done = (r: Omit<BackendResult, 'ms'>): BackendResult => ({ ...r, ms: Date.now() - started })
   if (step.call) {
-    const { method, path, body, timeout = CALL_TIMEOUT_MS } = step.call
-    const url = `${(target.url ?? '').replace(/\/$/, '')}/${path.replace(/^\//, '')}`
-    let res: Response
-    try {
-      res = await fetch(url, {
-        method,
-        ...(body === undefined
-          ? {}
-          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(timeout),
-      })
-    } catch (e) {
-      if ((e as { name?: unknown } | null)?.name === 'TimeoutError')
-        return done({
-          ok: false,
-          error: `${method} ${path} got no answer from ${url} within ${timeout / 1000} s (the call's \`timeout\`).`,
-        })
-      const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : String(e)
-      return done({ ok: false, error: `${method} ${path} got no answer from ${url}: ${cause}.` })
+    // `wait`: an error answer is asked again every WAIT_EVERY_MS until `wait` ms have gone by.
+    const until = started + (step.call.wait ?? 0)
+    for (;;) {
+      const r = await call(step.call, target)
+      if (r.ok || r.answered !== true || Date.now() + WAIT_EVERY_MS > until) return done(r)
+      await new Promise((resolve) => setTimeout(resolve, WAIT_EVERY_MS))
     }
-    let text: string
-    try {
-      text = await res.text()
-    } catch (e) {
-      const cause = e instanceof Error ? e.message : String(e)
-      return done({
-        ok: false,
-        error: `${method} ${path} answered ${res.status}, but its body could not be read: ${cause}.`,
-      })
-    }
-    if (res.status >= 400) {
-      const answer = text.trim() === '' ? '' : `: ${text.slice(0, 200)}`
-      return done({ ok: false, error: `${method} ${path} answered ${res.status}${answer}` })
-    }
-    let json: unknown
-    try {
-      json = text.trim() === '' ? undefined : JSON.parse(text)
-    } catch {
-      json = undefined
-    }
-    return done(json === undefined ? { ok: true } : { ok: true, json })
   }
   if (step.run !== undefined) {
     const { code, lines, timedOut } = await shell(step.run, configDir, runTimeoutMs)
@@ -136,4 +102,56 @@ function shell(
     child.on('error', () => finish(127))
     child.on('close', (code) => finish(code ?? 1))
   })
+}
+
+const WAIT_EVERY_MS = 500
+
+type CallResult = Omit<BackendResult, 'ms'> & { answered?: boolean }
+
+/** One HTTP call. `answered`: the backend answered with an error status (`wait` asks again then). */
+async function call(
+  spec: NonNullable<ResolvedStep['call']>,
+  target: TargetConfig,
+): Promise<CallResult> {
+  const { method, path, body, timeout = CALL_TIMEOUT_MS } = spec
+  const url = `${(target.url ?? '').replace(/\/$/, '')}/${path.replace(/^\//, '')}`
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeout),
+    })
+  } catch (e) {
+    if ((e as { name?: unknown } | null)?.name === 'TimeoutError')
+      return {
+        ok: false,
+        error: `${method} ${path} got no answer from ${url} within ${timeout / 1000} s (the call's \`timeout\`).`,
+      }
+    const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : String(e)
+    return { ok: false, error: `${method} ${path} got no answer from ${url}: ${cause}.` }
+  }
+  let text: string
+  try {
+    text = await res.text()
+  } catch (e) {
+    const cause = e instanceof Error ? e.message : String(e)
+    return {
+      ok: false,
+      error: `${method} ${path} answered ${res.status}, but its body could not be read: ${cause}.`,
+    }
+  }
+  if (res.status >= 400) {
+    const answer = text.trim() === '' ? '' : `: ${text.slice(0, 200)}`
+    return { ok: false, answered: true, error: `${method} ${path} answered ${res.status}${answer}` }
+  }
+  let json: unknown
+  try {
+    json = text.trim() === '' ? undefined : JSON.parse(text)
+  } catch {
+    json = undefined
+  }
+  return json === undefined ? { ok: true } : { ok: true, json }
 }
