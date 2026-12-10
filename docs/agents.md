@@ -183,7 +183,12 @@ the flow given to `trazo run` sets them; a flow it pulls in through `from:` or `
 its permissions, and `validate` warns on a flow with `permissions:` that another one pulls in. The
 run log names them once per flow. On iOS `location: deny` is sent as `never` (Maestro cannot take
 `deny` there), and the simulator ignores `notifications` (`validate` warns). On Android a `deny` or
-`unset` is a revoke, so the app's request shows the system's question, which a step answers. The
+`unset` is a revoke, so the app's request shows the system's question, which a step answers. On
+Android API 36 its "Don't allow" is `com.android.permissioncontroller:id/permission_deny_button`
+the first time, and `com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button`
+when the app asks again after one refusal. On an emulator with Google's "Location Accuracy" off, an
+app that asks for a precise location first gets a Google Play services dialog in front of its own
+screen; `android:id/button2` is its "No thanks". The
 web grants only `allow` for `camera`, `microphone`, `location` and `notifications`; `contacts`,
 `photos` and `calendar` have no web meaning and are skipped with a log line.
 

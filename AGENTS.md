@@ -109,6 +109,13 @@ Android:
   the picker shows it first. Picking at once can take an older photo with no error.
 - `adb shell` joins its arguments into one string for the device's shell: quote a `--where`
   clause as one argument. `content update` on a photo's `datetaken` exits 0 and changes nothing.
+- A permission question's "Don't allow" (API 36) is
+  `com.android.permissioncontroller:id/permission_deny_button` the first time the app asks, and
+  `com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button` when it asks again
+  after one refusal. A flow that denies twice answers each by its own id.
+- On an emulator with Google's "Location Accuracy" off, an app that asks for a precise location
+  gets a Google Play services dialog in front of its own screen first. `android:id/button2` is its
+  "No thanks".
 - `cmd locale set-device-locale` takes `es-ES`, not `es-419`.
 - A release build of the sample needs `ANDROID_HOME` set.
 
