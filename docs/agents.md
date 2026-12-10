@@ -58,6 +58,16 @@ list), in the pixels and in the text changes.
   landmarks: ['Messages', { id: chat-input }]
 ```
 
+A backend step has no screen, so the viewer shows it as a bolt on an arrow; its `note:` is what a person reads
+there. Write one on every backend step: what it is for, not the request (the viewer shows the request too).
+
+```yaml
+- on: api
+  note: 'Signs the back office in as an admin, to approve the request.'
+  call: { method: POST, path: /test/session, body: { role: admin } }
+  save: { token: { json: token } }
+```
+
 A step with no `landmarks:` uses the ones a person's accept kept for that screen (picked from the
 accepted capture's element tree), so most steps need none; list them only to override. The run
 log says when a step's landmarks come from an accepted capture. Only a person's accept in the

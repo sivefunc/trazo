@@ -34,7 +34,7 @@ import {
   type ProfKey,
 } from './data'
 import { AppCtx, VIEWS, type AppState, type Ctx, type MapApi, type View } from './state'
-import { Icons, K, PICON, profWord } from './ui'
+import { Icons, K, KindIcon, PICON, profWord } from './ui'
 import { MapView } from './views/MapView'
 import { Overview } from './views/Overview'
 import { Review, reviewList } from './views/Review'
@@ -473,12 +473,12 @@ export function App() {
               size="sm"
               variant="ghost"
               className="helpq"
-              aria-label="Keyboard shortcuts"
+              aria-label="Help"
               onPress={() => setHelp(true)}
             >
               ?
             </Button>
-            <Tooltip.Content>Keyboard shortcuts</Tooltip.Content>
+            <Tooltip.Content>Help: what the map shows, and the keys</Tooltip.Content>
           </Tooltip>
           <Button
             isIconOnly
@@ -535,9 +535,52 @@ export function App() {
           <Modal.Dialog className="sm:max-w-[460px]">
             <Modal.CloseTrigger />
             <Modal.Header>
-              <Modal.Heading>Keyboard shortcuts</Modal.Heading>
+              <Modal.Heading>Help</Modal.Heading>
             </Modal.Header>
             <Modal.Body>
+              <h3 className="help-h">What the map shows</h3>
+              <ul className="help-legend">
+                <li>
+                  <KindIcon kind="app" />
+                  <span>
+                    <b>A screen of the app</b>, on a phone or in the browser, with its capture.
+                  </span>
+                </li>
+                <li>
+                  <KindIcon kind="site" />
+                  <span>
+                    <b>A screen of a site</b>, such as a back office, with its capture.
+                  </span>
+                </li>
+                <li>
+                  <span className="help-bolt">
+                    <KindIcon kind="backend" />
+                  </span>
+                  <span>
+                    <b>A step without a screen</b>: the flow asks the test server for something
+                    (clear the data, create a person, open a session, read a message the system
+                    sent). It sits on the arrow between the two screens it runs between, only in a
+                    flow's view. Tap it to see the step, what it is for, the request and how long it
+                    took.
+                  </span>
+                </li>
+                <li>
+                  <span className="help-sys">
+                    <KindIcon kind="site" />
+                  </span>
+                  <span>
+                    <b>The flow moves to another system</b> on that arrow: from the phone to a site,
+                    or back (the icon is where it goes).
+                  </span>
+                </li>
+                <li>
+                  <span className="help-num">3</span>
+                  <span>
+                    <b>The step's number</b> in the flow.
+                  </span>
+                </li>
+              </ul>
+              <h3 className="help-h">Keyboard</h3>
               <div className="kv" style={{ gridTemplateColumns: 'auto 1fr', rowGap: 8 }}>
                 {(
                   [

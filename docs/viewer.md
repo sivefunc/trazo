@@ -115,6 +115,21 @@ for them do nothing. Everything else works as it does locally: the map and its t
 screen page and its four diff modes, the review list and its filters, the runs. Decisions made
 locally show up in the next export.
 
+## Reading the map
+
+The `?` button (or the `?` key) lists what each mark means. In short:
+
+- A phone or a monitor under a screen: a screen of an app, or of a site, with its capture.
+- A bolt on an arrow, in a flow's view only: a **step without a screen**, a `call:` or `run:` on a backend
+  target between the two screens it runs between (clear the data, create a person, open a session, read a
+  message the system sent). Tapping it opens a card with the step's number, its `note:`, the request it made
+  (`GET /path?…`, `run: <command>`, values filled and secrets hidden), its result and its time. Runs from before
+  the request was recorded say so. The whole map has no bolts: an arrow there is shared by flows.
+- A phone or a monitor in a circle on an arrow: the flow moves to that system there.
+- A screen drawn wider on the display than its 360 px thumbnail loads its full capture.
+
+Give each backend step a `note:`, one plain sentence on what it is for: it is the first line of its card.
+
 ## What a capture shows
 
 When the config lists `statuses:` for a target, each capture is `ok` or shows `loading`, `error`,

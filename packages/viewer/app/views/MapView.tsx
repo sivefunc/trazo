@@ -76,6 +76,7 @@ import {
   StatusBadge,
   sysLabel,
   SysGlyph,
+  KindIcon,
   SysIcon,
   type SysKey,
 } from '../ui'
@@ -452,6 +453,10 @@ function MapInner() {
 
   const [pop, setPop] = useState<string | null>(null)
   const [hookCard, setHookCard] = useState<{ k: EMark; x: number; y: number } | null>(null)
+  const hasHooks = useMemo(
+    () => !!scene?.edges.some((e) => e.marks?.some((k) => k.kind === 'hook')),
+    [scene],
+  )
   const tapMark = useCallback(
     (k: EMark, e: RME) => setHookCard({ k, x: e.clientX, y: e.clientY }),
     [],
@@ -931,6 +936,14 @@ function MapInner() {
           <Button size="sm" variant="secondary" onPress={() => showWhole(!whole)}>
             {whole ? '← Back to the flow' : 'Whole map'}
           </Button>
+          {!whole && hasHooks && (
+            <span className="mlegend">
+              <span className="mlegend-bolt">
+                <KindIcon kind="backend" size={13} />
+              </span>
+              A step without a screen: a request to the test server. Tap one to see which.
+            </span>
+          )}
           <span className="grow" />
           <div className="mt-grp">
             <Tooltip delay={300}>

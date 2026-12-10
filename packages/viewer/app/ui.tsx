@@ -403,6 +403,25 @@ export function SysIcon({ s, size = 14, title }: { s: SysKey; size?: number; tit
     </svg>
   )
 }
+/* A kind's icon by kind (`app`, `site`, `backend`), for legends that explain the icons. */
+export function KindIcon({ kind, size = 14 }: { kind: 'app' | 'site' | 'backend'; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="sysico"
+      aria-hidden="true"
+    >
+      {KIND_PATHS[kind]}
+    </svg>
+  )
+}
 /* the same icons as bare SVG children, for drawing inside the map's edge layer */
 export function SysGlyph({ s }: { s: SysKey }) {
   return (
