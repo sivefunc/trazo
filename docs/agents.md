@@ -120,6 +120,34 @@ edge moves little to the right: swipe a left-aligned or full-width element right
 On the web both are mouse moves (a held click; a press, a move in steps, a release): whether the
 app reacts to them is up to its gesture code.
 
+`capture: false` on a step keeps nothing of the screen after it: no element tree, no screenshot,
+no status, not even when the step fails. It is for a system screen that shows a person's data,
+such as a contacts or location picker. The step opens the picker and closes it again, so the
+next capture is the app:
+
+```yaml
+- on: mobile
+  only: [ios]
+  capture: false # the system photo picker shows the device's photos: never captured
+  do:
+    - tap: { id: photos-add }
+    - wait: { for: { id: PXGGridLayout-Info }, timeout: 15000 }
+    - tap: Cancel
+  expect:
+    - visible: { id: photos-add }
+```
+
+Such a step names no `screen:` and takes no `landmarks:`, `mask:`, `route:`, `save:`,
+`expect: status` or `expect: text` (`validate` refuses them); `expect: visible` and `notVisible`
+are checked in memory and kept nowhere. Its errors name the selector, never what the screen
+showed. The run log says `<flow> step N: not captured (capture: false)`, and the viewer shows
+"Not captured (capture: false)" where its image would be. The next step that names a screen
+still compares with the screen before the picker: when it ends on the same screen as before, give
+it that screen's name, or a step with no `do:` fails as "did not change". The replay file keeps
+the step's commands, with a comment above them: run by hand, `maestro test` saves a screenshot
+and the screen's tree under `~/.maestro/tests` when a command fails, so delete that run's folder
+after a failed hand run.
+
 `permissions:` on a flow gives the app, at that flow's start, what a person can refuse:
 `allow`, `deny` or `unset` (the app never asked, so the system asks when it does) for `camera`,
 `contacts`, `location`, `microphone`, `photos`, `calendar` and `notifications`. Off when left out:

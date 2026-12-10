@@ -258,15 +258,18 @@ class WebSession implements Session {
       }
       // `status` is the runner's, checked on the capture.
       for (const [i, e] of (s.expect ?? []).entries())
-        if (!('status' in e)) await this.check(e, i + 1)
+        if (!('status' in e)) await this.check(e, i + 1, s.capture !== false)
       return { ok: true, ms: Date.now() - started, url: this.p.url() }
     } catch (e) {
+      // `capture: false` (spec 6.4): nothing the page shows is kept, so the error is its first line
+      // only (a locator's call log can quote the page) and the page's console is left out.
+      const kept = s.capture !== false
       return {
         ok: false,
-        error: e instanceof Error ? e.message : String(e),
+        error: kept ? (e instanceof Error ? e.message : String(e)) : firstLine(e),
         ms: Date.now() - started,
         url: this.page?.url() ?? '',
-        log: [...this.console],
+        ...(kept ? { log: [...this.console] } : {}),
       }
     }
   }
@@ -362,7 +365,8 @@ class WebSession implements Session {
     }
   }
 
-  private async check(e: ScreenExpect, n: number): Promise<void> {
+  /** `kept`: the error may quote what the page shows (not with `capture: false`). */
+  private async check(e: ScreenExpect, n: number, kept = true): Promise<void> {
     const timeout = e.timeout ?? DEFAULT_TIMEOUT
     const seconds = `${timeout / 1000} s`
     if ('visible' in e) {
@@ -385,7 +389,11 @@ class WebSession implements Session {
         if (Date.now() > until) break
         await new Promise((r) => setTimeout(r, 250))
       }
-      throw new Error(`Expect ${n}: ${label(e.text.of)} reads "${got}", not "${e.text.equals}".`)
+      throw new Error(
+        kept
+          ? `Expect ${n}: ${label(e.text.of)} reads "${got}", not "${e.text.equals}".`
+          : `Expect ${n}: ${label(e.text.of)} does not read "${e.text.equals}" (what it reads is not kept: capture: false).`,
+      )
     }
   }
 

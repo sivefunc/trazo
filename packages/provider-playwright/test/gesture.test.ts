@@ -52,3 +52,23 @@ test('the replay script holds through the password rule and swipes with the same
     y: 300,
   })
 })
+
+test('the replay script marks a capture: false step', () => {
+  const at = { file: 'c.flow.yaml', line: 1, col: 1 }
+  const script = replayScript(
+    [[{ on: 'app', flow: 'c', index: 2, at, capture: false, do: [{ tap: 'Pick' }] }]],
+    {
+      target: 'app',
+      base: 'http://127.0.0.1:1',
+      viewport: { width: 390, height: 844 },
+      mobile: true,
+      configDir: '/tmp',
+    },
+  )
+  const lines = script.split('\n').map((l) => l.trim())
+  const i = lines.indexOf('// c, step 2')
+  assert.equal(
+    lines[i + 1],
+    "// capture: false: the run read and kept nothing of this step's screen.",
+  )
+})

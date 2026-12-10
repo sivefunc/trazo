@@ -188,6 +188,8 @@ const stepKeys = {
     additionalProperties: { type: 'string' },
     minProperties: 1,
   },
+  // `false`: the step's screen is never read nor kept; captured when left out.
+  capture: { const: false },
   route: {
     description: 'a route is a path that starts with `/`, such as `/requests/[id]`',
     type: 'string',

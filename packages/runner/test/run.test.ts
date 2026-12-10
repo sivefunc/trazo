@@ -20,11 +20,16 @@ const step = (screen: string | undefined, extra = '') =>
  * A project with one app target and these flows (name → YAML steps). `head` adds lines to a
  * flow's top, by name (`permissions: …`).
  */
-function project(flows: Record<string, string[]>, head: Record<string, string> = {}) {
+function project(
+  flows: Record<string, string[]>,
+  head: Record<string, string> = {},
+  /** More lines for the `mobile` target (`deepLinkGuard: true`, …). */
+  target = '',
+) {
   const dir = mkdtempSync(join(root, 'p-'))
   writeFileSync(
     join(dir, 'flows.config.yaml'),
-    'flows: flows\nstore: .trazo\ntargets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n',
+    `flows: flows\nstore: .trazo\ntargets:\n  mobile:\n    kind: app\n    web: http://127.0.0.1:1\n${target}`,
   )
   mkdirSync(join(dir, 'flows'))
   for (const [name, steps] of Object.entries(flows))
@@ -804,4 +809,89 @@ test('the permissions of a flow go to its own relaunch only; the next flow start
       'flow denied: permissions camera deny, location unset',
     ],
   )
+})
+
+// A step with `capture: false` (a system picker that shows a person's data) has
+// nothing of its screen read or kept, on any path.
+const unkept = (extra = '') =>
+  `  - on: mobile\n    capture: false\n    do:\n      - tap: Pick\n${extra}`
+/** The calls the session got after `step <id>` and before the next step. */
+const callsAfter = (calls: string[], id: string) => {
+  const from = calls.indexOf(`step ${id}`)
+  const next = calls.findIndex((c, i) => i > from && c.startsWith('step '))
+  return calls.slice(from + 1, next === -1 ? undefined : next)
+}
+
+test('capture: false, failing: no tree and no screenshot, nothing stored, the log says so', async () => {
+  const config = project({ f: [unkept(), step('done')] })
+  const { store, steps, puts } = fakeStore()
+  const calls: string[] = []
+  const lines: string[] = []
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider({ 'f:2': 'fail' }, calls),
+    store,
+    log: (l) => lines.push(l),
+  })
+  assert.equal(r.result, 'failed')
+  assert.deepEqual(callsAfter(calls, 'f:2'), [])
+  const s2 = steps.find((s) => s.index === 2)
+  assert.equal(s2?.result, 'failed')
+  assert.equal(s2?.captured, false)
+  assert.equal(s2?.image, undefined)
+  assert.equal(s2?.tree, undefined)
+  // Step 1's screenshot and tree only.
+  assert.equal(puts.length, 2)
+  assert.ok(lines.includes('f step 2: not captured (capture: false)'))
+})
+
+test('capture: false, passing: nothing read; the next named step keeps the baseline from before it', async () => {
+  // start → the picker step → `done`, whose tap does nothing: it must still change the screen.
+  const config = project({ f: [unkept(), step('done')] })
+  const { store, steps } = fakeStore()
+  const calls: string[] = []
+  await run({
+    ...quick,
+    config,
+    flows: ['f'],
+    providers: fakeProvider({ 'f:3': 'stay' }, calls),
+    store,
+  })
+  assert.deepEqual(callsAfter(calls, 'f:2'), [])
+  assert.deepEqual(brief(steps), [
+    '1 start ok',
+    '2 - ok',
+    '3 done failed: The screen did not change after this step; a tap may have landed on something else.',
+  ])
+})
+
+test('capture: false: no status match, no deep-link guard and no save, even when the step has them', async () => {
+  const config = project(
+    {
+      f: [
+        `  - on: mobile\n    capture: false\n    open: /requests/1001\n    expect:\n      - status: ok\n`,
+        unkept('    save:\n      name: { textOf: { id: name } }\n'),
+      ],
+    },
+    {},
+    // The screen after step 1 shows `start`, which reads as an error.
+    '    deepLinkGuard: true\n    statuses: { error: [start] }\n',
+  )
+  const { store, steps } = fakeStore()
+  const calls: string[] = []
+  await run({ ...quick, config, flows: ['f'], providers: fakeProvider({}, calls), store })
+  // One `step` call each: no probe with an id that cannot exist; nothing read after either.
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('step ')),
+    ['step f:1', 'step f:2', 'step f:3'],
+  )
+  assert.deepEqual(callsAfter(calls, 'f:2'), [])
+  assert.deepEqual(callsAfter(calls, 'f:3'), [])
+  assert.equal(steps.find((s) => s.index === 2)?.status, undefined)
+  assert.deepEqual(brief(steps).slice(1), [
+    '2 - ok',
+    '3 - failed: A step with `capture: false` reads nothing from the screen, so it saves no value.',
+  ])
 })

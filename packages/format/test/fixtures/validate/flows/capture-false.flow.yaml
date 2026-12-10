@@ -1,0 +1,27 @@
+name: capture-false
+title: Opens and closes a picker without a capture
+steps:
+  - on: mobile
+    screen: welcome
+  - on: mobile
+    capture: false
+    do:
+      - tap: Pick
+      - tap: Cancel
+    expect:
+      - visible: Pick
+      - notVisible: Cancel
+  - on: mobile
+    capture: false
+    screen: picker
+    route: /picker
+    landmarks: [Cancel]
+    mask: [{ id: clock }]
+    save:
+      name: { textOf: { id: name } }
+    expect:
+      - status: ok
+      - text: { of: { id: name }, equals: Ana }
+  - on: api
+    capture: false
+    call: { method: GET, path: /x }

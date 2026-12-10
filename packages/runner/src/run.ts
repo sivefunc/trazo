@@ -56,6 +56,7 @@ export interface StepRecord {
   masks?: [x: number, y: number, w: number, h: number][] // image pixels, from the step's `mask:`
   replaces?: string[]
   status?: CaptureStatus // what the capture shows; left out when `ok`
+  captured?: false // the step says `capture: false`: no tree and no screenshot were taken
 }
 
 export type FlowOutcome = 'ok' | 'failed' | 'interrupted'
@@ -544,8 +545,21 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             if (record.screen === undefined && target.kind === 'site' && r.url && target.url)
               record.screen = siteScreen(hide(r.url), target.url)
             record.profile = session.profile
+            // `capture: false` (spec 6.4): a system screen that shows a person's data. Nothing of
+            // the screen is read after the step, not even on a failure: no arrival check, no
+            // still-screen wait, no status, no deep-link guard, no `save:`. The next named step
+            // keeps the baseline of the step before.
+            const captured = filled.capture !== false
+            if (!captured) {
+              record.captured = false
+              if (filled.save && record.result !== 'failed')
+                fail(
+                  'A step with `capture: false` reads nothing from the screen, so it saves no value.',
+                )
+              log(`${name} step ${step.index}: not captured (capture: false)`)
+            }
 
-            for (const [key, src] of Object.entries(filled.save ?? {})) {
+            for (const [key, src] of Object.entries(captured ? (filled.save ?? {}) : {})) {
               if (record.result === 'failed' || !('textOf' in src)) continue
               try {
                 const v = await session.read(src.textOf)
@@ -561,118 +575,120 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             // saved fails the step: its landmarks were never checked, or it has no capture.
             let tree: ElementNode | undefined
             let reading = true
-            try {
-              const before = last.get(target.name)
-              if (record.result !== 'failed' && step.screen !== undefined) {
-                const mustChange = before?.screen !== undefined && before.screen !== step.screen
-                // The flow's own landmarks win; else those kept with the accepted capture.
-                let landmarks = filled.landmarks ?? []
-                let from: string | undefined
-                if (landmarks.length === 0) {
-                  const a = store.accepted?.(target.name, step.screen, session.profile)
-                  if (a?.landmarks?.length) {
-                    landmarks = a.landmarks
-                    from = `the capture accepted in run ${a.run ?? 'an earlier run'}`
-                    const key = `${target.name}/${step.screen}/${session.profile}`
-                    if (!told.has(key)) {
-                      told.add(key)
-                      log(
-                        `landmarks of ${target.name}/${step.screen} from ${from}: ${landmarks.map(label).join(', ')}`,
-                      )
+            if (captured)
+              try {
+                const before = last.get(target.name)
+                if (record.result !== 'failed' && step.screen !== undefined) {
+                  const mustChange = before?.screen !== undefined && before.screen !== step.screen
+                  // The flow's own landmarks win; else those kept with the accepted capture.
+                  let landmarks = filled.landmarks ?? []
+                  let from: string | undefined
+                  if (landmarks.length === 0) {
+                    const a = store.accepted?.(target.name, step.screen, session.profile)
+                    if (a?.landmarks?.length) {
+                      landmarks = a.landmarks
+                      from = `the capture accepted in run ${a.run ?? 'an earlier run'}`
+                      const key = `${target.name}/${step.screen}/${session.profile}`
+                      if (!told.has(key)) {
+                        told.add(key)
+                        log(
+                          `landmarks of ${target.name}/${step.screen} from ${from}: ${landmarks.map(label).join(', ')}`,
+                        )
+                      }
                     }
                   }
-                }
-                tree = await arrival(
-                  session,
-                  landmarks,
-                  mustChange ? before.text : undefined,
-                  fail,
-                  opts.arrivalMs ?? ARRIVAL_MS,
-                  from,
-                )
-              }
-              tree ??= await session.tree()
-              if (capture) {
-                tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log, quick)
-                // The address once the screen is still: a tap's client-side navigation
-                // lands after the step returns. A site's screen name stays on the step's own URL.
-                if (session.url) record.url = hide(session.url())
-              }
-              // What the capture shows (spec 6.5): the first `statuses:` match, else ok.
-              const shown = statusOf(tree, target.statuses)
-              if (shown.status !== 'ok') {
-                record.status = shown.status
-                if (capture)
-                  log(
-                    `${name} step ${step.index}: ${shown.status} (${label(shown.by as Selector)})`,
+                  tree = await arrival(
+                    session,
+                    landmarks,
+                    mustChange ? before.text : undefined,
+                    fail,
+                    opts.arrivalMs ?? ARRIVAL_MS,
+                    from,
                   )
-              }
-              // Only a step that names a screen is the baseline for the next arrival check:
-              // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
-              if (record.screen !== undefined)
-                last.set(target.name, { screen: record.screen, text: toText(tree) })
-              reading = false
-              if (capture) {
-                const png = await session.screenshot()
-                record.image = store.put(png, 'png')
-                // Masks are kept in image pixels, scaled from the tree's units.
-                if (filled.mask?.length) record.masks = maskRects(tree, pngWidth(png), filled.mask)
-                // A field's value is in the tree: a typed secret is stored hidden.
-                record.tree = store.put(
-                  new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),
-                  'json',
-                )
-                // Only right after a bare `open:`: a step's `do:` can leave state the
-                // reopen would lose, and its capture is not the page the probe opens. Only on an
-                // `ok` capture: a loading or error page is not turned into `not-found`.
+                }
+                tree ??= await session.tree()
+                if (capture) {
+                  tree = await settle(session, tree, opts.settleMs ?? SETTLE_MS, log, quick)
+                  // The address once the screen is still: a tap's client-side navigation
+                  // lands after the step returns. A site's screen name stays on the step's own URL.
+                  if (session.url) record.url = hide(session.url())
+                }
+                // What the capture shows (spec 6.5): the first `statuses:` match, else ok.
+                const shown = statusOf(tree, target.statuses)
+                if (shown.status !== 'ok') {
+                  record.status = shown.status
+                  if (capture)
+                    log(
+                      `${name} step ${step.index}: ${shown.status} (${label(shown.by as Selector)})`,
+                    )
+                }
+                // Only a step that names a screen is the baseline for the next arrival check:
+                // after an unnamed step (an `only:` upload, say) the next named step must still change the screen.
+                if (record.screen !== undefined)
+                  last.set(target.name, { screen: record.screen, text: toText(tree) })
+                reading = false
+                if (capture) {
+                  const png = await session.screenshot()
+                  record.image = store.put(png, 'png')
+                  // Masks are kept in image pixels, scaled from the tree's units.
+                  if (filled.mask?.length)
+                    record.masks = maskRects(tree, pngWidth(png), filled.mask)
+                  // A field's value is in the tree: a typed secret is stored hidden.
+                  record.tree = store.put(
+                    new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),
+                    'json',
+                  )
+                  // Only right after a bare `open:`: a step's `do:` can leave state the
+                  // reopen would lose, and its capture is not the page the probe opens. Only on an
+                  // `ok` capture: a loading or error page is not turned into `not-found`.
+                  if (
+                    target.deepLinkGuard &&
+                    filled.open !== undefined &&
+                    !filled.do?.length &&
+                    record.status === undefined &&
+                    record.result !== 'failed'
+                  )
+                    await deepLinkGuard({
+                      session,
+                      step: filled,
+                      open: filled.open,
+                      target,
+                      phone: record.platform === 'ios' || record.platform === 'android',
+                      png,
+                      masks: record.masks ?? [],
+                      guarded,
+                      log,
+                      settleMs: opts.settleMs ?? SETTLE_MS,
+                      quick,
+                    }).then(
+                      (notFound) => {
+                        if (notFound) record.status = 'not-found'
+                      },
+                      (e: unknown) =>
+                        fail(`The deep-link guard could not open the page again: ${message(e)}`),
+                    )
+                }
+                // `expect: [{ status: … }]`: the step fails when the capture shows another status.
+                const wanted = filled.expect?.find((e) => 'status' in e)
+                const shows: CaptureStatus = record.status ?? 'ok'
                 if (
-                  target.deepLinkGuard &&
-                  filled.open !== undefined &&
-                  !filled.do?.length &&
-                  record.status === undefined &&
+                  wanted &&
+                  'status' in wanted &&
+                  wanted.status !== shows &&
                   record.result !== 'failed'
                 )
-                  await deepLinkGuard({
-                    session,
-                    step: filled,
-                    open: filled.open,
-                    target,
-                    phone: record.platform === 'ios' || record.platform === 'android',
-                    png,
-                    masks: record.masks ?? [],
-                    guarded,
-                    log,
-                    settleMs: opts.settleMs ?? SETTLE_MS,
-                    quick,
-                  }).then(
-                    (notFound) => {
-                      if (notFound) record.status = 'not-found'
-                    },
-                    (e: unknown) =>
-                      fail(`The deep-link guard could not open the page again: ${message(e)}`),
+                  fail(
+                    `The screen shows \`${shows}\`${shown.by ? ` (${label(shown.by)} is on it)` : ''}, and the step expects \`${wanted.status}\`.`,
+                  )
+              } catch (e) {
+                log(`capture after step ${step.index} failed: ${message(e)}`)
+                if (record.result !== 'failed')
+                  fail(
+                    reading
+                      ? `The screen could not be read to check it: ${message(e)}`
+                      : `The screenshot or element tree could not be saved: ${message(e)}`,
                   )
               }
-              // `expect: [{ status: … }]`: the step fails when the capture shows another status.
-              const wanted = filled.expect?.find((e) => 'status' in e)
-              const shows: CaptureStatus = record.status ?? 'ok'
-              if (
-                wanted &&
-                'status' in wanted &&
-                wanted.status !== shows &&
-                record.result !== 'failed'
-              )
-                fail(
-                  `The screen shows \`${shows}\`${shown.by ? ` (${label(shown.by)} is on it)` : ''}, and the step expects \`${wanted.status}\`.`,
-                )
-            } catch (e) {
-              log(`capture after step ${step.index} failed: ${message(e)}`)
-              if (record.result !== 'failed')
-                fail(
-                  reading
-                    ? `The screen could not be read to check it: ${message(e)}`
-                    : `The screenshot or element tree could not be saved: ${message(e)}`,
-                )
-            }
           }
         }
 

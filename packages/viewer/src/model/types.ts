@@ -128,6 +128,7 @@ export interface VisitItem {
   image?: string
   error?: string
   status?: string // when not `ok`
+  notCaptured?: true // the step says `capture: false`: no image, on purpose
 }
 
 /** One flow in one run, every step in order. `profile` is the run's app profile. */

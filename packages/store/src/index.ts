@@ -26,6 +26,7 @@ const added: [table: string, column: string, type: string][] = [
   ['steps', 'status', 'TEXT'], // NULL in rows from before: those captures read `ok`
   ['accepted', 'landmarks', 'TEXT'], // NULL in rows from before: they give no landmarks
   ['runs', 'speed', 'TEXT'], // NULL in runs from before speed profiles
+  ['steps', 'captured', 'INTEGER'], // NULL in rows from before `capture: false`: they were captured
 ]
 
 export type Rect = [x: number, y: number, w: number, h: number]
@@ -66,6 +67,7 @@ export interface StepInput {
   masks?: Rect[] // image pixels
   replaces?: string[]
   status?: string // what the capture shows; left out (or `ok`) is stored as NULL
+  captured?: false // the step says `capture: false`: no image or tree, on purpose
 }
 
 export interface StepRow {
@@ -87,6 +89,7 @@ export interface StepRow {
   masks: Rect[] // [] when the step has none
   replaces: string[]
   status: string // `ok`, `empty-state`, `loading`, `error`, `auth-wall` or `not-found`
+  captured: boolean // false: the step says `capture: false`, so it has no image or tree on purpose
 }
 
 /** A step with its run's start time, as `captures` returns it. */
@@ -136,17 +139,21 @@ export interface LabelRow {
 
 const STEP_COLUMNS = `s.flow_run AS flowRun, f.run AS run, f.flow AS runFlow, s.flow AS flow, s.idx AS "index",
   s.target, s.platform, s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
-  s.masks, s.replaces, s.status`
+  s.masks, s.replaces, s.status, s.captured`
 
-type RawStep = Omit<StepRow, 'masks' | 'replaces' | 'status'> & {
+type RawStep = Omit<StepRow, 'masks' | 'replaces' | 'status' | 'captured'> & {
   masks: string | null
   replaces: string | null
   status: string | null
+  captured: number | null
 }
 
-function parseStep<T extends RawStep>(r: T): Omit<T, 'masks' | 'replaces' | 'status'> & StepRow {
+function parseStep<T extends RawStep>(
+  r: T,
+): Omit<T, 'masks' | 'replaces' | 'status' | 'captured'> & StepRow {
   return {
     ...r,
+    captured: r.captured !== 0,
     masks: r.masks ? (JSON.parse(r.masks) as Rect[]) : [],
     replaces: r.replaces ? (JSON.parse(r.replaces) as string[]) : [],
     status: r.status ?? 'ok',
@@ -220,8 +227,8 @@ export class Store {
   addStep(flowRunId: number, s: StepInput): void {
     this.db
       .prepare(
-        `INSERT INTO steps (flow_run, idx, flow, target, platform, profile, screen, image, tree, url, result, ms, error, masks, replaces, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO steps (flow_run, idx, flow, target, platform, profile, screen, image, tree, url, result, ms, error, masks, replaces, status, captured)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         flowRunId,
@@ -240,6 +247,7 @@ export class Store {
         s.masks?.length ? JSON.stringify(s.masks) : null,
         s.replaces?.length ? JSON.stringify(s.replaces) : null,
         s.status && s.status !== 'ok' ? s.status : null,
+        s.captured === false ? 0 : null,
       )
     // A capture without a screen (an `only:` step, a backend step) is kept, but is no screen.
     if (s.result !== 'ok' || s.screen === undefined || s.profile === undefined) return

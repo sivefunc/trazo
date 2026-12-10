@@ -69,7 +69,18 @@ export function valuesUsed(step: Step): string[] {
   return [...names]
 }
 
-const notOnBackend = ['do', 'open', 'expect', 'landmarks', 'mask', 'localStorage', 'route'] as const
+const notOnBackend = [
+  'do',
+  'open',
+  'expect',
+  'landmarks',
+  'mask',
+  'localStorage',
+  'route',
+  'capture',
+] as const
+/** What reads the screen after a step, or keeps what it shows: none of it with `capture: false`. */
+const readsScreen = ['screen', 'landmarks', 'mask', 'route', 'save'] as const
 const backendOnly = ['call', 'run'] as const
 
 /**
@@ -459,7 +470,30 @@ function checkStep(
       'route-screen',
       '`route:` says which route a screen is, so the step needs a `screen:` too.',
     )
-  if (target.kind === 'app' && step.screen === undefined && step.only === undefined) {
+  if (step.capture === false) {
+    for (const key of readsScreen)
+      if (step[key] !== undefined)
+        add(
+          keyAt(step.at, [key]),
+          'error',
+          'capture-key',
+          `\`${key}:\` needs the screen after the step, and a step with \`capture: false\` never reads it; put it on the step after.`,
+        )
+    for (const [i, e] of (step.expect ?? []).entries())
+      if ('status' in e || 'text' in e)
+        add(
+          keyAt(step.at, ['expect', i]),
+          'error',
+          'capture-key',
+          `\`expect: ${'status' in e ? 'status' : 'text'}\` reads the screen into the step's result; a step with \`capture: false\` takes \`visible\` and \`notVisible\` only.`,
+        )
+  }
+  if (
+    target.kind === 'app' &&
+    step.screen === undefined &&
+    step.only === undefined &&
+    step.capture !== false
+  ) {
     add(
       step.at,
       'warning',

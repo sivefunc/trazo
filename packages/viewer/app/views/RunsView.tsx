@@ -229,6 +229,8 @@ export function RunsView() {
                           width={w}
                           alt={it.screen ?? `step ${it.step}`}
                         />
+                      ) : it.notCaptured ? (
+                        <span className="stepmark nocap">Not captured (capture: false)</span>
                       ) : (
                         <span className="stepmark">
                           <SysIcon s={it.target} size={16} title={sysLabel(it.target)} />

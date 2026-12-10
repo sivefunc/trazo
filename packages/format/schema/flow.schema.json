@@ -566,6 +566,9 @@
             },
             "minProperties": 1
           },
+          "capture": {
+            "const": false
+          },
           "route": {
             "description": "a route is a path that starts with `/`, such as `/requests/[id]`",
             "type": "string",

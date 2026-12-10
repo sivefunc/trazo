@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS steps (
   masks TEXT, -- JSON: the step's mask rectangles in image pixels, [[x, y, w, h], ...]
   replaces TEXT, -- JSON: the step's `replaces:` screen names
   status TEXT, -- what the capture shows: NULL is ok; empty-state | loading | error | auth-wall | not-found
+  captured INTEGER, -- 0: the step says `capture: false`, so it has no image or tree on purpose; NULL otherwise
   PRIMARY KEY (flow_run, idx)
 );
 

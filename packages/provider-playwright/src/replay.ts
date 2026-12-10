@@ -132,6 +132,8 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
       )
     }
     body.push('', `// ${step.flow}, step ${step.index}${step.screen ? `: ${step.screen}` : ''}`)
+    if (step.capture === false)
+      body.push("// capture: false: the run read and kept nothing of this step's screen.")
     body.push(`console.log(${j(`step ${step.index}${step.screen ? ` ${step.screen}` : ''}`)})`)
     body.push(`await guard('Before the step')`)
     if (step.open !== undefined || step.localStorage !== undefined) {

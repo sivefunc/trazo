@@ -497,3 +497,47 @@ test('longPress and swipe on an element parse; a swipe on an element needs its d
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('capture: false refuses what reads the screen after the step; visible and notVisible stay', () => {
+  assert.deepEqual(
+    of('capture-false').map((d) => [d.line, d.code, d.message]),
+    [
+      [
+        16,
+        'capture-key',
+        '`screen:` needs the screen after the step, and a step with `capture: false` never reads it; put it on the step after.',
+      ],
+      [
+        18,
+        'capture-key',
+        '`landmarks:` needs the screen after the step, and a step with `capture: false` never reads it; put it on the step after.',
+      ],
+      [
+        19,
+        'capture-key',
+        '`mask:` needs the screen after the step, and a step with `capture: false` never reads it; put it on the step after.',
+      ],
+      [
+        17,
+        'capture-key',
+        '`route:` needs the screen after the step, and a step with `capture: false` never reads it; put it on the step after.',
+      ],
+      [
+        21,
+        'capture-key',
+        '`save:` needs the screen after the step, and a step with `capture: false` never reads it; put it on the step after.',
+      ],
+      [
+        23,
+        'capture-key',
+        "`expect: status` reads the screen into the step's result; a step with `capture: false` takes `visible` and `notVisible` only.",
+      ],
+      [
+        24,
+        'capture-key',
+        "`expect: text` reads the screen into the step's result; a step with `capture: false` takes `visible` and `notVisible` only.",
+      ],
+      [26, 'backend-key', '`capture:` does not work on `api`, a backend target.'],
+    ],
+  )
+})

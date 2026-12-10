@@ -7,6 +7,7 @@ import type { Action, FlowPermissions, ResolvedStep } from '@trazo/format'
 import {
   type Command,
   type CompileContext,
+  commandsYaml,
   compileStep,
   ERASE_CHARACTERS,
   escapeRegExp,
@@ -15,6 +16,13 @@ import {
   launchApp,
 } from './compile.ts'
 import { filesGroupsCommand, keychainReset, LOCAL_STORAGE_GROUP } from './device.ts'
+
+/**
+ * Above the commands of a step with `capture: false`: the run read and kept nothing of its screen,
+ * but `maestro test` keeps a failed command's screenshot and tree (spec 6.4).
+ */
+export const UNKEPT =
+  "capture: false, the run kept nothing of this step's screen. Run by hand, `maestro test` saves a screenshot and the screen's tree under ~/.maestro/tests when a command fails: after a failed run, delete that run's folder."
 
 /** For a step, the pieces (by index) that ran in their text form; none when left out. */
 export type UsedText = (step: ResolvedStep) => ReadonlySet<number> | undefined
@@ -31,9 +39,14 @@ export function replayFlow(
   /** Each flow's permissions, as its relaunch got them; a flow left out gets the default. */
   permissions: readonly FlowPermissions[] = [],
 ): string {
-  const commands: Command[] = []
+  // The commands in runs of steps; a step with `capture: false` is a run of its own, with a
+  // comment above it.
+  const chunks: { comment?: string; commands: Command[] }[] = [{ commands: [] }]
+  const cut = (comment?: string) =>
+    chunks.push(comment === undefined ? { commands: [] } : { comment, commands: [] })
+  const add = (...c: Command[]) => chunks.at(-1)?.commands.push(...c)
   for (const [i, steps] of flows.entries()) {
-    if (steps.length > 0) commands.push(launchApp(appId, ctx.platform, permissions[i]))
+    if (steps.length > 0) add(launchApp(appId, ctx.platform, permissions[i]))
     for (const step of steps) {
       let pieces: ReturnType<typeof compileStep>
       try {
@@ -41,29 +54,31 @@ export function replayFlow(
       } catch {
         continue // validate keeps unsupported actions out; nothing to replay
       }
+      const unkept = step.capture === false
+      if (unkept) cut(`${step.flow}, step ${step.index}: ${UNKEPT}`)
       const text = usedText(step)
       for (const [i, p] of pieces.entries()) {
-        if (p.kind === 'run')
-          commands.push(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
+        if (p.kind === 'run') add(...(text?.has(i) && p.fallback ? p.fallback : p.commands))
         // Waiting for the photo in the picker needs the photo library, which Maestro cannot read.
         else if (p.kind === 'picker') continue
         // Putting the file in On My iPhone (iOS) is said at the top; Android's wait for the library
         // needs `adb`, and the pick waits for the file instead.
         else if (p.kind === 'place') continue
         // The run erased what the tree showed in the field; a file run by hand cannot read it.
-        else if (p.kind === 'erase') commands.push(eraseText(ERASE_CHARACTERS))
+        else if (p.kind === 'erase') add(eraseText(ERASE_CHARACTERS))
         // The run read the screen for «Open in …?»; a file run by hand answers it with Maestro's
         // own condition, which waits up to 7 s when the alert does not show. A replay is not timed.
-        else if (p.kind === 'openIn') commands.push(...p.commands)
+        else if (p.kind === 'openIn') add(...p.commands)
         // `expect.text` is read from the tree by the provider; Maestro checks the text is shown.
         else
-          commands.push({
+          add({
             extendedWaitUntil: {
               visible: p.equals.length > 0 ? escapeRegExp(p.equals) : '.*',
               timeout: p.timeout,
             },
           })
       }
+      if (unkept) cut()
     }
   }
   const uploads = flows
@@ -99,7 +114,13 @@ export function replayFlow(
     ? `# Before each flow the run wiped the simulator's whole keychain (resetKeychain), not only the app's:\n#   xcrun ${keychainReset(keychain).join(' ')}\n`
     : ''
   // A secret reaches the replay hidden as `<secret NAME>`; Maestro reads `${NAME}` from `-e NAME=…`.
-  const yaml = flowYaml(appId, commands).replace(/<secret ([A-Za-z_][A-Za-z0-9_]*)>/g, '$${$1}')
+  const body = chunks
+    .map((c) => `${c.comment === undefined ? '' : `# ${c.comment}\n`}${commandsYaml(c.commands)}`)
+    .join('')
+  const yaml = `${flowYaml(appId, [])}${body}`.replace(
+    /<secret ([A-Za-z_][A-Za-z0-9_]*)>/g,
+    '$${$1}',
+  )
   const names = [...new Set([...yaml.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))]
   const secrets = names.length
     ? `# Typed secrets come from the environment, as in the run: maestro test ${names.map((n) => `-e ${n}=…`).join(' ')} <this file>\n`

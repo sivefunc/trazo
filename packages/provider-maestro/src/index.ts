@@ -255,6 +255,8 @@ export class PhoneSession implements Session {
       error === undefined
         ? { ok: true, ms: Date.now() - started }
         : { ok: false, error, ms: Date.now() - started }
+    // `capture: false` (spec 6.4): what the screen shows is kept nowhere, so no error quotes it.
+    const kept = step.capture !== false
     let pieces: Piece[]
     try {
       const filled = fill(step, values)
@@ -348,7 +350,9 @@ export class PhoneSession implements Session {
         })
         if (why !== undefined)
           return done(
-            `${capital(p.what)}: after ${p.timeout / 1000} s, ${why}.${why === NO_LABELS ? ` ${p.hint}` : ''}`,
+            kept
+              ? `${capital(p.what)}: after ${p.timeout / 1000} s, ${why}.${why === NO_LABELS ? ` ${p.hint}` : ''}`
+              : `${capital(p.what)}: after ${p.timeout / 1000} s, the picker did not show the new photo first (what it shows is not kept: capture: false).`,
           )
       } else if (p.kind === 'place') {
         const why = await this.place(p.file, p.timeout)
@@ -368,7 +372,11 @@ export class PhoneSession implements Session {
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
         if (got !== p.equals)
-          return done(`${capital(p.what)}: ${label(p.of)} reads "${got}", not "${p.equals}".`)
+          return done(
+            kept
+              ? `${capital(p.what)}: ${label(p.of)} reads "${got}", not "${p.equals}".`
+              : `${capital(p.what)}: ${label(p.of)} does not read "${p.equals}" (what it reads is not kept: capture: false).`,
+          )
       }
     }
     const failed = await flush()

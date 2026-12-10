@@ -1,6 +1,9 @@
 # Photos: `upload` runs on every platform. On web it sets the file input's file; on iOS and
 # Android it adds the file to the photo library and picks the newest photo in the system picker,
-# whatever the device's language.
+# whatever the device's language. Before it, on phones, a step opens the picker and leaves it with
+# `capture: false`: the picker shows the device's photos, so nothing of its screen is read or kept,
+# not even when the step fails. It opens and closes the picker in one step, so the capture after it
+# is the app again.
 name: new-request
 title: Person sends a request with photos
 description: Ana asks for a repair, adds two photos, checks and sends the request, and sees it under My requests.
@@ -26,6 +29,26 @@ steps:
     expect:
       - text: { of: { id: photos-count }, equals: 0 of 3 }
     landmarks: ['Add photos', { id: photos-add }, { id: photos-continue }]
+
+  - on: mobile
+    only: [ios]
+    capture: false # the system photo picker shows the device's photos: never captured
+    do:
+      - tap: { id: photos-add }
+      - wait: { for: { id: PXGGridLayout-Info }, timeout: 15000 } # the picker's grid, in any language
+      - tap: Cancel # the simulator is in English, as the Files picker needs
+    expect:
+      - visible: { id: photos-add }
+
+  - on: mobile
+    only: [android]
+    capture: false # the same on Android: its picker's labels are read in no step, so a pause, then back
+    do:
+      - tap: { id: photos-add }
+      - wait: { ms: 2000 }
+      - back
+    expect:
+      - visible: { id: photos-add }
 
   - on: mobile
     screen: new-photos

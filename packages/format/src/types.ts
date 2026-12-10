@@ -73,6 +73,12 @@ export interface Step {
   shortcuts?: 'never' // on a `use:` step: it runs its flow in full whatever the speed profile (speed 3.2)
   localStorage?: Record<string, string> // web only: written to the page's storage before `open`
   route?: string // app: the route this screen is, such as `/requests/[id]` (phones record no URL)
+  /**
+   * `false`: nothing of the screen is read or kept after this step, not even on a failure (spec
+   * 6.4), for a system screen that shows a person's data (a contacts or location picker): the
+   * step opens and closes it. Captured when left out.
+   */
+  capture?: false
   at: { file: string; line: number; col: number } // filled by the parser
 }
 
