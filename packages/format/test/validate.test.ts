@@ -284,7 +284,10 @@ const quickSteps = `  - on: api
 test('`shortcuts: never` goes on a `use:` step, and is the only value', () => {
   const user = (key: string) =>
     `name: user\ntitle: User\nsteps:\n  - use: sign-in\n    ${key}\n  - on: mobile\n    screen: done\n`
-  assert.deepEqual(check(plainConfig, { 'sign-in': signInFlow, user: user('shortcuts: never') }), [])
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signInFlow, user: user('shortcuts: never') }),
+    [],
+  )
   assert.deepEqual(check(plainConfig, { 'sign-in': signInFlow, user: user('shortcuts: once') }), [
     'user.flow.yaml:5 schema-enum Step 1, `shortcuts` must be one of `never`.',
   ])

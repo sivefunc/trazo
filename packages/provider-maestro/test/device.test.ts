@@ -334,7 +334,10 @@ test('the values from before are kept in a file while changed, and the next sess
   const store = mkdtempSync(join(tmpdir(), 'trazo-store-'))
   const file = leftFile(store, 'android', 'emulator-5554')
   assert.equal(file, join(store, 'devices', 'android-emulator-5554.json'))
-  assert.equal(leftFile(store, 'android', '192.168.1.5:5555'), join(store, 'devices', 'android-192.168.1.5_5555.json'))
+  assert.equal(
+    leftFile(store, 'android', '192.168.1.5:5555'),
+    join(store, 'devices', 'android-192.168.1.5_5555.json'),
+  )
   process.env.TRAZO_LEFT = file
   try {
     // The prep writes the file before its first change, and keeps it with every value it saves.
@@ -365,10 +368,20 @@ test('the values from before are kept in a file while changed, and the next sess
     assert.deepEqual(next, {})
     assert.equal(existsSync(file), false)
     const back = readFileSync(calls, 'utf8').trim().split('\n')
-    assert.ok(back.includes('-s emulator-5554 shell settings put global window_animation_scale 0.5'))
-    assert.ok(back.includes('-s emulator-5554 shell settings put global transition_animation_scale 1.0'))
-    assert.ok(back.includes('-s emulator-5554 shell settings delete global animator_duration_scale'))
-    assert.ok(back.includes('-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit'))
+    assert.ok(
+      back.includes('-s emulator-5554 shell settings put global window_animation_scale 0.5'),
+    )
+    assert.ok(
+      back.includes('-s emulator-5554 shell settings put global transition_animation_scale 1.0'),
+    )
+    assert.ok(
+      back.includes('-s emulator-5554 shell settings delete global animator_duration_scale'),
+    )
+    assert.ok(
+      back.includes(
+        '-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit',
+      ),
+    )
 
     // When they cannot be put back, the file stays and its values become this run's values from
     // before, so this prep does not read the changed ones and this run's restore puts them back.
@@ -377,7 +390,10 @@ test('the values from before are kept in a file while changed, and the next sess
     const seeded: Saved = {}
     try {
       const failed = await putBackLeft('android', 'emulator-5554', file, seeded)
-      assert.match(failed ?? '', /could not be put back now .*; this run puts them back at its end$/)
+      assert.match(
+        failed ?? '',
+        /could not be put back now .*; this run puts them back at its end$/,
+      )
     } finally {
       rmSync(join(dir, 'put-fails'))
     }

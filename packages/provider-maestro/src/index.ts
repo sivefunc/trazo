@@ -95,7 +95,8 @@ export function maestroProvider(): Provider {
       const device = opts.device
       // What a run that did not end left changed on the device goes back first, whatever the
       // profile: a `full` run must not start with the animations a cut `fast` run turned off.
-      const left = opts.stateDir === undefined ? undefined : leftFile(opts.stateDir, platform, device)
+      const left =
+        opts.stateDir === undefined ? undefined : leftFile(opts.stateDir, platform, device)
       if (left !== undefined) {
         const line = await putBackLeft(platform, device, left, saved)
         if (line !== undefined) opts.log(line)

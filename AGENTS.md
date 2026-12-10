@@ -68,9 +68,9 @@ Phones (spec 6.3, 6.4):
   `<store>/devices/<platform>-<device>.json`: a run that cannot restore (a `stop` cut short, a second
   Ctrl-C, a `kill -9`) leaves the file, and the next session on that device, whatever its profile,
   puts the device back from it first and says so in the run log. Only a run with the same store sees
-  the file; by hand, `settings put global window_animation_scale 1` (and the other two scales;
-  1 is Android's default) and `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility
-  ReduceMotionEnabled`.
+  the file. By hand on Android: `settings put global window_animation_scale 1`, the same for the
+  other two scales (1 is Android's default). On iOS:
+  `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled`.
 - Each Maestro `run` call costs about 1.3 s on iOS beyond its commands (it fits Maestro's crash check,
   `simctl … log show`, at the end of every flow; inferred, not timed alone), and `inputText` about 1.2 s
   whatever the text's length. In one full iOS round, 230 calls had a median of 3.08 s. The provider joins a

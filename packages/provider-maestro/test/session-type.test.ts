@@ -189,7 +189,11 @@ test('after a call, the screen is read again; the screen the runner read is used
 // since changed by itself, and erases or taps by what it showed then.
 test('a screen read more than 1 s before the step is read again', async () => {
   let t = 0
-  const old = session(async () => screen([field('name', 'Old')]), undefined, () => t)
+  const old = session(
+    async () => screen([field('name', 'Old')]),
+    undefined,
+    () => t,
+  )
   await old.s.tree() // the runner's read, at 0
   t = 1000 // still good
   await old.s.step(step('name'), {})

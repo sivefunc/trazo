@@ -111,7 +111,8 @@ export function resolve(
 }
 
 const runsOn = (it: Item, platform: Platform) => it.only === undefined || it.only.includes(platform)
-const count = (items: Item[], platform: Platform) => items.filter((it) => runsOn(it, platform)).length
+const count = (items: Item[], platform: Platform) =>
+  items.filter((it) => runsOn(it, platform)).length
 
 interface Ctx {
   flows: Map<string, Flow>
@@ -188,7 +189,8 @@ function expand(
     }
     // Included whole: a shortcut can stand in for it, where it runs at all.
     const runs = used.items.some((it) => runsOn(it, ctx.platform))
-    const pick = runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use, step.shortcuts === 'never') : step.use
+    const pick =
+      runs && ctx.shortcuts ? ctx.shortcuts.pick(step.use, step.shortcuts === 'never') : step.use
     out.push(
       ...(pick === step.use && !ctx.shortcuts
         ? used.items
