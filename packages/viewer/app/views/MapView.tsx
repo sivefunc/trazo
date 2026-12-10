@@ -19,6 +19,7 @@ import {
   Handle,
   Position,
   useReactFlow,
+  useViewportStore,
   MarkerType,
   type Node,
   type Edge,
@@ -131,8 +132,15 @@ interface ScreenData extends Record<string, unknown> {
   quiet: boolean
   status?: string
 }
+/* A thumbnail is THUMB_WIDTH px wide: once a screen is drawn wider than that on the display (zoomed in, or a
+   wide site screen on a sharp display), it loads its full capture instead, and only that screen. */
+const THUMB_WIDTH = 360
 const ScreenNode = memo(function ScreenNode({ data: d }: NodeProps<Node<ScreenData>>) {
   const cls = ['node', d.cls || '', d.dim ? 'dim' : d.quiet ? 'quiet' : ''].join(' ')
+  // a boolean, so the node renders again only when it crosses the line, not on every zoom step
+  const sharp = useViewportStore(
+    (s) => d.tw * s.transform[2] * (globalThis.devicePixelRatio || 1) > THUMB_WIDTH * 1.05,
+  )
   return (
     <div className={cls} style={{ paddingTop: d.pad, width: d.w }} data-n={d.n}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
@@ -160,7 +168,7 @@ const ScreenNode = memo(function ScreenNode({ data: d }: NodeProps<Node<ScreenDa
         <div className="frin">
           {d.steps && <span className="stepb">{d.steps.join(' · ')}</span>}
           {d.flipped && <span className="fliptag">BEFORE · RUN {d.from}</span>}
-          <ShotAt name={d.n} run={d.run} pk={d.pk} width={d.tw} hl={d.hl} />
+          <ShotAt name={d.n} run={d.run} pk={d.pk} width={d.tw} hl={d.hl} full={sharp} />
         </div>
       </div>
       <div className="cap">

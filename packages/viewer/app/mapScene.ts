@@ -138,9 +138,9 @@ export function hookTitle(s: HookStep, flowTitle: string): string {
   const how = s.result === 'ok' ? '' : ` · ${s.result}`
   return `Step ${s.step} · ${what}${how} · in “${flowTitle}”`
 }
-/* A backend step between two screens of a flow → a small marker on the arrow between them. Every flow's
-   markers are kept: the whole map shows the first few on a shared arrow, a flow's strip only its own. */
-export const HOOKS_ON_SHARED_ARROW = 3
+/* A backend step between two screens of a flow → a small marker on the arrow between them, in that flow's
+   strip only. The whole map has none: an arrow there is shared by flows, and markers from several flows on
+   one arrow said nothing about any of them. */
 export function hooksAt(run: number, pk: ProfKey) {
   const out = new Map<string, Mark[]>()
   for (const f of FLOWS)
@@ -282,7 +282,7 @@ function sceneFrom(m: Model, L: LayoutOut, edges: LEdge[]): Scene {
       pts,
       key,
       base,
-      marks: base === 'goneln' ? undefined : m.hooks.get(key)?.slice(0, HOOKS_ON_SHARED_ARROW),
+      marks: undefined,
     })
   })
   /* merge funnel and split fork */
