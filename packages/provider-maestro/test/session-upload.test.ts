@@ -103,23 +103,28 @@ test('the Files picker upload puts the file in On My iPhone by its own name when
   const configDir = join(dir, 'project')
   mkdirSync(join(configDir, 'fixtures'), { recursive: true })
   writeFileSync(join(configDir, 'fixtures/proof.png'), 'png')
+  mkdirSync(join(configDir, 'fixtures/other'), { recursive: true })
+  writeFileSync(join(configDir, 'fixtures/other/proof.png'), 'another png')
   writeFileSync(join(configDir, 'fixtures/taken.pdf'), '%PDF-1.4 ours')
   // The simulator's own file, by the same name in other letter case.
   mkdirSync(onMyIPhone, { recursive: true })
   writeFileSync(join(onMyIPhone, 'TAKEN.pdf'), 'theirs')
   const log: string[] = []
   const { s, sent, shown } = session('ios', configDir, join(dir, 'run'), log)
-  const result = await s.step(files('proof.png', 'proof.png', 'taken.pdf'), {})
+  const result = await s.step(files('proof.png', 'proof.png', 'other/proof.png', 'taken.pdf'), {})
   assert.deepEqual(result.ok, true, JSON.stringify(result))
-  // When each picker was open: the file by its own name; the same file again, and the name the
-  // simulator has, numbered.
-  assert.equal(shown.length, 3)
+  // When each picker was open: the file by its own name; the same file again, the session's copy
+  // by the same name (two flows of a run send the same document, and the app shows its name);
+  // another file by that name, and the name the simulator has, numbered.
+  assert.equal(shown.length, 4)
   assert.deepEqual(shown[0], ['TAKEN.pdf', 'proof.png'])
-  const second = (shown[1] ?? []).find((f) => /^\d+-2\.png$/.test(f))
-  const third = (shown[2] ?? []).find((f) => /^\d+-3\.pdf$/.test(f))
-  assert.ok(second && third, JSON.stringify(shown))
-  assert.ok(sent.some((y) => y.includes('proof, png')))
-  assert.ok(sent.some((y) => y.includes(second.replace(/\.png$/, ', png'))))
+  assert.deepEqual(shown[1], ['TAKEN.pdf', 'proof.png'])
+  const other = (shown[2] ?? []).find((f) => /^\d+-3\.png$/.test(f))
+  const taken = (shown[3] ?? []).find((f) => /^\d+-4\.pdf$/.test(f))
+  assert.ok(other && taken, JSON.stringify(shown))
+  assert.equal(sent.filter((y) => y.includes('proof, png')).length, 2)
+  assert.ok(sent.some((y) => y.includes(other.replace(/\.png$/, ', png'))))
+  assert.ok(log.some((l) => l.includes('another file named proof.png')))
   assert.ok(log.some((l) => l.includes('On My iPhone already has a file named taken.pdf')))
   await s.stop()
   assert.deepEqual(readdirSync(onMyIPhone), ['TAKEN.pdf'])
@@ -140,15 +145,18 @@ test('on Android a document is pushed to Download and a photo added, by their ow
   const log: string[] = []
   const runDir = join(dir, 'android-run')
   const { s, sent } = session('android', configDir, runDir, log)
-  const result = await s.step(files('document.pdf', 'proof.png', 'document.pdf', 'taken.pdf'), {})
+  const result = await s.step(
+    files('document.pdf', 'proof.png', 'document.pdf', 'taken.pdf', 'proof.png'),
+    {},
+  )
   assert.deepEqual(result.ok, true, JSON.stringify(result))
   const calls = () =>
     readFileSync(adbLog, 'utf8')
       .split('\n')
       .filter((l) => /push|content|rm -f/.test(l))
   const during = calls()
-  // Asked once per name, before anything is put on the device: the second document is the
-  // session's own name again, and is not asked about.
+  // Asked once per name, before anything is put on the device: the second document and the second
+  // photo are the session's own names again, and are not asked about.
   const asked = during.filter((l) => l.includes('external/file'))
   assert.deepEqual(
     asked.map((l) => /LIKE '([^']*)'/.exec(l)?.[1]),
@@ -157,7 +165,10 @@ test('on Android a document is pushed to Download and a photo added, by their ow
   assert.ok(asked[1]?.includes("[ -e '/sdcard/Pictures/proof.png' ]"))
   const pushes = during.filter((l) => l.includes(' push '))
   const copy = /push (\S+\/media\/\d+-1\/document\.pdf) /.exec(pushes[0] ?? '')?.[1] ?? ''
-  const again = /\/(\d+-3\.pdf)$/.exec(pushes[1] ?? '')?.[1] ?? ''
+  // The same document again keeps its name: pushed over the session's own copy.
+  const again = /push \S+\/media\/\d+-3\/document\.pdf \/sdcard\/Download\/document\.pdf$/.test(
+    pushes[1] ?? '',
+  )
   const other = /\/(\d+-4\.pdf)$/.exec(pushes[2] ?? '')?.[1] ?? ''
   assert.ok(copy && again && other, pushes.join('\n'))
   assert.equal(pushes.length, 3)
@@ -170,24 +181,27 @@ test('on Android a document is pushed to Download and a photo added, by their ow
   ])
   assert.ok(copy.startsWith(join(runDir, 'media')))
   assert.ok(!sent.some((y) => y.includes('addMedia') && y.includes('.pdf')))
-  assert.ok(sent.some((y) => y.includes('text: document\\.pdf')))
-  assert.ok(sent.some((y) => y.includes(`text: ${again.replace('.', '\\.')}`)))
+  assert.equal(sent.filter((y) => y.includes('text: document\\.pdf')).length, 2)
   // The device's own taken.pdf: never pushed over, never picked; the copy is numbered.
   assert.ok(
     !during.some((l) => l.includes('/sdcard/Download/taken.pdf') && !l.includes('external/file')),
   )
   assert.ok(!sent.some((y) => y.includes('taken')))
   assert.ok(log.some((l) => l.includes('the device already has a file named taken.pdf')))
-  // The photo: addMedia by its own name, then the library's images have it.
+  // The photo: addMedia by its own name, then the library's images have it. The same photo again
+  // is numbered: addMedia would add a second photo by the name.
   assert.ok(sent.some((y) => y.includes('addMedia') && /\/\d+-2\/proof\.png/.test(y)))
+  const photoAgain = sent.map((y) => /\/(\d+-5\.png)/.exec(y)?.[1]).find(Boolean) ?? ''
+  assert.ok(photoAgain, sent.join('\n'))
+  assert.ok(log.some((l) => l.includes('added a photo named proof.png')))
   assert.ok(during.some((l) => l.includes('external/images/media') && l.includes("'proof.png'")))
   // Nothing is removed while the run goes on; at stop, each file and its row, by name.
   assert.ok(!during.some((l) => /delete|rm -f/.test(l)))
   await s.stop()
   assert.deepEqual(calls().slice(during.length), [
     `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='proof.png'"; rm -f '/sdcard/Pictures/proof.png'`,
+    `-s EMU-1 shell content delete --uri content://media/external/images/media --where "_display_name='${photoAgain}'"; rm -f '/sdcard/Pictures/${photoAgain}'`,
     `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='document.pdf'"; rm -f '/sdcard/Download/document.pdf'`,
-    `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${again}'"; rm -f '/sdcard/Download/${again}'`,
     `-s EMU-1 shell content delete --uri content://media/external/downloads --where "_display_name='${other}'"; rm -f '/sdcard/Download/${other}'`,
   ])
 })

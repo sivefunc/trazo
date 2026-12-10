@@ -2,7 +2,8 @@
 // approach D). Each step is one or a few `run` calls; the tree comes from `inspect_screen`, the
 // screenshot from the device itself.
 
-import { constants, copyFile, mkdir, readdir, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants, copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { basename, join, resolve as resolvePath } from 'node:path'
 import type { FlowPermissions, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
 import {
@@ -221,8 +222,11 @@ export class PhoneSession implements Session {
   /** Per step as the runner passed it: the pieces that only passed through their text. */
   private usedText = new WeakMap<ResolvedStep, Set<number>>()
   private copies = 0 // fresh copies of uploaded files written so far, for unique names
-  /** Own names that Files picker uploads took this session, lower case: a second is numbered. */
-  private named = new Set<string>()
+  /**
+   * Own names that Files picker uploads took this session, lower case, with the SHA-256 of the file
+   * put there: the same file again picks the session's copy by that name, another file is numbered.
+   */
+  private named = new Map<string, string>()
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
   /**
@@ -513,26 +517,40 @@ export class PhoneSession implements Session {
       configDir,
       runDir,
       () => ++this.copies,
-      async (upload, real) => upload.picker === 'files' && (await this.ownName(real)),
+      async (upload, real, from) => upload.picker === 'files' && (await this.ownName(real, from)),
     )
     return (file) => copies.get(file)?.shift() ?? resolvePath(configDir, file)
   }
 
   /**
    * Whether a Files picker upload may put its file on the device under its own name, and takes it
-   * for the session if so: only when no earlier upload of the session took the name, and the
-   * device has no file by that name where Trazo puts it (On My iPhone; on Android the folder,
-   * or anywhere in the media library, since Recent lists it all), ignoring case, as Maestro's
-   * match does: the picker would take either, and `stop` would remove the device's own file. A
-   * name `stop` could not remove, or a device Trazo cannot read, gets the numbered name too.
+   * for the session if so: only when the device has no file by that name where Trazo puts it (On
+   * My iPhone; on Android the folder, or anywhere in the media library, since Recent lists it all),
+   * ignoring case, as Maestro's match does: the picker would take either, and `stop` would remove
+   * the device's own file. An earlier upload of the session that took the name with the same file
+   * lets it keep the name (2026-12-10: two flows of one run sent the same document, and the second
+   * showed a numbered name); with another file, it is numbered. A name `stop` could not remove, or
+   * a device Trazo cannot read, gets the numbered name too.
    */
-  private async ownName(name: string): Promise<boolean> {
+  private async ownName(name: string, from: string): Promise<boolean> {
     const key = name.toLowerCase()
-    if (!safeName(name) || this.named.has(key)) return false
+    if (!safeName(name)) return false
     const { platform, device, log } = this.setup
     const numbered = (why: string) => {
       log(`upload: ${why}, so Trazo gives its copy of ${name} a numbered name`)
       return false
+    }
+    const content = createHash('sha256')
+      .update(await readFile(from))
+      .digest('hex')
+    const earlier = this.named.get(key)
+    if (earlier !== undefined) {
+      if (earlier !== content)
+        return numbered(`an earlier upload of this session put another file named ${name}`)
+      // On Android a photo goes in with `addMedia`, which would add a second photo by the name.
+      if (platform === 'android' && isPhoto(name))
+        return numbered(`an earlier upload of this session added a photo named ${name}`)
+      return true
     }
     if (platform === 'ios') {
       try {
@@ -561,7 +579,7 @@ export class PhoneSession implements Session {
             : `the device's answer about a file named ${name} was not understood (${firstLine(out)})`,
         )
     }
-    this.named.add(key)
+    this.named.set(key, content)
     return true
   }
 
@@ -578,6 +596,8 @@ export class PhoneSession implements Session {
         const folder = await onMyIPhone(device)
         await mkdir(folder, { recursive: true })
         const to = join(folder, basename(file))
+        // The same file again (`ownName`): the session's copy is there already, whole.
+        if (this.placed.includes(to) && (await sameBytes(to, file))) return undefined
         // Never over a file the session did not put there: a copy cut halfway is the session's.
         await copyFile(file, to, constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
           if (e.code !== 'EEXIST') this.placed.push(to)
@@ -591,8 +611,10 @@ export class PhoneSession implements Session {
     }
     const name = basename(file)
     if (push !== undefined) {
-      // Kept before the push: a push cut halfway can leave part of the file.
-      this.onDevice.push({ folder: 'Download', name })
+      // Kept before the push: a push cut halfway can leave part of the file. The same file again
+      // (`ownName`) is pushed over the session's own copy.
+      if (!this.onDevice.some((f) => f.folder === 'Download' && f.name === name))
+        this.onDevice.push({ folder: 'Download', name })
       try {
         await adbPush(device, file, push)
       } catch (e) {
@@ -699,6 +721,16 @@ export class PhoneSession implements Session {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** `read` of the screen's answer; undefined when there is none or it is not what was expected. */
+/** Whether two files hold the same bytes; false when either cannot be read. */
+async function sameBytes(a: string, b: string): Promise<boolean> {
+  try {
+    const [x, y] = await Promise.all([readFile(a), readFile(b)])
+    return x.equals(y)
+  } catch {
+    return false
+  }
+}
+
 function readable<T>(raw: string | null, read: (raw: string) => T): T | undefined {
   if (raw === null) return undefined
   try {

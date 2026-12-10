@@ -104,7 +104,9 @@ Android:
   takes only `png`, `jpg`, `jpeg`, `gif` and `mp4`, and Trazo's wait reads the library's images, so
   `upload` with `picker: files` pushes any other file, a video too, to `/sdcard/Download/` and scans
   it (`content call … scan_file`). A file keeps its own name unless the media library or the folder
-  already has one by it, in any letter case: then it is numbered, `<ms>-<n>.<ext>`. `stop` removes
+  already has one by it, in any letter case, or another file of the run took it: then it is
+  numbered, `<ms>-<n>.<ext>`. The same document again in the run keeps the name (a photo is
+  numbered: `addMedia` would add a second one). `stop` removes
   every file `upload` put on the device (Download and Pictures), with its media row, and none that
   was there before; after a `kill -9`, look there for the uploaded files' names.
 - A photo added with `addMedia` reaches the picker late, at times more than 15 s: first the photo
@@ -138,7 +140,8 @@ iOS:
   `xcrun simctl get_app_container <udid> com.apple.DocumentsApp groups` lists (asked for the group
   itself, simctl fails). A file's cell id is `<name without extension>, <extension>`. "Browse"
   and "On My iPhone" follow the simulator's language: English only. A file keeps its own name
-  unless that folder already has one by it, in any letter case: then it is numbered. `stop` removes
+  unless that folder already has one by it, in any letter case, or another file of the run took it:
+  then it is numbered. The same file again in the run is picked again by its name. `stop` removes
   the copies, never a file that was there; after a `kill -9`, look in that folder.
 - `clearState` leaves an app's keychain items, so an app that keeps its session there can start a
   flow signed in. `resetKeychain: true` on the target wipes the simulator's whole keychain before

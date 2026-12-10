@@ -114,9 +114,11 @@ The file keeps its own name on the device, so an app that shows the picked file'
 same name as on the web, run after run. Trazo numbers it instead (`<ms>-<n>.<ext>`, a new name
 every run, so mask it or rename the file) when the device already has a file by that name where
 Trazo puts it, in any letter case (On My iPhone; on Android the folder, or anywhere in the media
-library, which "Recent" lists), when an earlier upload of the run took the name, or when the name
-has a character other than ASCII letters, digits, `_`, `.`, `-`, spaces and parentheses. The run
-log says which. A photo picked with the photo picker keeps a numbered name: Trazo picks the newest
+library, which "Recent" lists), when an earlier upload of the run took the name for another file,
+or when the name has a character other than ASCII letters, digits, `_`, `.`, `-`, spaces and
+parentheses. The run log says which. The same file uploaded again in the run (two flows that send
+the same document) keeps its name and is picked again, except a photo on Android, which is
+numbered: `addMedia` would add a second photo by the name. A photo picked with the photo picker keeps a numbered name: Trazo picks the newest
 photo there, not a name.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms

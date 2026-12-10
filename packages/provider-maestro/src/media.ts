@@ -12,14 +12,15 @@ type Upload = Extract<Action, { upload: unknown }>['upload']
  * went, by the step's `file`, in the order of the uploads: two uploads of the same file get two
  * copies, so each one adds a new photo. Files are relative to `configDir`. `seq` keeps names unique.
  * A copy is named `<ms>-<n><ext>`, unless `keep` says the upload may keep the file's own name
- * (`real`): then it is `<ms>-<n>/<real>`, its own folder, so `seq` still keeps the paths apart.
+ * (`real`; `from` is the file it copies): then it is `<ms>-<n>/<real>`, its own folder, so `seq`
+ * still keeps the paths apart.
  */
 export async function freshCopies(
   step: ResolvedStep,
   configDir: string,
   runDir: string,
   seq: () => number,
-  keep?: (upload: Upload, real: string) => Promise<boolean>,
+  keep?: (upload: Upload, real: string, from: string) => Promise<boolean>,
 ): Promise<Map<string, string[]>> {
   const copies = new Map<string, string[]>()
   for (const a of step.do ?? []) {
@@ -28,7 +29,7 @@ export async function freshCopies(
     const unique = `${Date.now()}-${seq()}`
     const real = basename(from)
     const dir = join(runDir, 'media')
-    const to = (await keep?.(a.upload, real))
+    const to = (await keep?.(a.upload, real, from))
       ? join(dir, unique, real)
       : join(dir, `${unique}${extname(from)}`)
     await mkdir(dirname(to), { recursive: true })
