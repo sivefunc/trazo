@@ -241,15 +241,17 @@ setting: it holds for every run.
   alone as before, the id first, even when the text shows: the element with the id may still be coming, and the
   text may be another element's (a title kept on purpose as a harmless fallback). As built: the text form never
   joins a call; it is only the retry after the id was not found, and the replay file writes it when it was used.
-- **Which screen.** The screen read last, until the next `run` call. The runner reads it after every step (the
-  arrival check and the still-screen wait), so a step's first decision reads nothing again. After a call inside
-  the step, the screen is read again: an earlier action may have changed it.
+- **Which screen.** The screen read last, until the next `run` call and for 1 s after it was read. The runner
+  reads it after every step (the arrival check and the still-screen wait), so a step's first decision reads
+  nothing again when it follows at once. As built: steps of other targets (`api`, a site) can run for minutes
+  between that read and the next phone step, so a read older than 1 s is made again. After a call inside the
+  step, the screen is read again: an earlier action may have changed it.
 - **Unchanged.** An upload's pieces (the Android picker's wait, putting a file in On My iPhone, a pick with its
   hint), `expect: text` (read from the tree) and a piece whose screen cannot be read keep their own calls.
 - **Errors.** A call that holds one action's commands fails with that action's name (`Action 2, type #name:
   …`); a call that holds several says `The step: …`, with Maestro's message.
 - **What this can miss.** A field that shows another text once focused, or a screen that changes by itself
-  between the runner's read and the step. Erasing more than the field holds is harmless; fewer would leave text.
+  within the second after the read. Erasing more than the field holds is harmless; fewer would leave text.
 
 ## 4. What is measured before and after
 

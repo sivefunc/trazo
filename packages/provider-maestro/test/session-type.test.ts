@@ -10,8 +10,11 @@ import { PhoneSession } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
-/** `fails`: a `run` call whose YAML matches it fails, as Maestro does when it finds nothing. */
-function session(inspect: () => Promise<string>, fails?: RegExp) {
+/**
+ * `fails`: a `run` call whose YAML matches it fails, as Maestro does when it finds nothing.
+ * `now`: the session's clock (ms).
+ */
+function session(inspect: () => Promise<string>, fails?: RegExp, now?: () => number) {
   const sent: string[] = []
   let reads = 0
   const maestro = {
@@ -39,6 +42,7 @@ function session(inspect: () => Promise<string>, fails?: RegExp) {
     runDir: '/tmp',
     keychain: false,
     prep,
+    ...(now ? { now } : {}),
   })
   return { s, sent, reads: () => reads }
 }
@@ -179,4 +183,19 @@ test('after a call, the screen is read again; the screen the runner read is used
   await again.s.step(steps({ tap: 'Next' }), {})
   await again.s.step(step('name'), {})
   assert.equal(again.reads(), 2)
+})
+
+// Silent if wrong: after minutes of `api` steps the phone step decides from a screen the app has
+// since changed by itself, and erases or taps by what it showed then.
+test('a screen read more than 1 s before the step is read again', async () => {
+  let t = 0
+  const old = session(async () => screen([field('name', 'Old')]), undefined, () => t)
+  await old.s.tree() // the runner's read, at 0
+  t = 1000 // still good
+  await old.s.step(step('name'), {})
+  assert.equal(old.reads(), 1)
+  await old.s.tree() // read again after that step, at 1000
+  t = 2001 // older than 1 s: read again
+  await old.s.step(step('name'), {})
+  assert.equal(old.reads(), 3)
 })

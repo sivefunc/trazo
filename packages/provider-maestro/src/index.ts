@@ -156,7 +156,15 @@ export interface Setup {
   keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
   prep: DevicePrep // run again after each relaunch, and before a capture when it was lost
   quick?: boolean // `settle: quick`: every tap waits less for the screen to settle (speed spec 3.4)
+  now?: () => number // ms; tests pass a clock
 }
+
+/**
+ * How long a screen read stays good for a step's decisions (the erase count, the `{ id, text }`
+ * form): after it, the screen is read again. Steps of other targets (`api`, a site) can run for
+ * minutes between the runner's read and the next phone step, and the app can change by itself.
+ */
+const SCREEN_MS = 1000
 
 // `tapOn` says "Element not found"; `extendedWaitUntil` says "Assertion is false: … is visible".
 const notFound = (message: string) =>
@@ -174,15 +182,18 @@ export class PhoneSession implements Session {
   /** Files put in the iOS simulator's On My iPhone for the Files picker, removed at `stop`. */
   private placed: string[] = []
   /**
-   * The screen as last read (`inspect_screen`'s answer), until the next `run` call: the runner
-   * reads it after each step, so the next step can decide from it without reading it again.
+   * The screen as last read (`inspect_screen`'s answer) and when (`now()`), until the next `run`
+   * call: the runner reads it after each step, so the next step can decide from it without reading
+   * it again, while it is younger than `SCREEN_MS`.
    */
-  private screen: string | undefined
+  private screen: { raw: string; at: number } | undefined
+  private now: () => number
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
     this.setup = setup
     this.profile = setup.profile
+    this.now = setup.now ?? Date.now
     this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
     // The replay file compiles with the same context, so it taps as the run did.
@@ -242,8 +253,11 @@ export class PhoneSession implements Session {
     const look = async (): Promise<{ failed: string } | { raw: string | null }> => {
       const failed = await flush()
       if (failed) return { failed }
-      this.screen ??= await this.m.inspect().catch(() => undefined)
-      return { raw: this.screen ?? null }
+      if (this.screen === undefined || this.now() - this.screen.at > SCREEN_MS) {
+        const raw = await this.m.inspect().catch(() => undefined)
+        this.screen = raw === undefined ? undefined : { raw, at: this.now() }
+      }
+      return { raw: this.screen?.raw ?? null }
     }
     // As many characters as the field shows (`eraseCount`), none for an empty field: each one is a
     // key event, slow on Android. The fixed count only when the field cannot be read.
@@ -411,7 +425,7 @@ export class PhoneSession implements Session {
 
   async tree(): Promise<ElementNode> {
     const raw = await this.m.inspect()
-    this.screen = raw
+    this.screen = { raw, at: this.now() }
     return normalize(raw)
   }
 
