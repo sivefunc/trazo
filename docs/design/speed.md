@@ -267,8 +267,10 @@ setting: it holds for every run.
   the keyboard's «0» key, so the field got one more digit (also with the `full` profile). Now, after a piece that
   types, the next piece that touches an element (tap, long press, type, an element swipe; not `back`) first
   reads the screen and, while that element's center is inside the keyboard, reads it again every 250 ms, for up
-  to 5 s; then the step fails, naming the element as still under the keyboard. It costs one read per typed field
-  followed by a touch. The keyboard is the box around the innermost nodes of its window: on Android the input
+  to 5 s; then the step fails, naming the element as still under the keyboard. It costs a screen read and one
+  more `run` call per typed field followed by a touch, since the text goes alone and the touch after it: on the
+  iOS simulator a sign-in's PIN step went from 7.1 to 7.2 s to 8.1 to 8.6 s, on the Android emulator from 8.2 s to
+  8.4 to 8.8 s. The keyboard is the box around the innermost nodes of its window: on Android the input
   method's ids (`<package>.inputmethod…:` or `honeyboard`, and `android:id/input_method_*`, the navigation bar
   under it), on iOS `inputView` and `UIKeyboardLayout…`. Corrected the same day: on the Android API 36 emulator
   `android:id/inputArea` and the frame under it are as tall as the screen, so the first version took every

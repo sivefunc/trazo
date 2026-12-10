@@ -596,8 +596,10 @@ export class PhoneSession implements Session {
         const folder = await onMyIPhone(device)
         await mkdir(folder, { recursive: true })
         const to = join(folder, basename(file))
-        // The same file again (`ownName`): the session's copy is there already, whole.
-        if (this.placed.includes(to) && (await sameBytes(to, file))) return undefined
+        // The same file again (`ownName`): the session's copy is there already, whole. By the name
+        // ignoring case, as `ownName` keys it and as APFS finds it.
+        const mine = this.placed.find((p) => p.toLowerCase() === to.toLowerCase())
+        if (mine !== undefined && (await sameBytes(mine, file))) return undefined
         // Never over a file the session did not put there: a copy cut halfway is the session's.
         await copyFile(file, to, constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
           if (e.code !== 'EEXIST') this.placed.push(to)
@@ -613,7 +615,11 @@ export class PhoneSession implements Session {
     if (push !== undefined) {
       // Kept before the push: a push cut halfway can leave part of the file. The same file again
       // (`ownName`) is pushed over the session's own copy.
-      if (!this.onDevice.some((f) => f.folder === 'Download' && f.name === name))
+      if (
+        !this.onDevice.some(
+          (f) => f.folder === 'Download' && f.name.toLowerCase() === name.toLowerCase(),
+        )
+      )
         this.onDevice.push({ folder: 'Download', name })
       try {
         await adbPush(device, file, push)
@@ -720,7 +726,6 @@ export class PhoneSession implements Session {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** `read` of the screen's answer; undefined when there is none or it is not what was expected. */
 /** Whether two files hold the same bytes; false when either cannot be read. */
 async function sameBytes(a: string, b: string): Promise<boolean> {
   try {
@@ -731,6 +736,7 @@ async function sameBytes(a: string, b: string): Promise<boolean> {
   }
 }
 
+/** `read` of the screen's answer; undefined when there is none or it is not what was expected. */
 function readable<T>(raw: string | null, read: (raw: string) => T): T | undefined {
   if (raw === null) return undefined
   try {

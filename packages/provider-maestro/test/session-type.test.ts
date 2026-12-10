@@ -256,7 +256,7 @@ test('a tap after typing waits until the keyboard is off its element', async () 
   )
   const r = await covered.s.step(login, {})
   assert.equal(r.ok, false)
-  assert.match(r.ok ? '' : r.error, /go.* is still under the keyboard after 5 s/)
+  assert.match(r.ok ? '' : (r.error ?? ''), /go.* is still under the keyboard after 5 s/)
   assert.equal(covered.sent.length, 1)
 
   // Nothing typed: the tap joins the call as before, with no read for the keyboard.
