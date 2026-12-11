@@ -756,13 +756,13 @@ test('a flow with needs: is refused before anything starts, naming the flows tha
   )
   mkdirSync(join(dir, 'flows'))
   const files: Record<string, string> = {
-    signin: `needs: [account, pin]\nsteps:\n${step('home')}`,
-    'signin-shortcut': `shortcut: signin\nneeds: [account]\nsteps:\n${step('home')}`,
+    'sign-in': `needs: [account, pin]\nsteps:\n${step('home')}`,
+    'sign-in-shortcut': `shortcut: sign-in\nneeds: [account]\nsteps:\n${step('home')}`,
     // Needs a value too, so it passes its callers' values on: its own callers run it.
-    'dashboard': `needs: [account]\nsteps:\n  - use: signin\n`,
-    'app-home': `steps:\n  - use: signin\n`,
-    'app-profile': `steps:\n  - use: dashboard\n`,
-    later: `from: signin@home\nsteps:\n${step('next')}`,
+    'with-profile': `needs: [account]\nsteps:\n  - use: sign-in\n`,
+    'app-sign-in': `steps:\n  - use: sign-in\n`,
+    'app-profile': `steps:\n  - use: with-profile\n`,
+    after: `from: sign-in@home\nsteps:\n${step('next')}`,
   }
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), `name: ${name}\ntitle: ${name}\n${body}`)
@@ -773,17 +773,17 @@ test('a flow with needs: is refused before anything starts, naming the flows tha
     created = true
   }
   await assert.rejects(
-    run({ ...quick, config, flows: ['signin'], providers: fakeProvider(), store }),
+    run({ ...quick, config, flows: ['sign-in'], providers: fakeProvider(), store }),
     {
       message:
-        '`signin` needs `account`, `pin` from a flow that uses it; run one of those: app-home, app-profile, later.',
+        '`sign-in` needs `account`, `pin` from a flow that uses it; run one of those: after, app-profile, app-sign-in.',
     },
   )
   await assert.rejects(
-    run({ ...quick, config, flows: ['signin-shortcut'], providers: fakeProvider(), store }),
+    run({ ...quick, config, flows: ['sign-in-shortcut'], providers: fakeProvider(), store }),
     {
       message:
-        /^`signin-shortcut` needs `account` from a flow that uses it; run one of those: app-home, app-profile, later\.$/,
+        /^`sign-in-shortcut` needs `account` from a flow that uses it; run one of those: after, app-profile, app-sign-in\.$/,
     },
   )
   assert.equal(created, false)
