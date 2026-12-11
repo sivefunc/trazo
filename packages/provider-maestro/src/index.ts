@@ -32,6 +32,7 @@ import {
   type Piece,
   type PhonePlatform,
 } from './compile.ts'
+import { bandChange, bannerBand } from './banner.ts'
 import {
   adbPush,
   adbShell,
@@ -188,6 +189,8 @@ export interface Setup {
   sleep?: (ms: number) => Promise<void> // tests pass one that moves their clock
   /** Runs a program on this machine (`xcrun`, `adb`) and returns its output; tests pass a fake. */
   exec?: (cmd: string, args: string[]) => Promise<string>
+  /** A PNG of the device's screen, as `screenshot()` takes it; tests pass a fake. */
+  shot?: () => Promise<Uint8Array>
 }
 
 /**
@@ -216,10 +219,26 @@ export const OPEN_IN_READ_MS = 200
 
 /**
  * How long `tapNotification` on iOS lets the banner drop after the push before it taps its place,
- * in ms. The banner shows for about 5 s and a Maestro `run` with one tap takes about 3.1 s on iOS
- * (2026-12-10, iOS 27.2 simulator): a longer wait risks tapping after it went.
+ * in ms, when the screen could not be read to see the banner (the blind tap). The banner shows for
+ * about 5 s and a Maestro `run` with one tap takes about 3.1 s on iOS (2026-12-10, iOS 27.2
+ * simulator): a longer wait risks tapping after it went.
  */
 export const BANNER_SETTLE_MS = 700
+/**
+ * How long `tapNotification` on iOS waits for the banner to show after the push, in ms. The banner
+ * is not in Maestro's tree but it is in the device's screenshot: the top of the screen is compared
+ * with how it looked, still, before the push. The first push after the simulator booted showed its
+ * banner 5.5 s later, twice (2026-12-10); later pushes, within 0.5 s.
+ */
+export const BANNER_WAIT_MS = 12000
+/** How often the screen is read meanwhile, in ms; each screenshot also takes about 0.5 s. */
+export const BANNER_POLL_MS = 100
+/** Once the banner shows, how long it is let finish dropping before the tap, in ms. */
+export const BANNER_DROP_MS = 300
+/** The share of the band under the status bar that must change for the banner to count as shown. */
+export const BANNER_SHOWN = 0.2
+/** Before the push, how long `notify` waits for the top of the screen to stand still, in ms. */
+export const BANNER_STILL_MS = 3000
 
 /** How long `notify` on Android waits for the app to post the notification, in ms. */
 export const POST_WAIT_MS = 10000
@@ -309,6 +328,11 @@ export class PhoneSession implements Session {
   private notices = 0
   /** When the last iOS notification was pushed (`now()`), for the banner's tap. */
   private pushed: number | undefined
+  /** iOS: the top of the screen before the last push, still; undefined when it could not be read. */
+  private bannerBase: Uint8Array | undefined
+  /** iOS: whether the last `tapNotification` saw the banner before it tapped. */
+  private bannerSeen = false
+  private shot: () => Promise<Uint8Array>
 
   constructor(maestro: Maestro, setup: Setup) {
     this.maestro = maestro
@@ -317,6 +341,7 @@ export class PhoneSession implements Session {
     this.now = setup.now ?? Date.now
     this.sleep = setup.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.exec = setup.exec ?? ((cmd, args) => out(cmd, args))
+    this.shot = setup.shot ?? (() => screenshot(setup.platform, setup.device))
     this.ctx = { platform: setup.platform, configDir: setup.configDir }
     if (setup.target.scheme) this.ctx.scheme = setup.target.scheme
     if (setup.target.notificationLink) this.ctx.notificationLink = setup.target.notificationLink
@@ -496,10 +521,12 @@ export class PhoneSession implements Session {
         const why = await this.notify(p)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else if (p.kind === 'tapNotification') {
-        if (this.setup.platform === 'ios')
-          caveat = `On iOS Trazo taps the notification's banner by its place, without seeing it first: the notification "${p.text}" may not have been shown, or its banner was gone before the tap.`
         const why = await this.tapNotification(p)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+        if (this.setup.platform === 'ios')
+          caveat = this.bannerSeen
+            ? `On iOS Trazo saw the notification's banner and tapped its middle: the tap did not open the app where "${p.text}" leads.`
+            : `On iOS Trazo taps the notification's banner by its place, without seeing it first: the notification "${p.text}" may not have been shown, or its banner was gone before the tap.`
       } else if (p.kind === 'openIn') {
         // The answer joins the next call. A screen that cannot be read gets Maestro's own
         // conditional answer, slow when the alert is absent, so the app is never left behind it.
@@ -579,6 +606,8 @@ export class PhoneSession implements Session {
         )
         if (failed) return failed
       }
+      // The top of the screen as it stands before the push, for `tapNotification` to see the banner.
+      this.bannerBase = await this.stillBand()
       const file = join(runDir, 'notifications', `${++this.notices}.apns`)
       try {
         await mkdir(dirname(file), { recursive: true })
@@ -666,8 +695,28 @@ export class PhoneSession implements Session {
   ): Promise<string | undefined> {
     const { platform, device } = this.setup
     if (platform === 'ios') {
-      const wait = this.pushed === undefined ? 0 : BANNER_SETTLE_MS - (this.now() - this.pushed)
-      if (wait > 0) await this.sleep(wait)
+      const base = this.bannerBase
+      this.bannerBase = undefined
+      this.bannerSeen = false
+      if (base !== undefined) {
+        // Tap only once the banner is there: the top of the screen changed from how it stood.
+        const until = this.now() + BANNER_WAIT_MS
+        for (;;) {
+          const band = await this.shot().then(bannerBand, () => undefined)
+          if (band !== undefined && bandChange(base, band) >= BANNER_SHOWN) break
+          if (this.now() >= until) {
+            this.pushed = undefined
+            return `its banner did not show within ${BANNER_WAIT_MS / 1000} s of the push (the top of the screen did not change), so Trazo did not tap.`
+          }
+          await this.sleep(BANNER_POLL_MS)
+        }
+        this.bannerSeen = true
+        await this.sleep(BANNER_DROP_MS)
+      } else {
+        // The screen could not be read: tap where the banner drops, once it has had time to.
+        const wait = this.pushed === undefined ? 0 : BANNER_SETTLE_MS - (this.now() - this.pushed)
+        if (wait > 0) await this.sleep(wait)
+      }
       this.pushed = undefined
     } else {
       try {
@@ -686,6 +735,26 @@ export class PhoneSession implements Session {
     this.typing = false
     await this.setup.prep.again()
     return failed
+  }
+
+  /**
+   * iOS: the band where a banner drops, once two reads in a row agree (the home key's or the app's
+   * closing animation done), for up to `BANNER_STILL_MS`. Undefined when the screen cannot be read:
+   * `tapNotification` then taps blind, as before.
+   */
+  private async stillBand(): Promise<Uint8Array | undefined> {
+    try {
+      let last = await bannerBand(await this.shot())
+      const until = this.now() + BANNER_STILL_MS
+      for (;;) {
+        await this.sleep(BANNER_POLL_MS)
+        const next = await bannerBand(await this.shot())
+        if (bandChange(last, next) < 0.01 || this.now() >= until) return next
+        last = next
+      }
+    } catch {
+      return undefined
+    }
   }
 
   /**

@@ -181,8 +181,10 @@ iOS:
 - A notification's banner (`xcrun simctl push`) shows for about 5 s and is not in the tree Maestro
   reads; tapped in Notification Center, the notification did not open the app (iOS 27.2
   simulator). `tapNotification` taps the banner's place (`50%,10%`) in the session's
-  `maestro mcp`, 700 ms after the push: a Maestro CLI run starts too slowly to reach it. So on
-  iOS `notify` and `tapNotification` go one right after the other in one `do:`.
+  `maestro mcp`, as soon as the device's screenshot shows the banner: the first push after a
+  simulator boots showed it 5.5 s late, so a fixed wait missed it. A Maestro CLI run starts too
+  slowly to reach it. So on iOS `notify` and `tapNotification` go one right after the other in one
+  `do:`.
 - `expo-notifications` reads a pushed notification's data from the payload's `body` key: with the
   data at the top level the tap opened the app and did not navigate. Trazo pushes the payload as
   it is.

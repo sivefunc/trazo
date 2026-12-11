@@ -230,10 +230,14 @@ question). The permission does not carry over to the next flow.
   (written to `<run>/notifications/<n>.apns`): put the app's data where its notification library
   reads it (`expo-notifications` reads the payload's `body` key). The banner is not in the tree
   Maestro reads, and tapping the notification in Notification Center does not open the app on the
-  simulator, so `tapNotification` taps the banner's place (`50%,10%` of the screen) right after the
-  push, before the banner (about 5 s) goes. That is why, on iOS, `tapNotification` must come right
-  after `notify` in the same `do:` (`validate` says so). The text cannot be checked before the tap:
-  when the step fails after it, its error ends saying the notification may not have been shown.
+  simulator, so `tapNotification` taps the banner's place (`50%,10%` of the screen). The banner is
+  in the device's screenshot, though: `notify` keeps the top of the screen as it stands before the
+  push, and `tapNotification` reads the screen until that part changes (up to 12 s), then taps. A
+  banner that never shows fails the step saying so, with no tap. The first push after a simulator
+  boots showed its banner 5.5 s late; later ones within 0.5 s. When the screen cannot be read,
+  the tap goes blind, 700 ms after the push. On iOS `tapNotification` must come right after
+  `notify` in the same `do:` (`validate` says so): the banner lasts about 5 s. The text cannot be
+  checked before the tap; when the step fails after it, its error says what Trazo saw.
 - **Android.** The app target needs a `notificationLink`: a path of a test build of the app that
   posts the notification itself, with `{payload}` where the payload goes (UTF-8, base64url), opened
   through the target's `scheme`:

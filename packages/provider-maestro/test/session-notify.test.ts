@@ -9,9 +9,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Action, ResolvedStep, TargetConfig } from '@trazo/format'
+import sharp from 'sharp'
 import { parse } from 'yaml'
 import {
+  BANNER_DROP_MS,
+  BANNER_POLL_MS,
   BANNER_SETTLE_MS,
+  BANNER_WAIT_MS,
   KILL_WAIT_MS,
   POST_WAIT_MS,
   REOPEN_AFTER_MS,
@@ -37,7 +41,28 @@ interface Device {
   pids?: string[]
   /** A Maestro call that fails, by a word in its YAML. */
   failOn?: string
+  /**
+   * iOS: what each screenshot shows, read by read; the last one repeats. Left out, the screen cannot
+   * be read, and the tap goes blind to where the banner drops.
+   */
+  screens?: ('home' | 'banner')[]
 }
+
+// A home screen, and the same with a banner across the band under the status bar (6 % to 16 % of
+// the height): what `bannerBand` compares.
+const home = await sharp({ create: { width: 100, height: 200, channels: 3, background: { r: 90, g: 80, b: 70 } } })
+  .png()
+  .toBuffer()
+const banner = await sharp(home)
+  .composite([
+    {
+      input: { create: { width: 84, height: 20, channels: 3, background: { r: 240, g: 240, b: 240 } } },
+      left: 8,
+      top: 12,
+    },
+  ])
+  .png()
+  .toBuffer()
 
 /** Every call that reaches the device, Maestro's and the shell's, in order, with the fake clock. */
 function session(platform: 'ios' | 'android', device: Device = {}) {
@@ -45,6 +70,7 @@ function session(platform: 'ios' | 'android', device: Device = {}) {
   let clock = 0
   let reads = 0
   let pidReads = 0
+  let shots = 0
   let prepared = 0
   const maestro = {
     async run(yaml: string) {
@@ -104,6 +130,11 @@ function session(platform: 'ios' | 'android', device: Device = {}) {
       clock += ms
     },
     exec,
+    shot: async () => {
+      if (!device.screens) throw new Error('no screen')
+      const shown = device.screens[Math.min(shots++, device.screens.length - 1)]
+      return new Uint8Array(shown === 'banner' ? banner : home)
+    },
   })
   return { s, events, prepared: () => prepared }
 }
@@ -329,4 +360,31 @@ test('the replay file says where the run delivered and tapped the notification',
     ])?.content ?? ''
   assert.match(b, /am kill dev\.example; never am force-stop/)
   assert.match(b, /expand-notifications\) and tapped the notification "Hi"\.\n- extendedWaitUntil:/)
+})
+
+test('iOS: the tap waits until the banner shows on the screen, then taps its middle', async () => {
+  // Two reads before the push agree (the screen stands still); after it, the banner shows on the
+  // second read: the first push after a simulator boots showed its banner 5.5 s late (2026-12-10).
+  const { s, events } = session('ios', { screens: ['home', 'home', 'home', 'banner'] })
+  const r = await s.step(
+    step({ notify: { payload: apns, app: 'background' } }, { tapNotification: 'Your case moved' }),
+    {},
+  )
+  assert.equal(r.ok, true)
+  const pushedAt = Number(/@(\d+)/.exec(events[1] ?? '')?.[1])
+  const tappedAt = Number(/@(\d+)/.exec(events[2] ?? '')?.[1])
+  assert.equal(events[2]?.replace(/@\d+ /, ' '), 'maestro [{"tapOn":{"point":"50%,10%"}}]')
+  assert.equal(tappedAt - pushedAt, BANNER_POLL_MS + BANNER_DROP_MS)
+  assert.match(r.caveat ?? '', /saw the notification's banner/)
+})
+
+test('iOS: a banner that never shows fails the step saying so, with no tap', async () => {
+  const { s, events } = session('ios', { screens: ['home'] })
+  const r = await s.step(
+    step({ notify: { payload: apns, app: 'closed' } }, { tapNotification: 'Your case moved' }),
+    {},
+  )
+  assert.equal(r.ok, false)
+  assert.match(r.error ?? '', new RegExp(`banner did not show within ${BANNER_WAIT_MS / 1000} s of the push`))
+  assert.equal(events.filter((e) => e.includes('tapOn')).length, 0)
 })

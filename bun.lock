@@ -106,6 +106,7 @@
         "@modelcontextprotocol/sdk": "1.32.2",
         "@trazo/format": "workspace:*",
         "@trazo/provider-api": "workspace:*",
+        "sharp": "0.35.5",
         "yaml": "2.9.1",
       },
       "devDependencies": {
