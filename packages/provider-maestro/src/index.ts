@@ -64,7 +64,7 @@ import {
 } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { centerOf, eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
+import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -568,34 +568,14 @@ export class PhoneSession implements Session {
    * swipes from its middle to its middle in `ms`. Maestro has no long press with a duration, and
    * its `swipe` takes points, not an element, for a start and an end. Returns why it failed.
    */
-  private async hold(p: Extract<Piece, { kind: 'hold' }>): Promise<string | undefined> {
-    // iOS: Maestro's swipe in place holds, but the touch's end does not reach the app as a release (a React Native
-    // Pressable stayed in its held state after the swipe, 2026-12-12, iOS 27.2 simulator). Refused rather than faked.
-    if (this.setup.platform === 'ios')
-      return `a longPress with \`hold\` does not work on iOS: the app never sees the release. Run the step on the other platforms (\`only: [android, web]\`).`
-    const deadline = this.now() + p.timeout
-    for (;;) {
-      const raw = await this.m.inspect().catch(() => null)
-      this.screen = raw === null ? undefined : { raw, at: this.now() }
-      const at = readable(raw, (r) => centerOf(r, p.of))
-      if (at !== undefined) {
-        // Android's own `input swipe x y x y ms`: down, held in place `ms`, up. Maestro's `swipe` with the same start
-        // and end reached the app as a plain tap (a recorder started in its tap mode, 2026-12-12, API 36 emulator).
-        const [x, y] = [Math.round(at[0]), Math.round(at[1])]
-        try {
-          await this.exec('adb', ['-s', this.setup.device, 'shell', `input swipe ${x} ${y} ${x} ${y} ${p.ms}`])
-          return undefined
-        } catch (e) {
-          return `\`adb shell input swipe\` failed: ${firstLine(e)}`
-        }
-      }
-      if (this.now() >= deadline)
-        return raw === null
-          ? `the screen could not be read, so Trazo did not know where ${label(p.of)} is.`
-          : `${label(p.of)} was not on the screen after ${p.timeout / 1000} s.`
-      await this.sleep(HOLD_READ_MS)
-    }
+  private async hold(_p: Extract<Piece, { kind: 'hold' }>): Promise<string | undefined> {
+    // Refused on both phones (2026-12-12, iOS 27.2 simulator and API 36 emulator): no way of holding reached a React
+    // Native app as a press held and then released. Maestro's swipe in place never released on iOS and reached Android
+    // as a tap; `adb shell input swipe x y x y ms` sends moves, and a scrolling parent took the touch (a release before
+    // the hold began); `input motionevent DOWN … UP` held, but the app never matched the separate UP to its press.
+    return `a longPress with \`hold\` does not work on ${this.setup.platform === 'ios' ? 'iOS' : 'Android'}: the app never sees the press held and then released. Run the step on the web (\`only: [web]\`).`
   }
+
 
   /**
    * One piece in its own call: a piece with a hint says it when Maestro does not find what it

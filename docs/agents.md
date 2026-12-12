@@ -134,10 +134,9 @@ photo there, not a name.
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
 long-press handler. For a handler that measures how long it was held (a recorder that starts on a
 long press and stops on release), `longPress: { on: <selector>, hold: <ms> }` holds it that long
-(1 to 60000): the web keeps the mouse button down `hold` ms; a phone reads the screen until it
-shows the element and holds its middle `hold` ms with Android's own `adb shell input swipe x y x y <hold>` (Maestro's
-`swipe` in place reached the app as a tap). On iOS a `hold` fails saying so: the app never saw the release; run it
-with `only: [android, web]`. Count the handler's
+(1 to 60000): the web keeps the mouse button down `hold` ms. It works on the web only: a phone refuses it with a message (2026-12-12: no way of holding on the iOS simulator or the
+Android emulator reached a React Native app as a press held and then released; Maestro's swipe in place, `adb input
+swipe`, `adb input motionevent`). Run it with `only: [web]`. Count the handler's
 delay and the app's own start in `hold`: a recorder that starts 350 ms into the press and needs
 2 s of sound wants more than 2350. `swipe` takes a direction (the whole screen) or
 `{ on: <selector>, direction }`, which starts on the element's center and ends at 90 % (right,
