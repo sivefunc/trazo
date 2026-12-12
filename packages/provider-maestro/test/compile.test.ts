@@ -239,7 +239,7 @@ test('upload on Android: waits for the photo in the picker, then the newest "Pho
   assert.equal(wait?.kind === 'picker' && wait.file, '/project/a.png')
   const pick = pieces[3]
   assert.deepEqual(pick?.kind === 'run' && pick.commands, [
-    { tapOn: { text: 'Photo taken on .*', index: 0 } },
+    { tapOn: { text: '(?:Photo|Video) taken on .*', index: 0 } },
     { tapOn: 'Done' },
   ])
   assert.match(pick?.kind === 'run' ? (pick.hint ?? '') : '', /device language must be English/)
@@ -258,7 +258,7 @@ test('the replay adds the media and picks it; on iOS it says how to rerun it by 
   const androidYaml = replayFlow('dev.example', [[up]], { ...android, configDir: '/project' })
   assert.match(androidYaml, /^appId: dev.example/)
   assert.deepEqual(parse(androidYaml.split('---\n')[1] ?? '').slice(-2), [
-    { tapOn: { text: 'Photo taken on .*', index: 0 } },
+    { tapOn: { text: '(?:Photo|Video) taken on .*', index: 0 } },
     { tapOn: 'Done' },
   ])
 })
