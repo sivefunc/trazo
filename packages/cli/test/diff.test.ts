@@ -19,7 +19,7 @@ const row = (index: number, screen: string, result = 'ok'): StepRow => ({
   screen,
   image: 'i',
   tree: 't',
-  url: null,
+  url: null, note: null,
   result,
   ms: 1,
   error: null,
