@@ -569,6 +569,10 @@ export class PhoneSession implements Session {
    * its `swipe` takes points, not an element, for a start and an end. Returns why it failed.
    */
   private async hold(p: Extract<Piece, { kind: 'hold' }>): Promise<string | undefined> {
+    // iOS: Maestro's swipe in place holds, but the touch's end does not reach the app as a release (a React Native
+    // Pressable stayed in its held state after the swipe, 2026-12-12, iOS 27.2 simulator). Refused rather than faked.
+    if (this.setup.platform === 'ios')
+      return `a longPress with \`hold\` does not work on iOS: the app never sees the release. Run the step on the other platforms (\`only: [android, web]\`).`
     const deadline = this.now() + p.timeout
     for (;;) {
       const raw = await this.m.inspect().catch(() => null)

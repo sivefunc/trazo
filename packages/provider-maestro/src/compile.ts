@@ -49,8 +49,9 @@ export type Command = string | Record<string, unknown>
  * off it before the tap (`underKeyboard`).
  * `hold`: a `longPress` with `hold`, which Maestro has no command for: the provider reads the
  * screen until it shows `of`, then swipes from its middle to its middle in `ms` (Android's
- * `input swipe x y x y ms`, the same gesture as Maestro's `longPressOn`; on iOS the runner's press,
- * held still). `commands` is Maestro's `longPressOn`, 3 s, for the replay file.
+ * `input swipe x y x y ms`, the same gesture as Maestro's `longPressOn`). On iOS it is refused: the runner's press
+ * held still never reached the app as a release (2026-12-12). `commands` is Maestro's `longPressOn`, 3 s, for the
+ * replay file.
  * `notify`: delivering a notification, outside Maestro (`xcrun simctl`, `adb`) but for the home
  * key and, on Android, the app's link that posts it (`link`). `tapNotification`: tapping it;
  * `commands` are Maestro's, and on Android the provider first opens the notification shade.

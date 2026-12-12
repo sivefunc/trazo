@@ -19,6 +19,7 @@ function session(
   fails?: RegExp,
   now?: () => number,
   sleep?: (ms: number) => Promise<void>,
+  platform: 'android' | 'ios' = 'android',
 ) {
   const sent: string[] = []
   let reads = 0
@@ -34,10 +35,10 @@ function session(
     async close() {},
   } as unknown as Maestro
   const prep = new DevicePrep({ prepare: async () => {}, log: () => {}, now: () => 0 })
-  const target: TargetConfig = { name: 'mobile', kind: 'app', android: 'dev.example' }
+  const target: TargetConfig = { name: 'mobile', kind: 'app', [platform]: 'dev.example' }
   const s = new PhoneSession(maestro, {
-    platform: 'android',
-    device: 'emulator-5554',
+    platform,
+    device: platform === 'ios' ? 'SIM-1' : 'emulator-5554',
     appId: 'dev.example',
     target,
     profile: 'android-x',
@@ -305,6 +306,16 @@ test('a tap in the step after typing is checked too, until a relaunch', async ()
   assert.equal((await relaunched.s.step(typeOnly, {})).ok, true)
   await relaunched.s.relaunch()
   assert.equal((await relaunched.s.step(tap, {})).ok, true)
+})
+
+// iOS: Maestro's swipe in place never reached the app as a release (a recorder stayed in «release to stop»): the
+// step is refused, with nothing sent, rather than passing with a gesture that does not do what it says.
+test('longPress with hold is refused on iOS, with nothing sent', async () => {
+  const ios = session(async () => screen([{ rid: 'record', b: '[100,200][300,400]' }]), undefined, undefined, undefined, 'ios')
+  const r = await ios.s.step(steps({ longPress: { on: { id: 'record' }, hold: 1500 } }), {})
+  assert.equal(r.ok, false)
+  assert.match(r.error ?? '', /does not work on iOS: the app never sees the release/)
+  assert.deepEqual(ios.sent, [])
 })
 
 // Silent if wrong: held off the element, or shorter, a recorder that starts on a long press and
