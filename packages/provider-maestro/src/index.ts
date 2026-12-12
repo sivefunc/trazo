@@ -715,15 +715,16 @@ export class PhoneSession implements Session {
         return `\`xcrun simctl launch\` failed: ${firstLine(e)}`
       }
     } else {
-      try {
-        await shell(`monkey -p ${appId} -c android.intent.category.LAUNCHER 1`)
-      } catch (e) {
-        return `launching ${appId} (\`monkey -p ${appId} -c android.intent.category.LAUNCHER 1\`) failed: ${firstLine(e)}`
-      }
+      // Its exit code says nothing: on an API 36 emulator it ends with 251 («SYS_KEYS has no physical
+      // keys») after it launched the app (2026-12-12). The app's process says whether it started.
+      let said = ''
+      await shell(`monkey -p ${appId} -c android.intent.category.LAUNCHER 1`).catch((e: unknown) => {
+        said = firstLine(e).replace(/\.$/, '')
+      })
       const until = this.now() + START_WAIT_MS
       while ((await pid()) === '') {
         if (this.now() >= until)
-          return `${appId} had no process ${START_WAIT_MS / 1000} s after its launch.`
+          return `${appId} had no process ${START_WAIT_MS / 1000} s after \`monkey -p ${appId} -c android.intent.category.LAUNCHER 1\`${said ? ` (it said: ${said})` : ''}.`
         await this.sleep(DEVICE_POLL_MS)
       }
     }
