@@ -301,6 +301,34 @@ test('`network.allow` lists hosts: off when left out, a port dropped, a bad entr
   assert.match(messages('network: { allow: [], block: [] }\n')[0] ?? '', /Unknown key `block`/)
 })
 
+test("an environment's `network` replaces the top list for its runs; the others keep the top one", () => {
+  const yaml = [
+    'network: { allow: [127.0.0.1, localhost] }',
+    'targets:',
+    '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+    'environments:',
+    '  local: { default: true }',
+    '  live:',
+    '    protected: true',
+    "    network: { allow: [Live.Example.Test, 'api.example.test:443'] }",
+    '    targets: { site: { url: https://live.example.test/ } }',
+    '',
+  ].join('\n')
+  const { config, diagnostics } = load(yaml)
+  assert.deepEqual(diagnostics, [])
+  assert.ok(config)
+  assert.deepEqual(selectEnvironment(config, undefined).config.network, {
+    allow: ['127.0.0.1', 'localhost'],
+  })
+  assert.deepEqual(selectEnvironment(config, 'live').config.network, {
+    allow: ['live.example.test', 'api.example.test'],
+  })
+  // The config passed in keeps its own list.
+  assert.deepEqual(config.network, { allow: ['127.0.0.1', 'localhost'] })
+  const bad = load(yaml.replace("'api.example.test:443'", "'https://api.example.test'"))
+  assert.match(bad.diagnostics[0]?.message ?? '', /a host is an exact name or IP/)
+})
+
 /** A config with the given `speed:` YAML; its diagnostics as `line code message`, or the config. */
 function withSpeed(speed: string) {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-config-'))

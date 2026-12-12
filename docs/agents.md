@@ -350,7 +350,8 @@ secret: the run log, the replay files and the errors show `<secret NAME>`, never
 ### Network
 
 `network: { allow: [127.0.0.1, localhost] }` at the top of the config keeps a web run off every
-other host: each request to a host not on the list is aborted, popups and WebSockets included
+other host (an environment may name its own `network:`, which replaces the top one for its runs, so a
+run against a deployed site reaches that site's hosts and a local run still reaches only the machine): each request to a host not on the list is aborted, popups and WebSockets included
 (`data:`, `blob:` and `about:` pass; a port in the list is ignored). Each one is a line
 `blocked: GET https://host/path` in `run.log` and in a failed step's last log lines, with no query
 string or body; the run's last lines say how many were blocked and to which hosts (`blocked` in

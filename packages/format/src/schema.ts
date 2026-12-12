@@ -406,12 +406,32 @@ const valueSource = {
   additionalProperties: false,
 } as const
 
+/** `network`: the hosts a web run may reach (at the top of the config, or per environment). */
+const network = {
+  type: 'object',
+  properties: {
+    allow: {
+      type: 'array',
+      items: {
+        description:
+          'a host is an exact name or IP, such as `127.0.0.1` or `localhost`, with no scheme, path or wildcard; a port is ignored',
+        type: 'string',
+        pattern: '^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$',
+      },
+      uniqueItems: true,
+    },
+  },
+  required: ['allow'],
+  additionalProperties: false,
+} as const
+
 const environment = {
   type: 'object',
   properties: {
     default: { type: 'boolean' },
     protected: { type: 'boolean' },
     servers: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
+    network,
     values: {
       type: 'object',
       propertyNames: {
@@ -460,24 +480,7 @@ export const configSchema = {
       properties: { physical: { enum: ['allow', 'refuse'] } },
       additionalProperties: false,
     },
-    network: {
-      type: 'object',
-      properties: {
-        allow: {
-          type: 'array',
-          items: {
-            description:
-              'a host is an exact name or IP, such as `127.0.0.1` or `localhost`, with no scheme, path or wildcard; a port is ignored',
-            type: 'string',
-            pattern:
-              '^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?$',
-          },
-          uniqueItems: true,
-        },
-      },
-      required: ['allow'],
-      additionalProperties: false,
-    },
+    network,
     speed: {
       type: 'object',
       properties: {

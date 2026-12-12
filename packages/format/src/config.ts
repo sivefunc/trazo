@@ -258,6 +258,7 @@ export function loadConfig(file: string): Config {
         targets: {},
       }
       if (e.servers) env.servers = e.servers
+      if (e.network) env.network = { allow: [...new Set(e.network.allow.map(hostOnly))] }
       for (const [target, override] of Object.entries(e.targets ?? {})) {
         env.targets[target] = { ...override }
         if (override.build) env.targets[target].build = builds(override.build, dir)
@@ -308,6 +309,9 @@ export function selectEnvironment(config: Config, name: string | undefined): Sel
   const applied: Config = { ...config, targets, store }
   if (config.servers && env.servers)
     applied.servers = config.servers.filter((s) => env.servers?.includes(s.name))
+  // An environment that names its hosts replaces the top list: a production run reaches production's
+  // hosts, and a local run still reaches only the Mac.
+  if (env.network) applied.network = env.network
   const storeDir = resolve(config.dir, store)
   const selected: Selected = { config: applied, env: env.name, storeDir }
   // A store made before the config had environments sits at the root, where nothing reads it

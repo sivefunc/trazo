@@ -177,6 +177,7 @@ export interface EnvironmentConfig {
   default: boolean
   protected: boolean // production-like: never the default; a flow must list it, and `--env` must name it
   servers?: string[] // names from the top `servers:`; undefined = all of them
+  network?: { allow: string[] } // replaces the top `network:` for this environment's runs
   values: Record<string, ValueSource>
   targets: Record<string, Partial<Omit<TargetConfig, 'name' | 'kind'>>> // overrides of existing targets
 }
