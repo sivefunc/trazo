@@ -101,6 +101,18 @@ export function byText(page: Page, text: string): Locator {
   return seen(page, page.getByText(textPattern(text)))
 }
 
+/**
+ * In the page: true when `el` takes no pointer itself and the page's hit test at its middle lands on
+ * an element that holds it, so a tap there presses the holder (a label in a pressable cell of an emoji
+ * grid, 2026-12-12). Then the click goes through at the element's middle. Self-contained.
+ */
+export function toItsHolder(el: Element): boolean {
+  if (getComputedStyle(el).pointerEvents !== 'none') return false
+  const r = el.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return hit !== null && hit !== el && hit.contains(el)
+}
+
 /** How long one try of a tap waits for the element it found before looking it up again, in ms. */
 export const TAP_TRY_MS = 2000
 
@@ -117,7 +129,10 @@ export async function clickAgain(locator: Locator, total: number, hold = 0): Pro
     const left = until - Date.now()
     const each = Math.min(left, TAP_TRY_MS + hold)
     try {
-      await locator.click({ delay: hold, timeout: Math.max(1, each) })
+      // A text that takes no pointer (`pointer-events: none`, as a label inside a pressable on the web):
+      // a finger on it presses what holds it, and Playwright would call that holder a cover and wait.
+      const through = await locator.evaluate(toItsHolder, undefined, { timeout: Math.max(1, each) })
+      await locator.click({ delay: hold, timeout: Math.max(1, each), ...(through ? { force: true } : {}) })
       return
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError'

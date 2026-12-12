@@ -23,6 +23,7 @@ const PAGE = `<!doctype html><title>t</title><meta name="viewport" content="widt
 <div style="position: absolute; top: 400px; left: 0; z-index: 3"><button class="row" data-testid="row-2" onclick="say('viva')">Dos</button></div>
 <div style="position: absolute; top: 760px; left: -300px; width: 400px; z-index: 5"><button class="row" data-testid="row-4" onclick="say('afuera')">Cuatro</button></div>
 <div style="position: absolute; top: 760px; left: 120px; width: 400px; z-index: 5"><button class="row" data-testid="row-4" onclick="say('adentro')">Cuatro</button></div>
+<div tabindex="0" data-testid="celda" style="position: absolute; top: 560px; left: 250px; z-index: 6; padding: 12px" onclick="say('celda')"><span style="pointer-events: none; font-size: 24px">😀</span></div>
 <div id="a" style="position: absolute; top: 500px; left: 0; z-index: 3; background: #fff; width: 400px; height: 90px">
   <button class="row" data-testid="row-3" onclick="say('a')">Tres</button></div>
 <button data-testid="cambiar" style="position: absolute; top: 620px; left: 20px; z-index: 5" onclick="cambiar()">Cambiar</button>
@@ -43,7 +44,7 @@ function cambiar() {
 
 test('of two twins with one id, the one on top and not inert is tapped; one with no twin is found as before', async () => {
   const server = createServer((_q, s) => {
-    s.setHeader('content-type', 'text/html')
+    s.setHeader('content-type', 'text/html; charset=utf-8')
     s.end(PAGE)
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -117,6 +118,20 @@ test('of two twins with one id, the one on top and not inert is tapped; one with
       {},
     )
     assert.equal(beside.ok, true, beside.error)
+    // A label that takes no pointer, inside a pressable that is a plain div (no role, so Playwright does not
+    // retarget the click to it): the tap on its text presses the holder.
+    const label = await session.step(
+      {
+        on: 'app',
+        flow: 'f',
+        index: 6,
+        at,
+        do: [{ tap: '😀' }],
+        expect: [{ text: { of: { id: 'state' }, equals: 'celda' } }],
+      },
+      {},
+    )
+    assert.equal(label.ok, true, label.error)
   } finally {
     await session.stop()
     await new Promise((r) => server.close(r))

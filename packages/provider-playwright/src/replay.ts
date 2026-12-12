@@ -17,6 +17,7 @@ import {
   isPassword,
   ON_SCREEN,
   onScreen,
+  toItsHolder,
   typeSecret,
   writeStorage,
 } from './locate.ts'
@@ -124,6 +125,7 @@ function source(fn: (...args: never[]) => unknown): string {
 export const passwordHelpers = `const isPassword = ${source(isPassword)}
 const typeSecret = ${source(typeSecret)}
 const blurPassword = ${source(blurPassword)}
+const toItsHolder = ${source(toItsHolder)}
 const writeStorage = ${source(writeStorage)}
 // A password field gets its value set, never the focus; any other field is filled.
 async function typeInto(locator, text) {
@@ -136,7 +138,10 @@ async function tapOn(locator, hold = 0) {
   const until = Date.now() + 15000
   for (;;) {
     try {
-      return await locator.click({ delay: hold, timeout: Math.max(1, Math.min(until - Date.now(), 2000 + hold)) })
+      const timeout = Math.max(1, Math.min(until - Date.now(), 2000 + hold))
+      // A label that takes no pointer: a finger on it presses what holds it.
+      const through = await locator.evaluate(toItsHolder, undefined, { timeout }).catch(() => false)
+      return await locator.click({ delay: hold, timeout, ...(through ? { force: true } : {}) })
     } catch (e) {
       if (e?.name !== 'TimeoutError' || until - Date.now() <= 0) throw e
     }
