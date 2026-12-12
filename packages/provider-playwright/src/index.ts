@@ -244,12 +244,17 @@ class WebSession implements Session {
           s.localStorage === undefined
             ? undefined
             : await this.p.addInitScript(writeStorage, s.localStorage)
+        // Opened when the document is parsed, not when every image and font arrived: the step's landmarks,
+        // waits and settle say when the screen is ready. On a deployed site a slow image kept `load` past
+        // the timeout while the screen was already there.
         try {
-          if (s.open === undefined) await this.p.reload()
+          if (s.open === undefined) await this.p.reload({ waitUntil: 'domcontentloaded' })
           else
-            await this.p.goto(this.urlFor(s.open)).catch((e: unknown) => {
-              throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
-            })
+            await this.p
+              .goto(this.urlFor(s.open), { waitUntil: 'domcontentloaded' })
+              .catch((e: unknown) => {
+                throw new Error(`Could not open ${s.open}: ${firstLine(e)}`)
+              })
         } finally {
           await once?.dispose()
         }
