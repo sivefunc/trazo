@@ -9,6 +9,7 @@ import { after, test } from 'node:test'
 import {
   appLocalesOf,
   checkDevice,
+  contentSizeFor,
   driversFor,
   isEmulator,
   leftFile,
@@ -17,6 +18,7 @@ import {
   putBackLeft,
   restore,
   type Saved,
+  setFontScale,
   stopDriver,
 } from '../src/device.ts'
 import { PhoneSession } from '../src/index.ts'
@@ -42,6 +44,7 @@ if [ "$4" = settings ] && [ "$5" = get ]; then
   case "$7" in
     sysui_demo_allowed) echo 0 ;;
     window_animation_scale) echo 0.5 ;;
+    font_scale) echo 1.15 ;;
     transition_animation_scale) echo 1.0 ;;
     *) echo null ;;
   esac
@@ -453,4 +456,132 @@ test('stop puts the device back before it closes Maestro and stops the driver, a
   } finally {
     rmSync(store, { recursive: true, force: true })
   }
+})
+
+test("a fontScale goes to iOS's nearest content size, the larger on a tie", () => {
+  const at = (n: number) => contentSizeFor(n).category
+  assert.equal(at(0.8), 'extra-small')
+  assert.equal(at(1), 'large')
+  assert.equal(at(1.3), 'extra-extra-extra-large') // 23 pt
+  assert.equal(at(1.5), 'accessibility-medium') // 23 and 28 pt are as near: the larger
+  assert.equal(at(2), 'accessibility-large') // 33 pt
+  assert.equal(at(3.2), 'accessibility-extra-extra-extra-large') // 53 pt
+})
+
+// Silent if wrong: the device left in large text after the run, or a flow without `fontScale` run in
+// the large text of the flow before, its captures compared as the default size.
+test('fontScale: set before the app starts, its own profile, back for the next flow, and put back by stop and by the next session', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'trazo-store-'))
+  const file = leftFile(store, 'android', 'emulator-5554')
+  try {
+    writeFileSync(calls, '')
+    const log: string[] = []
+    const saved: Saved = {}
+    const maestro = {
+      async run() {
+        writeFileSync(calls, `${readFileSync(calls, 'utf8')}maestro run\n`)
+      },
+      async close() {},
+    } as unknown as Maestro
+    const session = new PhoneSession(maestro, {
+      platform: 'android',
+      device: 'emulator-5554',
+      appId: 'dev.example',
+      target: { name: 'mobile', kind: 'app', android: 'dev.example' },
+      profile: 'android-x',
+      log: (l) => log.push(l),
+      saved,
+      left: file,
+      configDir: store,
+      runDir: store,
+      keychain: false,
+      prep: new DevicePrep({ prepare: async () => {}, log: () => {} }),
+    })
+    const font = () =>
+      readFileSync(calls, 'utf8')
+        .trim()
+        .split('\n')
+        .filter((l) => /font_scale|maestro/.test(l))
+    await session.relaunch({ fontScale: 1.5 })
+    assert.equal(session.profile, 'android-x-text150')
+    assert.deepEqual(font(), [
+      '-s emulator-5554 shell settings get system font_scale',
+      '-s emulator-5554 shell settings put system font_scale 1.5',
+      'maestro run',
+    ])
+    assert.equal(saved.fontScale, '1.15')
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).fontScale, '1.15')
+    // The same size again: nothing to set.
+    writeFileSync(calls, '')
+    await session.relaunch({ fontScale: 1.5 })
+    assert.deepEqual(font(), ['maestro run'])
+    // A flow without one: the device's own size back, before the app starts.
+    writeFileSync(calls, '')
+    await session.relaunch()
+    assert.equal(session.profile, 'android-x')
+    assert.deepEqual(font(), [
+      '-s emulator-5554 shell settings put system font_scale 1.15',
+      'maestro run',
+    ])
+    assert.deepEqual(log, [
+      'fontScale 1.5: Android font_scale 1.5',
+      "text size back to the device's own: Android font_scale 1.15",
+    ])
+    // `stop` puts it back, and the file goes.
+    writeFileSync(calls, '')
+    await session.stop()
+    assert.ok(
+      font().includes('-s emulator-5554 shell settings put system font_scale 1.15'),
+      font().join('\n'),
+    )
+    assert.equal(existsSync(file), false)
+
+    // A device that had no size of its own gets the key deleted again, also from the file a cut run left.
+    const none: Saved = { fontScale: null }
+    writeFileSync(file, JSON.stringify(none))
+    writeFileSync(calls, '')
+    await putBackLeft('android', 'emulator-5554', file, {})
+    assert.ok(
+      font().includes('-s emulator-5554 shell settings delete system font_scale'),
+      font().join('\n'),
+    )
+  } finally {
+    rmSync(store, { recursive: true, force: true })
+  }
+
+  // iOS: `simctl ui` reads the category and sets the nearest one; a simulator with none fails.
+  const xcrunCalls = join(dir, 'xcrun-calls')
+  writeFileSync(
+    join(dir, 'xcrun'),
+    `#!/bin/sh
+echo "$*" >> "${xcrunCalls}"
+if [ "$2" = ui ] && [ "$4" = content_size ] && [ -z "$5" ]; then cat "${dir}/size"; fi
+`,
+  )
+  chmodSync(join(dir, 'xcrun'), 0o755)
+  const ios = async (was: string, scale: number) => {
+    writeFileSync(xcrunCalls, '')
+    writeFileSync(join(dir, 'size'), `${was}\n`)
+    const s: Saved = {}
+    const line = await setFontScale('ios', 'SIM-1', s, scale)
+    await setFontScale('ios', 'SIM-1', s, undefined)
+    await restore('ios', 'SIM-1', s)
+    const sizes = readFileSync(xcrunCalls, 'utf8')
+      .trim()
+      .split('\n')
+      .filter((l) => l.includes('content_size'))
+    return { line, saved: s, sizes }
+  }
+  const xl = await ios('extra-large', 2)
+  assert.equal(xl.line, 'fontScale 2: iOS content size accessibility-large (Body 33 pt, ×1.94)')
+  assert.deepEqual(xl.saved, { contentSize: 'extra-large' })
+  assert.deepEqual(xl.sizes, [
+    'simctl ui SIM-1 content_size',
+    'simctl ui SIM-1 content_size accessibility-large',
+    'simctl ui SIM-1 content_size extra-large',
+    'simctl ui SIM-1 content_size extra-large',
+  ])
+  // What it had cannot be read: iOS's default goes back.
+  assert.equal((await ios('unknown', 1.3)).saved.contentSize, 'large')
+  await assert.rejects(ios('unsupported', 1.3), /has no text size setting/)
 })

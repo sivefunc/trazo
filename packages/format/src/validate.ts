@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { outsideFile, uploadPath } from './config.ts'
 import { flowPositions, keyAt } from './parse.ts'
 import { allPlatforms, ResolveError, resolve } from './resolve.ts'
 import type {
@@ -190,6 +190,7 @@ export function validate(
       }
     }
     checkPermissions(flow, flows, config, add)
+    checkFontScale(flow, flows, config, add)
     for (const step of flow.steps) checkStep(step, config, flows, providers, add, broken)
     // Checked on its own, a flow's `needs` count as saved: the flow that pulls it in saves them,
     // which the check of that flow covers (its resolved steps hold this one's).
@@ -275,6 +276,34 @@ function checkPermissions(flow: Flow, flows: Map<string, Flow>, config: Config, 
       'warning',
       'permissions-pulled',
       `${pullers.join(', ')} pull${pullers.length === 1 ? 's' : ''} this flow in through \`from:\` or \`use:\`; there its \`permissions:\` are ignored: the permissions of the flow given to \`trazo run\` apply.`,
+    )
+}
+
+/**
+ * `fontScale:` (spec 6.4), as `permissions:`: only the flow given to `trazo run` sets it, and only
+ * an app's phone run has a system text size.
+ */
+function checkFontScale(flow: Flow, flows: Map<string, Flow>, config: Config, add: Add): void {
+  if (flow.fontScale === undefined) return
+  const pos = flowPositions(flow)
+  const at = { file: flow.file, ...(pos.fontScale ?? pos.name) }
+  const pulls = flow.from !== undefined || flow.steps.some((s) => s.use !== undefined)
+  if (!pulls && !flow.steps.some((s) => config.targets[s.on]?.kind === 'app'))
+    add(
+      at,
+      'warning',
+      'font-scale-no-app',
+      "No step of this flow is on an app target, and only an app's phone gets `fontScale:`: here it does nothing.",
+    )
+  const pullers = [...flows.values()]
+    .filter((f) => f.from?.flow === flow.name || f.steps.some((s) => s.use === flow.name))
+    .map((f) => `\`${f.name}\``)
+  if (pullers.length > 0)
+    add(
+      at,
+      'warning',
+      'font-scale-pulled',
+      `${pullers.join(', ')} pull${pullers.length === 1 ? 's' : ''} this flow in through \`from:\` or \`use:\`; there its \`fontScale:\` is ignored: the text size of the flow given to \`trazo run\` applies.`,
     )
 }
 
@@ -566,14 +595,25 @@ function checkStep(
   for (const [i, action] of (step.do ?? []).entries()) {
     if (typeof action === 'object' && 'upload' in action) {
       const file = action.upload.file
-      if (!file.includes('${') && !existsSync(join(config.dir, file))) {
+      // A value (`${name}`) is filled at run time: the step says then when the file is not there.
+      if (file.includes('${')) continue
+      const path = uploadPath(config.dir, file)
+      if (existsSync(path)) continue
+      // A file outside the repo may be made by a step before this one, so only a warning.
+      if (outsideFile(file))
+        add(
+          keyAt(step.at, ['do', i, 'upload', 'file']),
+          'warning',
+          'upload-file-outside',
+          `The file \`${file}\` to upload is not there yet (${path}). A file kept outside the repo must be made before this step runs: by hand, or in a backend step before it (\`run:\`).`,
+        )
+      else
         add(
           keyAt(step.at, ['do', i, 'upload', 'file']),
           'error',
           'upload-file',
           `The file \`${file}\` to upload does not exist next to the config.`,
         )
-      }
     }
   }
 }

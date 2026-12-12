@@ -103,7 +103,8 @@ trusting such a capture.
 Phones record no URL, so without it the viewer cannot tell that a phone run reached the route
 (the viewer draws routes no step reached in gray when the config lists them, `screens:`).
 
-`upload: { into, file }` picks a photo on every platform (`file` is relative to the config): on web
+`upload: { into, file }` picks a photo on every platform (`file` is relative to the config, or a
+file outside the repo, below): on web
 it sets the file input; on iOS and Android it adds a fresh copy of the file to the photo library,
 taps `into`, and picks the newest photo in the system picker (on Android after waiting until the
 picker shows the new photo, which can take a moment). It works in any device language:
@@ -130,6 +131,28 @@ parentheses. The run log says which. The same file uploaded again in the run (tw
 the same document) keeps its name and is picked again, except a photo on Android, which is
 numbered: `addMedia` would add a second photo by the name. A photo picked with the photo picker keeps a numbered name: Trazo picks the newest
 photo there, not a name.
+
+A file too large to commit (a 50 MP photo, a 300 MB PDF) is made outside the repo, in a cache
+folder, and `file` names it there: an absolute path, a path from the home folder (`~/…`), or a value
+(`'${cache}/photo-50mp.jpg'`, with `cache` from the environment's `values:`, or `{ fromEnv: NAME }`
+to read it from a variable, which then shows as `<secret NAME>` in the logs). `validate` only warns
+when such a file is not there yet, since a step before the upload may make it; a missing file in the
+repo is still an error. Make it in a backend step before the upload, a command that exits at once
+when the file is already there:
+
+```yaml
+- on: tools # a backend target
+  note: 'Makes the large photo outside the repo, once per machine.'
+  run: node scripts/make-large-photo.ts ~/Library/Caches/example/photo-50mp.jpg
+- on: mobile
+  screen: new-photos
+  do:
+    - upload: { into: { id: photos-add }, file: ~/Library/Caches/example/photo-50mp.jpg }
+```
+
+When the file is not there as the step runs, the step fails: `The file \`…\` to upload is not there
+(<path>). A file kept outside the repo is made before the run: …`. On a phone each upload copies the
+file into the run folder (`media/`), so a 300 MB file adds 300 MB to every run that uploads it.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
 long-press handler. For a handler that measures how long it was held (a recorder that starts on a
@@ -209,6 +232,39 @@ app that asks for a precise location first gets a Google Play services dialog in
 screen; `android:id/button2` is its "No thanks". The
 web grants only `allow` for `camera`, `microphone`, `location` and `notifications`; `contacts`,
 `photos` and `calendar` have no web meaning and are skipped with a log line.
+
+### Large text
+
+`fontScale:` on a flow sets the phone's system text size while it runs, as a multiple of the default
+size (1), from 0.8 to 3.2. It is set before the app starts, and the next flow starts at the device's
+own size again; `stop` puts the device's size back, also after a cut run (the next session, from
+`<store>/devices/`), as the rest of the device prep. The run log says what each phone got.
+
+```yaml
+name: register-large-text
+title: A person registers with the largest text the phone offers
+fontScale: 2
+steps:
+  - use: register
+```
+
+- **iOS** has sizes, not a number: Trazo sets the content size category whose Body text is nearest
+  (`xcrun simctl ui <udid> content_size <category>`), the larger on a tie. Body is 17 pt at the
+  default `large`; 1.3 is `extra-extra-extra-large` (23 pt), 1.5 `accessibility-medium` (28 pt), 2
+  `accessibility-large` (33 pt), 3.2 `accessibility-extra-extra-extra-large` (53 pt). How much an
+  app's text grows at each one is the app's: React Native, for one, has its own factor per category.
+- **Android** gets the number as it is (`adb shell settings put system font_scale <n>`). Android's
+  own settings go up to 2 (Android 14 and later; 1.3 before); a larger value is set as given.
+- **Web:** a browser has no system text size. `trazo run` refuses such a flow on the web (exit 2);
+  large text on the web is tested with a narrow window, `--viewport 320x800`, on the flows as they are.
+
+The captures of such a flow go under a profile of their own, the device's with `-text<percent>`
+(`ios-iphone-17-pro-text200`): the same screen in large text is compared with itself in large text,
+never with its default size, so a large-text flow can `use:` the plain one and keep its screen
+names. As `permissions:`, only the flow given to `trazo run` sets it: one pulled in through `from:`
+or `use:` runs at the size of the flow that pulls it in (`validate` warns). The replay file says,
+above such a flow, the command that set the size. By hand, the device's own size back: on iOS
+`xcrun simctl ui <udid> content_size large`, on Android `adb shell settings delete system font_scale`.
 
 ### Notifications
 

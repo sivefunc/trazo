@@ -183,6 +183,15 @@ export function allowedOn(
 }
 
 /**
+ * A flow with `fontScale:` sets a phone's system text size, which a browser does not have: on the web
+ * it is refused, with the sentence that says how large text is tested there. Undefined elsewhere.
+ */
+export function phoneTextOnly(flow: Flow, platform: Platform): string | undefined {
+  if (platform !== 'web' || flow.fontScale === undefined) return undefined
+  return `\`${flow.name}\` sets \`fontScale\`, a phone's system text size, which a browser does not have: run it with --platform ios or android. On the web, large text is tested with a narrow window, such as \`--viewport 320x800\`.`
+}
+
+/**
  * A flow with `needs:` reads values the flow that pulls it in saves, so it never runs alone: the
  * sentence that says so, with the flows that run it (those that pull it in, or pull in one that
  * does, and need nothing themselves). A shortcut is run through the flows that use its flow.
@@ -470,6 +479,16 @@ export async function run(opts: RunOptions): Promise<RunResult> {
             .map(([k, v]) => `${k} ${v}`)
             .join(', ')}`,
         )
+      // The same for its system text size; the provider's line says what each phone got.
+      const fontScale = flow.fontScale
+      if (fontScale !== undefined) log(`flow ${name}: fontScale ${fontScale}`)
+      const start =
+        permissions || fontScale !== undefined
+          ? {
+              ...(permissions ? { permissions } : {}),
+              ...(fontScale === undefined ? {} : { fontScale }),
+            }
+          : undefined
 
       for (const step of steps) {
         if (step.index > to) break
@@ -537,9 +556,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (!relaunched.has(target.name)) {
                 relaunched.add(target.name)
                 last.delete(target.name)
-                await session.relaunch(
-                  target.kind === 'app' && permissions ? { permissions } : undefined,
-                )
+                await session.relaunch(target.kind === 'app' ? start : undefined)
                 open.ran.push([])
               }
               // The replay file never sees a secret: the step as it ran, its secrets hidden.

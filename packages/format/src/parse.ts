@@ -13,6 +13,7 @@ interface Positions {
   needs?: Pos[]
   environments?: Pos[]
   permissions?: Pos
+  fontScale?: Pos
 }
 const positions = new WeakMap<Flow, Positions>()
 
@@ -39,6 +40,7 @@ interface RawFlow {
   needs?: string[]
   environments?: string[]
   permissions?: FlowPermissions
+  fontScale?: number
   steps: Omit<Step, 'at'>[]
 }
 
@@ -89,6 +91,10 @@ export function parseFlow(
   if (raw.permissions !== undefined) {
     flow.permissions = raw.permissions
     pos.permissions = positionOf(doc, lines, ['permissions'])
+  }
+  if (raw.fontScale !== undefined) {
+    flow.fontScale = raw.fontScale
+    pos.fontScale = positionOf(doc, lines, ['fontScale'])
   }
   if (raw.from !== undefined) {
     const at = raw.from.lastIndexOf('@')

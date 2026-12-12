@@ -6,10 +6,13 @@ export {
   expandVars,
   FULL,
   loadConfig,
+  missingUpload,
+  outsideFile,
   SECRET_MIN,
   type Selected,
   selectEnvironment,
   speedProfile,
+  uploadPath,
 } from './config.ts'
 export { loadFlows, parseFlow } from './parse.ts'
 export { allPlatforms, ResolveError, resolve, Shortcuts } from './resolve.ts'

@@ -73,15 +73,17 @@ Phones (spec 6.3, 6.4):
 - Stopping a run with Ctrl-C used to leave Maestro's driver running (the iOS test runner, the
   Android driver app). `stop` now stops it; check `pgrep -fl maestro` after a cut run.
 - Device prep changes device settings (status bar, error dialogs, the picker's language, with
-  `animations: off` (speed spec 3.3) Android's animation scales and iOS Reduce Motion) and `stop`
+  `animations: off` (speed spec 3.3) Android's animation scales and iOS Reduce Motion, and a flow's
+  `fontScale` the system text size) and `stop`
   puts them back first, before it closes Maestro; the prep runs again after every relaunch and keeps
   the values from before its first run. While they are changed, those values are also in
   `<store>/devices/<platform>-<device>.json`: a run that cannot restore (a `stop` cut short, a second
   Ctrl-C, a `kill -9`) leaves the file, and the next session on that device, whatever its profile,
   puts the device back from it first and says so in the run log. Only a run with the same store sees
   the file. By hand on Android: `settings put global window_animation_scale 1`, the same for the
-  other two scales (1 is Android's default). On iOS:
-  `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled`.
+  other two scales (1 is Android's default), and `settings delete system font_scale`. On iOS:
+  `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled`, and
+  `xcrun simctl ui <udid> content_size large`.
 - Each Maestro `run` call costs about 1.3 s on iOS beyond its commands (it fits Maestro's crash check,
   `simctl … log show`, at the end of every flow; inferred, not timed alone), and `inputText` about 1.2 s
   whatever the text's length. In one full iOS round, 230 calls had a median of 3.08 s. The provider joins a

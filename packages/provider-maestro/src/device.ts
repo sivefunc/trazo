@@ -1,6 +1,6 @@
 // The device itself, outside Maestro: is it there, its profile name, its prep (spec 6.4: a frozen
 // status bar; on Android, no error dialogs and an English photo picker; with `animations: off`,
-// animations turned down), and screenshots. Only the
+// animations turned down; a flow's `fontScale`, its system text size), and screenshots. Only the
 // device named by `--device` is ever touched, and `restore` puts back every setting `prepare` changed.
 // While they are changed, the values from before are also in a file (`leftFile`), so that the next
 // session puts them back when a run could not (a cut `stop`, a second Ctrl-C, a `kill -9`).
@@ -170,6 +170,10 @@ type AndroidSetting = (typeof ANDROID_SETTINGS)[number] | (typeof ANIMATION_SCAL
 export type Saved = Partial<Record<AndroidSetting, string | null>> & {
   /** Each picker app's own languages before `prepare` ('': none, it follows the device's). */
   pickerLocales?: Record<string, string>
+  /** Android's system `font_scale` before a flow's `fontScale` (null: not set), as `settings get` printed it. */
+  fontScale?: string | null
+  /** The iOS content size category before a flow's `fontScale`, as `simctl ui … content_size` printed it. */
+  contentSize?: string
 } & Partial<Record<keyof typeof IOS_DEFAULTS, string | null>> // as `defaults read` printed it ('1' or '0')
 
 /** `simctl spawn <udid> defaults …`: the defaults inside the simulator, not the Mac's. */
@@ -357,6 +361,110 @@ export async function prepare(
 }
 
 /**
+ * iOS's content size categories, smallest first, with their Body text size in points (Apple's
+ * Human Interface Guidelines, "Dynamic Type sizes", iOS; `large` is the default, 17 pt). A flow's
+ * `fontScale` goes to the category whose Body size over 17 is nearest, the larger on a tie.
+ */
+export const CONTENT_SIZES = [
+  ['extra-small', 14],
+  ['small', 15],
+  ['medium', 16],
+  ['large', 17],
+  ['extra-large', 19],
+  ['extra-extra-large', 21],
+  ['extra-extra-extra-large', 23],
+  ['accessibility-medium', 28],
+  ['accessibility-large', 33],
+  ['accessibility-extra-large', 40],
+  ['accessibility-extra-extra-large', 47],
+  ['accessibility-extra-extra-extra-large', 53],
+] as const
+
+/** iOS's default content size category, what a simulator has until someone changes it. */
+const DEFAULT_CONTENT_SIZE = 'large'
+
+/** The iOS content size category nearest a `fontScale`, with the scale it stands for. */
+export function contentSizeFor(scale: number): { category: string; scale: number } {
+  let best: { category: string; scale: number } = { category: DEFAULT_CONTENT_SIZE, scale: 1 }
+  let gap = Number.POSITIVE_INFINITY
+  for (const [category, pt] of CONTENT_SIZES) {
+    const s = pt / 17
+    // Going up the list, a tie (within rounding) takes the larger size.
+    if (Math.abs(s - scale) <= gap + 1e-9) {
+      gap = Math.abs(s - scale)
+      best = { category, scale: s }
+    }
+  }
+  return best
+}
+
+/** The commands that set a phone's system text size: `simctl ui` on iOS, `settings put system` on Android. */
+export function fontScaleCommand(platform: PhonePlatform, device: string, value: string): string[] {
+  return platform === 'ios'
+    ? ['xcrun', 'simctl', 'ui', device, 'content_size', value]
+    : ['adb', '-s', device, 'shell', 'settings', 'put', 'system', 'font_scale', value]
+}
+
+/**
+ * Sets the system text size a flow asks for (`fontScale`), or with `scale` undefined puts the device's own back
+ * when an earlier flow changed it; nothing when no flow did. The first time, the size from before goes into `saved`
+ * (and `file`, as `prepare` keeps its values), so `restore` and the next session put it back. Returns the run log's
+ * line, or undefined when it did nothing. On iOS a simulator that answers no size (`unsupported`) fails.
+ */
+export async function setFontScale(
+  platform: PhonePlatform,
+  device: string,
+  saved: Saved,
+  scale: number | undefined,
+  file?: string,
+): Promise<string | undefined> {
+  const run = (args: string[]) => out(args[0] ?? '', args.slice(1))
+  const keep = () => {
+    if (file !== undefined) writeLeft(file, saved)
+  }
+  if (platform === 'ios') {
+    if (scale === undefined) {
+      if (!('contentSize' in saved)) return undefined
+      const was = saved.contentSize ?? DEFAULT_CONTENT_SIZE
+      await run(fontScaleCommand(platform, device, was))
+      return `text size back to the device's own: iOS content size ${was}`
+    }
+    if (!('contentSize' in saved)) {
+      const now = (await out('xcrun', ['simctl', 'ui', device, 'content_size'])).trim()
+      if (now === 'unsupported')
+        throw new Error(
+          `The simulator ${device} has no text size setting (\`simctl ui content_size\` answers unsupported), so \`fontScale\` cannot be set.`,
+        )
+      // `unknown`: what it had cannot be read, so `restore` sets iOS's default.
+      saved.contentSize = CONTENT_SIZES.some(([c]) => c === now) ? now : DEFAULT_CONTENT_SIZE
+      keep()
+    }
+    const size = contentSizeFor(scale)
+    await run(fontScaleCommand(platform, device, size.category))
+    return `fontScale ${scale}: iOS content size ${size.category} (Body ${(size.scale * 17).toFixed(0)} pt, ×${size.scale.toFixed(2)})`
+  }
+  if (scale === undefined) {
+    if (!('fontScale' in saved)) return undefined
+    const was = saved.fontScale ?? null
+    await run(
+      was === null
+        ? ['adb', '-s', device, 'shell', 'settings', 'delete', 'system', 'font_scale']
+        : fontScaleCommand(platform, device, was),
+    )
+    return `text size back to the device's own: Android font_scale ${was ?? 'unset'}`
+  }
+  if (!('fontScale' in saved)) {
+    const now = (
+      await out('adb', ['-s', device, 'shell', 'settings', 'get', 'system', 'font_scale'])
+    ).trim()
+    saved.fontScale = now === 'null' || now === '' ? null : now
+    keep()
+  }
+  await run(fontScaleCommand(platform, device, String(scale)))
+  return `fontScale ${scale}: Android font_scale ${scale}`
+}
+
+/**
  * Whether the iOS simulator's status bar still shows the frozen 9:41, read from
  * `simctl status_bar <udid> list` (the element tree reads the live clock, spec 6.6).
  */
@@ -392,6 +500,11 @@ export async function restore(
           : ['write', ...key, '-bool', was === '0' ? 'NO' : 'YES']
       await out('xcrun', simDefaults(device, args)).catch((e: unknown) => errors.push(String(e)))
     }
+    if ('contentSize' in saved)
+      await out(
+        'xcrun',
+        fontScaleCommand('ios', device, saved.contentSize ?? DEFAULT_CONTENT_SIZE).slice(1),
+      ).catch((e: unknown) => errors.push(String(e)))
     return end()
   }
   await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
@@ -402,6 +515,14 @@ export async function restore(
       was === null || was === undefined
         ? ['-s', device, 'shell', 'settings', 'delete', 'global', key]
         : ['-s', device, 'shell', 'settings', 'put', 'global', key, was]
+    await out('adb', args).catch((e: unknown) => errors.push(String(e)))
+  }
+  if ('fontScale' in saved) {
+    const was = saved.fontScale
+    const args =
+      was === null || was === undefined
+        ? ['-s', device, 'shell', 'settings', 'delete', 'system', 'font_scale']
+        : fontScaleCommand('android', device, was).slice(1)
     await out('adb', args).catch((e: unknown) => errors.push(String(e)))
   }
   for (const [app, was] of Object.entries(saved.pickerLocales ?? {})) {

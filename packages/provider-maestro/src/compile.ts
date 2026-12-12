@@ -1,7 +1,7 @@
 // One step to Maestro commands. Pure: the provider sends the result through `run`, and the
 // replay file is the same commands one after another.
 
-import { basename, extname, resolve as resolvePath } from 'node:path'
+import { basename, extname } from 'node:path'
 import {
   type Action,
   type FlowPermissions,
@@ -12,6 +12,7 @@ import {
   type ResolvedStep,
   type ScreenExpect,
   type Selector,
+  uploadPath,
 } from '@trazo/format'
 import { stringify } from 'yaml'
 
@@ -348,7 +349,7 @@ function upload(
   what: string,
   ctx: CompileContext,
 ): Piece[] {
-  const file = ctx.media?.(a.upload.file) ?? resolvePath(ctx.configDir ?? '.', a.upload.file)
+  const file = ctx.media?.(a.upload.file) ?? uploadPath(ctx.configDir ?? '.', a.upload.file)
   const open: Piece = {
     kind: 'run',
     what: `${what}, open the picker`,

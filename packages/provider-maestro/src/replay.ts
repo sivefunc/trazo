@@ -2,8 +2,8 @@
 // their values filled in. Each flow starts with a fresh app. A piece that passed through the text
 // of an `{ id, text }` selector is written in its text form, as it ran.
 
-import { basename, resolve as resolvePath } from 'node:path'
-import type { Action, FlowPermissions, ResolvedStep } from '@trazo/format'
+import { basename } from 'node:path'
+import { type Action, type FlowPermissions, type ResolvedStep, uploadPath } from '@trazo/format'
 import {
   type Command,
   type CompileContext,
@@ -42,6 +42,8 @@ export function replayFlow(
   device = '<udid>',
   /** Each flow's permissions, as its relaunch got them; a flow left out gets the default. */
   permissions: readonly FlowPermissions[] = [],
+  /** Each flow's text size command (`fontScale`), as its relaunch set it; undefined: the device's own. */
+  textSizes: readonly (string | undefined)[] = [],
 ): string {
   // The commands in runs of steps; a step with `capture: false` is a run of its own, with a
   // comment above it.
@@ -50,6 +52,12 @@ export function replayFlow(
     chunks.push(comment === undefined ? { commands: [] } : { comment, commands: [] })
   const add = (...c: Command[]) => chunks.at(-1)?.commands.push(...c)
   for (const [i, steps] of flows.entries()) {
+    const size = textSizes[i]
+    // Maestro cannot set the system text size: the run set it before the app started.
+    if (steps.length > 0 && size !== undefined)
+      cut(
+        `the flow below ran with the system text size set (fontScale): before running it by hand, run \`${size}\`, and put the device's own size back after.`,
+      )
     if (steps.length > 0) add(launchApp(appId, ctx.platform, permissions[i]))
     for (const step of steps) {
       let pieces: ReturnType<typeof compileStep>
@@ -114,7 +122,7 @@ export function replayFlow(
     ...new Set(
       uploads
         .filter((a) => a.upload.picker === 'files')
-        .map((a) => resolvePath(ctx.configDir ?? '.', a.upload.file)),
+        .map((a) => uploadPath(ctx.configDir ?? '.', a.upload.file)),
     ),
   ]
   // The run added a fresh copy of each file; a file added again by hand keeps its own date.

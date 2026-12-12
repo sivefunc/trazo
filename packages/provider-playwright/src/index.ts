@@ -1,17 +1,19 @@
 // The web provider: the app's web build (phone-sized) and the sites (desktop-sized), through
 // Playwright. One Chromium per provider, one browser context per session.
 
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve as resolvePath } from 'node:path'
 import {
   type Action,
   type FlowPermissions,
   held,
+  missingUpload,
   type Platform,
   type ResolvedStep,
   type ScreenExpect,
   type Selector,
   type TargetConfig,
+  uploadPath,
 } from '@trazo/format'
 import type {
   ElementNode,
@@ -214,7 +216,12 @@ class WebSession implements Session {
     return `${this.base.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
   }
 
-  async relaunch(start?: { permissions?: FlowPermissions }): Promise<void> {
+  async relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void> {
+    // `trazo run` refuses such a flow on the web before it starts; this is for any other caller.
+    if (start?.fontScale !== undefined)
+      throw new Error(
+        "`fontScale` is a phone's system text size, which a browser does not have; on the web, test large text with a narrow window (`--viewport 320x800`).",
+      )
     // The flow's permissions hold for this context only: the next relaunch starts with none.
     const { grant, skipped } = browserPermissions(start?.permissions)
     if (skipped.length > 0)
@@ -365,7 +372,8 @@ class WebSession implements Session {
         await page.mouse.wheel(0, (a.scroll === 'down' ? 0.8 : -0.8) * this.viewport.height)
       }
     } else if ('upload' in a) {
-      const file = resolvePath(this.opts.configDir, a.upload.file)
+      const file = uploadPath(this.opts.configDir, a.upload.file)
+      if (!existsSync(file)) throw new Error(`Action ${n}: ${missingUpload(a.upload.file, file)}`)
       const into = await locate(page, a.upload.into)
       if (await into.evaluate(isPassword).catch(fail(`upload into ${label(a.upload.into)}`)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)

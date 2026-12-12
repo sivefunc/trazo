@@ -138,6 +138,12 @@ export interface Flow {
    * a flow pulled in by `from:` or `use:` runs with the permissions of the flow that pulls it in.
    */
   permissions?: FlowPermissions
+  /**
+   * The phone's system text size for this flow, as a multiple of the default (1): iOS gets the
+   * nearest content size category, Android `font_scale` as it is (spec 6.4). Only the flow given to
+   * `trazo run` sets it, as `permissions`; the next flow has the device's own size again. Phones only.
+   */
+  fontScale?: number
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes

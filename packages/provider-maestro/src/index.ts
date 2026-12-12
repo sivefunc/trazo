@@ -4,8 +4,15 @@
 
 import { createHash } from 'node:crypto'
 import { constants, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve as resolvePath } from 'node:path'
-import type { FlowPermissions, Platform, ResolvedStep, Selector, TargetConfig } from '@trazo/format'
+import { basename, dirname, join } from 'node:path'
+import {
+  type FlowPermissions,
+  type Platform,
+  type ResolvedStep,
+  type Selector,
+  type TargetConfig,
+  uploadPath,
+} from '@trazo/format'
 import {
   type ElementNode,
   findBy,
@@ -37,6 +44,8 @@ import {
   adbPush,
   adbShell,
   checkDevice,
+  contentSizeFor,
+  fontScaleCommand,
   install,
   iosStatusBarHolds,
   leftFile,
@@ -48,6 +57,7 @@ import {
   restore,
   type Saved,
   screenshot,
+  setFontScale,
   stopDriver,
 } from './device.ts'
 import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from './mcp.ts'
@@ -309,6 +319,10 @@ export class PhoneSession implements Session {
   private onDevice: { folder: Folder; name: string }[] = []
   /** The permissions of each relaunch that went through, in order: one per flow, for the replay file. */
   private launches: FlowPermissions[] = []
+  /** Per relaunch, the command that set the flow's text size (`fontScale`), for the replay file. */
+  private textSizes: (string | undefined)[] = []
+  /** The `fontScale` the device has now; undefined: its own. */
+  private textScale: number | undefined
   /**
    * The screen as last read (`inspect_screen`'s answer) and when (`now()`), until the next `run`
    * call: the runner reads it after each step, so the next step can decide from it without reading
@@ -362,10 +376,24 @@ export class PhoneSession implements Session {
     return this.m.run(flowYaml(this.setup.appId, commands))
   }
 
-  async relaunch(start?: { permissions?: FlowPermissions }): Promise<void> {
+  async relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void> {
     // `clearState` leaves the app's keychain items: an app that keeps its session there would
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
     if (this.setup.keychain) await resetKeychain(this.setup.device)
+    // The flow's text size before the app starts, which reads it then; a flow without one gets the
+    // device's own back. Its captures go under a profile of their own (`-text150`): the same screen
+    // in large text is not compared with its default size.
+    const { platform, device } = this.setup
+    const scale = start?.fontScale
+    if (scale !== this.textScale) {
+      const line = await setFontScale(platform, device, this.setup.saved, scale, this.setup.left)
+      if (line !== undefined) this.setup.log(line)
+      this.textScale = scale
+    }
+    this.profile =
+      scale === undefined
+        ? this.setup.profile
+        : `${this.setup.profile}-text${Math.round(scale * 100)}`
     // Every launch sets every permission: the flow's own, the rest `allow`. So none is left from
     // the flow before (spec 6.4).
     const permissions = start?.permissions ?? {}
@@ -374,6 +402,15 @@ export class PhoneSession implements Session {
     // `clearState` relaunches the app, which can bring the live status bar back.
     await this.setup.prep.again()
     this.launches.push(permissions)
+    this.textSizes.push(
+      scale === undefined
+        ? undefined
+        : fontScaleCommand(
+            platform,
+            device,
+            platform === 'ios' ? contentSizeFor(scale).category : String(scale),
+          ).join(' '),
+    )
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -575,7 +612,6 @@ export class PhoneSession implements Session {
     // the hold began); `input motionevent DOWN … UP` held, but the app never matched the separate UP to its press.
     return `a longPress with \`hold\` does not work on ${this.setup.platform === 'ios' ? 'iOS' : 'Android'}: the app never sees the press held and then released. Run the step on the web (\`only: [web]\`).`
   }
-
 
   /**
    * One piece in its own call: a piece with a hint says it when Maestro does not find what it
@@ -826,7 +862,7 @@ export class PhoneSession implements Session {
       () => ++this.copies,
       async (upload, real, from) => upload.picker === 'files' && (await this.ownName(real, from)),
     )
-    return (file) => copies.get(file)?.shift() ?? resolvePath(configDir, file)
+    return (file) => copies.get(file)?.shift() ?? uploadPath(configDir, file)
   }
 
   /**
@@ -990,6 +1026,7 @@ export class PhoneSession implements Session {
         this.setup.keychain ? this.setup.device : undefined,
         this.setup.device,
         this.launches,
+        this.textSizes,
       ),
     }
   }

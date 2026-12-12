@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -8,6 +8,7 @@ import {
   loadConfig,
   loadFlows,
   type ProviderCaps,
+  uploadPath,
   validate,
 } from '../src/index.ts'
 
@@ -410,9 +411,12 @@ test('needs: count as saved in the flow alone; the flow that uses it must still 
     [],
   )
   // Silent if wrong: a caller that forgets a value would pass validate and fail at run time.
-  assert.deepEqual(check(plainConfig, { 'sign-in': signIn, 'app-sign-in': caller('account: { json: c }') }), [
-    'sign-in.flow.yaml:6 value-before-save The value `pin` is used before any earlier step saves it.',
-  ])
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signIn, 'app-sign-in': caller('account: { json: c }') }),
+    [
+      'sign-in.flow.yaml:6 value-before-save The value `pin` is used before any earlier step saves it.',
+    ],
+  )
 })
 
 test('needs: a shortcut needs only what its flow needs; a name no step reads is a warning', () => {
@@ -428,9 +432,12 @@ steps:
     screen: home
     open: '/enter?\${phone}'
 `
-  assert.deepEqual(check(plainConfig, { 'sign-in': signIn, 'sign-in-shortcut': shortcut('account, phone') }), [
-    'sign-in-shortcut.flow.yaml:4 shortcut-needs This shortcut needs `phone`, which `sign-in` does not need: a flow that uses `sign-in` does not have to save it.',
-  ])
+  assert.deepEqual(
+    check(plainConfig, { 'sign-in': signIn, 'sign-in-shortcut': shortcut('account, phone') }),
+    [
+      'sign-in-shortcut.flow.yaml:4 shortcut-needs This shortcut needs `phone`, which `sign-in` does not need: a flow that uses `sign-in` does not have to save it.',
+    ],
+  )
   assert.deepEqual(
     check(plainConfig, { 'sign-in': signIn, 'sign-in-shortcut': shortcut('account, pin, phone') }),
     [
@@ -726,4 +733,109 @@ test('notify and tapNotification: phones only; Android needs the link; on iOS on
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+/** A project in a temp folder: the config's lines and its flows (file name → lines); its diagnostics. */
+function checkProject(configLines: string[], flows: Record<string, string[]>) {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-project-'))
+  try {
+    writeFileSync(join(dir, 'flows.config.yaml'), `${configLines.join('\n')}\n`)
+    mkdirSync(join(dir, 'flows'))
+    for (const [name, lines] of Object.entries(flows))
+      writeFileSync(join(dir, 'flows', `${name}.flow.yaml`), `${lines.join('\n')}\n`)
+    const c = loadConfig(join(dir, 'flows.config.yaml'))
+    const l = loadFlows(c)
+    const caps: ProviderCaps = { ...playwright, actions: [...playwright.actions, 'upload'] }
+    return [...l.diagnostics, ...validate(c, l.flows, { ios: caps, android: caps, web: caps })]
+      .map((d) => ({
+        file: basename(d.file),
+        line: d.line,
+        severity: d.severity,
+        code: d.code,
+        message: d.message,
+      }))
+      .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const app = [
+  'targets:',
+  '  mobile: { kind: app, web: http://127.0.0.1:1 }',
+  '  site: { kind: site, url: http://127.0.0.1:2 }',
+]
+
+test('fontScale: a number from 0.8 to 3.2; a pulled-in flow and one with no app step are told it does nothing', () => {
+  const flow = (name: string, head: string, on = 'mobile', screen = 'a') => [
+    `name: ${name}`,
+    `title: ${name}`,
+    head,
+    'steps:',
+    `  - on: ${on}`,
+    `    screen: ${screen}`,
+  ]
+  const d = checkProject(app, {
+    large: flow('large', 'fontScale: 1.5'),
+    huge: flow('huge', 'fontScale: 5'),
+    words: flow('words', 'fontScale: big'),
+    pulled: flow('pulled', 'fontScale: 2'),
+    puller: flow('puller', 'from: pulled@a', 'mobile', 'b'),
+    site: flow('site', 'fontScale: 1.3', 'site'),
+  })
+  assert.deepEqual(
+    d.map((x) => [x.file, x.line, x.severity, x.code]),
+    [
+      ['huge.flow.yaml', 3, 'error', 'schema-maximum'],
+      ['pulled.flow.yaml', 3, 'warning', 'font-scale-pulled'],
+      ['site.flow.yaml', 3, 'warning', 'font-scale-no-app'],
+      ['words.flow.yaml', 3, 'error', 'schema-type'],
+    ],
+  )
+  assert.equal(
+    d.find((x) => x.code === 'font-scale-pulled')?.message,
+    '`puller` pulls this flow in through `from:` or `use:`; there its `fontScale:` is ignored: the text size of the flow given to `trazo run` applies.',
+  )
+})
+
+// Silent if wrong: a large file kept out of the repo refused by validate, so the run never starts.
+test('upload.file: next to the config, absolute or from the home folder; only a missing file in the repo is an error', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'trazo-big-'))
+  try {
+    writeFileSync(join(outside, 'photo-50mp.jpg'), 'synthetic')
+    const up = (file: string) => `      - upload: { into: { id: add }, file: '${file}' }`
+    const d = checkProject(app, {
+      f: [
+        'name: f',
+        'title: f',
+        'steps:',
+        '  - on: mobile',
+        '    screen: a',
+        '    do:',
+        up(join(outside, 'photo-50mp.jpg')),
+        up(join(outside, 'missing.pdf')),
+        up('~/trazo-never-there-3f9a/big.pdf'),
+        up('fixtures/nope.png'),
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a flow's value, filled at run time.
+        up('${bigFiles}/big.pdf'),
+      ],
+    })
+    assert.deepEqual(
+      d.filter((x) => x.code.startsWith('upload')).map((x) => [x.line, x.severity, x.code]),
+      [
+        [8, 'warning', 'upload-file-outside'],
+        [9, 'warning', 'upload-file-outside'],
+        [10, 'error', 'upload-file'],
+      ],
+    )
+    assert.equal(
+      d.find((x) => x.line === 9)?.message,
+      `The file \`~/trazo-never-there-3f9a/big.pdf\` to upload is not there yet (${join(homedir(), 'trazo-never-there-3f9a/big.pdf')}). A file kept outside the repo must be made before this step runs: by hand, or in a backend step before it (\`run:\`).`,
+    )
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+  }
+  assert.equal(uploadPath('/repo/e2e', 'fixtures/a.png'), '/repo/e2e/fixtures/a.png')
+  assert.equal(uploadPath('/repo/e2e', '/cache/a.png'), '/cache/a.png')
+  assert.equal(uploadPath('/repo/e2e', '~/cache/a.png'), join(homedir(), 'cache/a.png'))
 })

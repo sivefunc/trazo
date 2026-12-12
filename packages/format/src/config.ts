@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { checkYaml, keyPosition, positionOf } from './check.ts'
 import type {
   Config,
@@ -64,6 +64,31 @@ export function speedProfile(config: Config, name?: string): SpeedProfile {
 /** `~/x` → the home folder's `x`; any other path as it is. */
 export function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
+}
+
+/**
+ * Where an `upload`'s `file` is on this machine: relative to the config's folder, or outside the
+ * repo, written absolute or from the home folder (`~/…`). A file too large to commit (a 50 MP
+ * photo, a 300 MB PDF) is made in a cache folder, and the flow names it there.
+ */
+export function uploadPath(configDir: string, file: string): string {
+  return resolve(configDir, expandHome(file))
+}
+
+/** Whether an `upload`'s `file` is written as a place outside the config's folder (absolute, `~/…`). */
+export function outsideFile(file: string): boolean {
+  return isAbsolute(file) || file === '~' || file.startsWith('~/')
+}
+
+/**
+ * The error of an `upload` whose file is not there when its step runs: the file as the step wrote it
+ * (its values filled), and where that is. A file outside the repo also says how it comes to be.
+ */
+export function missingUpload(file: string, path: string): string {
+  const said = `The file \`${file}\` to upload is not there${file === path ? '' : ` (${path})`}.`
+  return outsideFile(file)
+    ? `${said} A file kept outside the repo is made before the run: make it, or run what makes it in a backend step before this one (\`run:\`).`
+    : said
 }
 
 /**

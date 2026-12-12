@@ -2,13 +2,13 @@
 // can be rerun by hand with `node replay-<target>.mjs`. Steps arrive as they ran, with their
 // values already filled in.
 
-import { resolve as resolvePath } from 'node:path'
 import {
   type Action,
   held,
   type ResolvedStep,
   type ScreenExpect,
   type Selector,
+  uploadPath,
 } from '@trazo/format'
 import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import {
@@ -73,7 +73,7 @@ function action(a: Action, configDir: string, height: number): string {
     return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.scroll === 'down' ? '' : '-'}${Math.round(height * 0.8)})`
   }
   if ('upload' in a) {
-    const file = resolvePath(configDir, a.upload.file)
+    const file = uploadPath(configDir, a.upload.file)
     return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into)})])`
   }
   if ('wait' in a) {

@@ -6,9 +6,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { applyEnvironment, loadConfig, type ResolvedStep } from '@trazo/format'
+import { applyEnvironment, loadConfig, loadFlows, type ResolvedStep } from '@trazo/format'
 import type { ElementNode, Provider, Session } from '@trazo/provider-api'
-import { allowedOn, type FlowOutcome, run, type StepRecord, type StoreWriter } from '../src/run.ts'
+import {
+  allowedOn,
+  type FlowOutcome,
+  phoneTextOnly,
+  run,
+  type StepRecord,
+  type StoreWriter,
+} from '../src/run.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'trazo-run-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -835,6 +842,49 @@ test('the permissions of a flow go to its own relaunch only; the next flow start
       'flow denied: permissions camera deny, location unset',
     ],
   )
+})
+
+// Silent if wrong: a large-text flow run at the device's own size, or the next flow left in large text.
+test("a flow's fontScale goes to its own relaunch with its permissions, and the web refuses it", async () => {
+  const config = project(
+    { big: [step('form')], plain: [step('form')], both: [step('form')] },
+    { big: 'fontScale: 1.5\n', both: 'fontScale: 2\npermissions: { camera: deny }\n' },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  const lines: string[] = []
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['big', 'plain', 'both'],
+    providers: fakeProvider({}, calls),
+    store,
+    log: (l) => lines.push(l),
+  })
+  assert.equal(r.result, 'ok')
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    [
+      'relaunch {"fontScale":1.5}',
+      'relaunch null',
+      'relaunch {"permissions":{"camera":"deny"},"fontScale":2}',
+    ],
+  )
+  assert.deepEqual(
+    lines.filter((l) => l.includes('fontScale')),
+    ['flow big: fontScale 1.5', 'flow both: fontScale 2'],
+  )
+  const { flows } = loadFlows(config)
+  const big = flows.get('big')
+  assert.ok(big)
+  assert.equal(phoneTextOnly(big, 'ios'), undefined)
+  assert.equal(
+    phoneTextOnly(big, 'web'),
+    "`big` sets `fontScale`, a phone's system text size, which a browser does not have: run it with --platform ios or android. On the web, large text is tested with a narrow window, such as `--viewport 320x800`.",
+  )
+  const plain = flows.get('plain')
+  assert.ok(plain)
+  assert.equal(phoneTextOnly(plain, 'web'), undefined)
 })
 
 // A step with `capture: false` (a system picker that shows a person's data) has

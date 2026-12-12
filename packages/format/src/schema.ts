@@ -318,6 +318,13 @@ export const flowSchema = {
       additionalProperties: false,
       minProperties: 1,
     },
+    fontScale: {
+      description:
+        "`fontScale` sets the phone's text size for the flow, as a multiple of the default 1: from 0.8 to 3.2, such as 1.5",
+      type: 'number',
+      minimum: 0.8,
+      maximum: 3.2,
+    },
     steps: { type: 'array', items: step, minItems: 1 },
   },
   required: ['name', 'title', 'steps'],

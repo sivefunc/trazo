@@ -64,9 +64,10 @@ export interface Session {
   /**
    * Start of each flow: the app fresh (state cleared); a site: a new context, logged out. An app's
    * `permissions` are the running flow's (spec 6.4), for this start only: left out, a phone app
-   * gets every permission and a browser none, as before.
+   * gets every permission and a browser none, as before. A phone app's `fontScale` is the running
+   * flow's system text size (spec 6.4), set before the app starts; left out, the device's own.
    */
-  relaunch(start?: { permissions?: FlowPermissions }): Promise<void>
+  relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void>
   /** Runs `open`, `do` and `expect` of one step, with `${name}` already substituted or in `values`. */
   step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>
   screenshot(): Promise<Uint8Array> // PNG

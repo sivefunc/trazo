@@ -499,3 +499,23 @@ test('a swipe on an element starts from it; a bare swipe stays a screen swipe', 
     { swipe: { direction: 'UP' } },
   ])
 })
+
+test('the replay file says, above a flow run in large text, the command that set its text size', () => {
+  const tap = step({ do: [{ tap: 'Next' }] })
+  const yaml = replayFlow(
+    'dev.example',
+    [[tap], [tap]],
+    ios,
+    undefined,
+    undefined,
+    'SIM-1',
+    [],
+    ['xcrun simctl ui SIM-1 content_size accessibility-large', undefined],
+  )
+  const [first, second] = yaml.split('- launchApp').slice(1)
+  assert.match(
+    yaml,
+    /# the flow below ran with the system text size set \(fontScale\): before running it by hand, run `xcrun simctl ui SIM-1 content_size accessibility-large`, and put the device's own size back after\.\n- launchApp/,
+  )
+  assert.ok(first && second && !second.includes('fontScale'))
+})

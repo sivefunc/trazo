@@ -112,3 +112,31 @@ test('an upload that may keep its name gets it, in a folder of its own; the othe
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a file outside the repo is copied from where the flow names it; one that is not there says what makes it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-media-'))
+  const cache = mkdtempSync(join(tmpdir(), 'trazo-cache-'))
+  try {
+    writeFileSync(join(cache, 'photo-50mp.jpg'), 'jpg bytes')
+    const upload = (file: string) => ({
+      on: 'mobile',
+      flow: 'f',
+      index: 2,
+      at: { file: 'f.flow.yaml', line: 1, col: 1 },
+      do: [{ upload: { into: { id: 'photos-add' }, file } }],
+    })
+    const there = join(cache, 'photo-50mp.jpg')
+    const copies = await freshCopies(upload(there), dir, join(dir, 'run'), () => 1)
+    assert.equal(readFileSync(copies.get(there)?.[0] as string, 'utf8'), 'jpg bytes')
+    const missing = join(cache, 'report-300mb.pdf')
+    await assert.rejects(
+      freshCopies(upload(missing), dir, join(dir, 'run'), () => 2),
+      {
+        message: `The file \`${missing}\` to upload is not there. A file kept outside the repo is made before the run: make it, or run what makes it in a backend step before this one (\`run:\`).`,
+      },
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(cache, { recursive: true, force: true })
+  }
+})
