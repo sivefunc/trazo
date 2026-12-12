@@ -191,7 +191,8 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
 ${secrets}import { chromium, selectors } from 'playwright'
 
 const base = ${j(setup.base)}
-// Only what a person can see across the window: a pager's other pages are mounted beside it.
+// Only what a person can see across the window: a pager's other pages are mounted beside it, and a
+// visited tab can stay laid out under the one shown.
 await selectors.register(${j(ON_SCREEN)}, ${source(onScreen)})
 const browser = await chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })
 let context
