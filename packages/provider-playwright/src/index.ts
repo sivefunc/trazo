@@ -33,6 +33,7 @@ import {
 } from 'playwright'
 import {
   blurPassword,
+  clickAgain,
   either,
   isPassword,
   ON_SCREEN,
@@ -336,7 +337,7 @@ class WebSession implements Session {
       const loc = await locate(page, sel)
       if (await loc.evaluate(isPassword).catch(fail(`tap ${label(sel)}`)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
-      await loc.click().catch(fail(`tap ${label(sel)}`))
+      await clickAgain(loc, DEFAULT_TIMEOUT).catch(fail(`tap ${label(sel)}`))
     } else if ('longPress' in a) {
       // No long-press method: the button is held down (`HOLD_MS`, or the flow's `hold`).
       const { on, hold = HOLD_MS } = held(a.longPress)
@@ -344,7 +345,7 @@ class WebSession implements Session {
       const loc = await locate(page, on)
       if (await loc.evaluate(isPassword).catch(fail(what)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
-      await loc.click({ delay: hold }).catch(fail(what))
+      await clickAgain(loc, DEFAULT_TIMEOUT, hold).catch(fail(what))
     } else if ('swipe' in a) {
       // From the element's center, or the viewport's for a bare direction, to Maestro's end point.
       const on = typeof a.swipe === 'object' ? a.swipe.on : undefined

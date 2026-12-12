@@ -26,10 +26,17 @@ const PAGE = `<!doctype html><title>t</title><meta name="viewport" content="widt
 <button data-testid="cambiar" style="position: absolute; top: 620px; left: 20px; z-index: 5" onclick="cambiar()">Cambiar</button>
 <div inert style="position: absolute; top: 680px; left: 0; z-index: 5"><p data-testid="solo-inerte">Inerte</p></div>
 <script>function say(t) { document.querySelector('[data-testid=state]').textContent = t }
-// As a tab bar on the web: the tab left is marked inert at once, the new one shows a moment later.
+// As a tab bar on the web, with the race of a real one: at once the tab left is covered (the new one
+// is drawing over it), a moment later it is marked inert, and the new tab's row shows after that.
 function cambiar() {
-  document.getElementById('a').inert = true
-  setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div style="position: absolute; top: 500px; left: 0; z-index: 4; background: #fff; width: 400px; height: 90px"><button class="row" data-testid="row-3" onclick="say(\\'b\\')">Tres</button></div>'), 400)
+  const tapa = document.createElement('div')
+  tapa.style.cssText = 'position: absolute; top: 500px; left: 0; z-index: 4; width: 400px; height: 90px'
+  document.body.append(tapa)
+  setTimeout(() => { document.getElementById('a').inert = true }, 300)
+  setTimeout(() => {
+    tapa.remove()
+    document.body.insertAdjacentHTML('beforeend', '<div style="position: absolute; top: 500px; left: 0; z-index: 4; background: #fff; width: 400px; height: 90px"><button class="row" data-testid="row-3" onclick="say(\\'b\\')">Tres</button></div>')
+  }, 600)
 }</script>`
 
 test('of two twins with one id, the one on top and not inert is tapped; one with no twin is found as before', async () => {
@@ -80,8 +87,8 @@ test('of two twins with one id, the one on top and not inert is tapped; one with
       {},
     )
     assert.equal(live.ok, true, live.error)
-    // Right after a tab changes, only the inert row of the tab left exists: the tap waits for the
-    // new tab's row instead of holding on to the inert one until it times out.
+    // Right after a tab changes, the tap finds the row of the tab left (covered, then inert) and must
+    // look again for the new tab's row instead of holding on to that one until it times out.
     const changed = await session.step(
       {
         on: 'app',

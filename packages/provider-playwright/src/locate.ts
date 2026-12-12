@@ -98,6 +98,34 @@ export function byText(page: Page, text: string): Locator {
   return seen(page, page.getByText(textPattern(text)))
 }
 
+/** How long one try of a tap waits for the element it found before looking it up again, in ms. */
+export const TAP_TRY_MS = 2000
+
+/**
+ * A click that looks its element up again, every `TAP_TRY_MS`, until `total` ms are gone. Playwright
+ * keeps retrying the element it found first: a tab that changes marks the old tab inert, or covers
+ * it, a moment after a tap found its row there, and the tap timed out on a row nobody can reach while
+ * the new tab's sat beside it (2026-12-12). A try that ends with anything but a timeout throws at
+ * once; the last timeout is thrown saying the whole wait. `hold`: the button is kept down so long.
+ */
+export async function clickAgain(locator: Locator, total: number, hold = 0): Promise<void> {
+  const until = Date.now() + total
+  for (;;) {
+    const left = until - Date.now()
+    const each = Math.min(left, TAP_TRY_MS + hold)
+    try {
+      await locator.click({ delay: hold, timeout: Math.max(1, each) })
+      return
+    } catch (e) {
+      const timedOut = e instanceof Error && e.name === 'TimeoutError'
+      if (!timedOut) throw e
+      if (until - Date.now() <= 0) {
+        throw new Error(e.message.replace(/Timeout \d+ms exceeded/, `Timeout ${total}ms exceeded`))
+      }
+    }
+  }
+}
+
 /** `{ id, text }`: the id if it shows up within 2 s, else the text. */
 export async function locate(page: Page, selector: Selector): Promise<Locator> {
   if (typeof selector === 'string') return byText(page, selector)

@@ -132,7 +132,15 @@ async function typeInto(locator, text) {
 }
 async function tapOn(locator, hold = 0) {
   if (await locator.evaluate(isPassword)) throw new Error('Trazo never taps a password field; type into it.')
-  await locator.click({ delay: hold })
+  // As the run: the element is looked up again every 2 s, a tab that changes can leave the first one unreachable.
+  const until = Date.now() + 15000
+  for (;;) {
+    try {
+      return await locator.click({ delay: hold, timeout: Math.max(1, Math.min(until - Date.now(), 2000 + hold)) })
+    } catch (e) {
+      if (e?.name !== 'TimeoutError' || until - Date.now() <= 0) throw e
+    }
+  }
 }
 // After every action: a password field the page focused itself loses the focus, and the replay stops.
 async function guard(what) {
