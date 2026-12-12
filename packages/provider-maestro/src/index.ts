@@ -943,11 +943,14 @@ export class PhoneSession implements Session {
         // ignoring case, as `ownName` keys it and as APFS finds it.
         const mine = this.placed.find((p) => p.toLowerCase() === to.toLowerCase())
         if (mine !== undefined && (await sameBytes(mine, file))) return undefined
-        // Never over a file the session did not put there: a copy cut halfway is the session's.
-        await copyFile(file, to, constants.COPYFILE_EXCL).catch((e: NodeJS.ErrnoException) => {
-          if (e.code !== 'EEXIST') this.placed.push(to)
-          throw e
-        })
+        // Never over a file the session did not put there: a copy cut halfway is the session's. A
+        // clone where the disk can (APFS): a 300 MB file costs no time and no space.
+        await copyFile(file, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE).catch(
+          (e: NodeJS.ErrnoException) => {
+            if (e.code !== 'EEXIST') this.placed.push(to)
+            throw e
+          },
+        )
         this.placed.push(to)
         return undefined
       } catch (e) {
