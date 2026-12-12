@@ -35,7 +35,9 @@ export const ON_SCREEN = 'trazo-on-screen'
  * And of the elements that share one test id, not one under another screen while a twin is on top
  * (a hidden screen that is not inert): an element is on top when the page's hit test at its middle
  * lands on it or inside it, and it is dropped only when it is not and one of its twins is. A middle
- * outside the window says nothing (a click scrolls), and an element with no twin stays.
+ * beside the window is not on top (a screen kept mounted half out at the left: two drop zones, the
+ * first one's middle at -120 px); above or below it says nothing (a click scrolls). An element with
+ * no twin stays.
  * Self-contained: the replay file writes its source.
  */
 export function onScreen() {
@@ -44,13 +46,14 @@ export function onScreen() {
     return !(r.width > 0 && r.right <= 0) && r.left < window.innerWidth
   }
   const inert = (el: Element) => el.closest('[inert]') !== null
-  /** true or false when the middle is in the window, else undefined. */
+  /** false when the middle is beside the window, undefined above or below it (a click scrolls). */
   const onTop = (el: Element) => {
     const r = el.getBoundingClientRect()
     const x = r.left + r.width / 2
     const y = r.top + r.height / 2
     if (r.width === 0 || r.height === 0) return undefined
-    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return undefined
+    if (x < 0 || x >= window.innerWidth) return false
+    if (y < 0 || y >= window.innerHeight) return undefined
     const hit = document.elementFromPoint(x, y)
     return hit !== null && (hit === el || el.contains(hit))
   }

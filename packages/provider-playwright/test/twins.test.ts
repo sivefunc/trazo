@@ -21,6 +21,8 @@ const PAGE = `<!doctype html><title>t</title><meta name="viewport" content="widt
 <div class="tab" style="z-index: 2"><button class="row" data-testid="row-1" onclick="say('cases')">Uno</button></div>
 <div inert style="position: absolute; top: 300px; left: 0; z-index: 3"><button class="row" data-testid="row-2" onclick="say('inerte')">Dos</button></div>
 <div style="position: absolute; top: 400px; left: 0; z-index: 3"><button class="row" data-testid="row-2" onclick="say('viva')">Dos</button></div>
+<div style="position: absolute; top: 760px; left: -300px; width: 400px; z-index: 5"><button class="row" data-testid="row-4" onclick="say('afuera')">Cuatro</button></div>
+<div style="position: absolute; top: 760px; left: 120px; width: 400px; z-index: 5"><button class="row" data-testid="row-4" onclick="say('adentro')">Cuatro</button></div>
 <div id="a" style="position: absolute; top: 500px; left: 0; z-index: 3; background: #fff; width: 400px; height: 90px">
   <button class="row" data-testid="row-3" onclick="say('a')">Tres</button></div>
 <button data-testid="cambiar" style="position: absolute; top: 620px; left: 20px; z-index: 5" onclick="cambiar()">Cambiar</button>
@@ -101,6 +103,20 @@ test('of two twins with one id, the one on top and not inert is tapped; one with
       {},
     )
     assert.equal(changed.ok, true, changed.error)
+    // Of two twins, the one whose middle is beside the window (a screen kept half out at the left)
+    // gives way to the one in it.
+    const beside = await session.step(
+      {
+        on: 'app',
+        flow: 'f',
+        index: 5,
+        at,
+        do: [{ tap: { id: 'row-4' } }],
+        expect: [{ text: { of: { id: 'state' }, equals: 'adentro' } }],
+      },
+      {},
+    )
+    assert.equal(beside.ok, true, beside.error)
   } finally {
     await session.stop()
     await new Promise((r) => server.close(r))
