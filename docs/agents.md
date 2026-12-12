@@ -41,6 +41,13 @@ mobile/new-review web-390 (latest, run 20261208-041856-d1kn)
 Prefer `{ id: … }` (the app's `testID`, the sites' `data-testid`). On the web build a button with
 an id often has no text of its own; its text is in the group under it.
 
+On the web a selector finds only what a person can reach: visible, across the window, not inside an
+`[inert]` (a navigator marks so the tabs and screens it keeps mounted out of use), and, of several
+elements with one id, the one on top at its middle. A tap looks its element up again every 2 s, so a
+tab that changes right after the lookup does not hold it on the old tab's row; a text that takes no
+pointer (a label in a pressable) is tapped through to what holds it. When a tap still fails, the
+step's error says what covered the element or why it could not be reached.
+
 ## 2. Write and validate a flow
 
 Flows are YAML files under the config's flows folder (`examples/requests/flows/<category>/`). A
