@@ -22,6 +22,7 @@ function session(
   platform: 'android' | 'ios' = 'android',
 ) {
   const sent: string[] = []
+  const execs: string[] = []
   let reads = 0
   const maestro = {
     async run(yaml: string) {
@@ -48,10 +49,14 @@ function session(
     runDir: '/tmp',
     keychain: false,
     prep,
+    exec: async (cmd: string, args: string[]) => {
+      execs.push(`${cmd} ${args.join(' ')}`)
+      return ''
+    },
     ...(now ? { now } : {}),
     ...(sleep ? { sleep } : {}),
   })
-  return { s, sent, reads: () => reads }
+  return { s, sent, execs, reads: () => reads }
 }
 
 const at = { file: 'register.flow.yaml', line: 1, col: 1 }
@@ -320,13 +325,13 @@ test('longPress with hold is refused on iOS, with nothing sent', async () => {
 
 // Silent if wrong: held off the element, or shorter, a recorder that starts on a long press and
 // stops on release records nothing, or too little, with every command green.
-test('longPress with hold swipes from the middle of the element to its middle, for hold ms', async () => {
+test('longPress with hold holds the middle of the element for hold ms, with Android\'s own input swipe', async () => {
   const hold = (on: string) => steps({ longPress: { on: { id: on }, hold: 1500 } })
   const shown = session(async () => screen([{ rid: 'record', b: '[100,200][300,400]' }]))
   assert.equal((await shown.s.step(hold('record'), {})).ok, true)
-  assert.deepEqual(shown.sent.map(commandsOf), [
-    [{ swipe: { start: '200, 300', end: '200, 300', duration: 1500 } }],
-  ])
+  // Not Maestro's swipe: in place it reached the app as a tap.
+  assert.deepEqual(shown.sent.map(commandsOf), [])
+  assert.deepEqual(shown.execs, ['adb -s emulator-5554 shell input swipe 200 300 200 300 1500'])
 
   // Never on the screen: the step fails after the usual timeout, with nothing sent.
   let clock = 0

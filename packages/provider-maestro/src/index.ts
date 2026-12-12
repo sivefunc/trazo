@@ -579,12 +579,14 @@ export class PhoneSession implements Session {
       this.screen = raw === null ? undefined : { raw, at: this.now() }
       const at = readable(raw, (r) => centerOf(r, p.of))
       if (at !== undefined) {
-        const point = `${at[0]}, ${at[1]}`
+        // Android's own `input swipe x y x y ms`: down, held in place `ms`, up. Maestro's `swipe` with the same start
+        // and end reached the app as a plain tap (a recorder started in its tap mode, 2026-12-12, API 36 emulator).
+        const [x, y] = [Math.round(at[0]), Math.round(at[1])]
         try {
-          await this.run([{ swipe: { start: point, end: point, duration: p.ms } }])
+          await this.exec('adb', ['-s', this.setup.device, 'shell', `input swipe ${x} ${y} ${x} ${y} ${p.ms}`])
           return undefined
         } catch (e) {
-          return firstLine(e)
+          return `\`adb shell input swipe\` failed: ${firstLine(e)}`
         }
       }
       if (this.now() >= deadline)
