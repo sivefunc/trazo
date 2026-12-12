@@ -114,7 +114,9 @@ Phones record no URL, so without it the viewer cannot tell that a phone run reac
 file outside the repo, below): on web
 it sets the file input; on iOS and Android it adds a fresh copy of the file to the photo library,
 taps `into`, and picks the newest photo in the system picker (on Android after waiting until the
-picker shows the new photo, which can take a moment). It works in any device language:
+picker shows the new photo, which can take a moment). A video (`.mp4`, the one video Maestro's
+`addMedia` takes) goes the same way: on Android into the library's videos (Movies), and the picker
+labels it "Video taken on …". It works in any device language:
 the iOS picker is found by an id, and for the run Trazo sets the Android picker alone to English
 (Android 13 and later), then puts its language back. On Android 12 or older the device language
 must be English.

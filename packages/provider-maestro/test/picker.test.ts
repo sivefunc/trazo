@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   behind,
   labelMinute,
+  mediaFolder,
   minuteOf,
   NO_LABELS,
   nameFree,
@@ -111,6 +112,8 @@ test('the wait polls until the picker catches up, and gives up with the reason',
   const shell = async (c: string) => {
     commands.push(c)
     if (c.startsWith('getprop')) return `${ZONE}\n`
+    // The library's videos: none.
+    if (c.includes('external/video/media')) return 'No result found.'
     return library
   }
   let looks = 0
@@ -141,6 +144,7 @@ test('the wait polls until the picker catches up, and gives up with the reason',
       scanned = true
       return 'Result: Bundle[{}]'
     }
+    if (c.includes('external/video/media')) return 'No result found.'
     return c.includes('content query') && !scanned ? 'No result found.' : library
   }
   const ok = async () => screen('Photo taken on Dec 8, 2026 8:45 PM')
@@ -157,6 +161,64 @@ test('the wait polls until the picker catches up, and gives up with the reason',
   assert.equal(
     await waitForPhoto({ name: "it's.png", shell, inspect: stuck, timeout: 600 }),
     undefined,
+  )
+})
+
+// Silent if wrong: a video handed to the photo picker waited 15 s for a row in the images table that
+// never comes (Android run 20261212-173253-tb5n, chat-video), and its file was left on the device.
+test('a video goes to the library videos: the wait reads them and the picker label "Video taken on"', async () => {
+  assert.equal(mediaFolder('clip.mp4'), 'Movies')
+  assert.equal(mediaFolder('CLIP.MP4'), 'Movies')
+  assert.equal(mediaFolder('photo.jpg'), 'Pictures')
+  // The video is in the videos table only; an older photo of the same minute is in the images one.
+  const videos = rows([63, 'clip.mp4', AT, sec(AT)])
+  const images = rows([61, 'old.png', AT - 7000, sec(AT)])
+  const asked: string[] = []
+  const shell = async (c: string) => {
+    asked.push(c)
+    if (c.startsWith('getprop')) return ZONE
+    if (c.includes('external/video/media')) return videos
+    if (c.includes('external/images/media'))
+      return c.includes("'clip.mp4'") ? 'No result found.' : images
+    return ''
+  }
+  const both = async () =>
+    screen(
+      'Video taken on Dec 8, 2026 8:45 PM with duration 0:05',
+      'Photo taken on Dec 8, 2026 8:45 PM',
+    )
+  assert.equal(
+    await waitForPhoto({ name: 'clip.mp4', shell, inspect: both, timeout: 600 }),
+    undefined,
+  )
+  assert.ok(!asked.some((c) => c.includes('scan_file')), asked.join('\n'))
+  // The photo of that minute counts too: the picker shows both.
+  const oneOnly = async () => screen('Video taken on Dec 8, 2026 8:45 PM with duration 0:05')
+  assert.match(
+    (await waitForPhoto({ name: 'clip.mp4', shell, inspect: oneOnly, timeout: 600 })) ?? '',
+    /shows 1 photos taken at that minute, and the library has 2/,
+  )
+  // A video the library has not found yet is scanned where addMedia puts it: Movies.
+  const scans: string[] = []
+  const late = async (c: string) => {
+    if (c.startsWith('getprop')) return ZONE
+    if (c.includes('scan_file')) {
+      scans.push(c)
+      return 'Result: Bundle[{}]'
+    }
+    if (c.includes('external/video/media')) return scans.length > 0 ? videos : 'No result found.'
+    return 'No result found.'
+  }
+  const video = async () => screen('Video taken on Dec 8, 2026 8:45 PM with duration 0:05')
+  assert.equal(
+    await waitForPhoto({ name: 'clip.mp4', shell: late, inspect: video, timeout: 600 }),
+    undefined,
+  )
+  assert.match(scans[0] ?? '', /realpath '\/sdcard\/Movies\/clip\.mp4'/)
+  // At stop, the video and its row in the videos table.
+  assert.equal(
+    removeCommand('Movies', 'clip.mp4'),
+    `content delete --uri content://media/external/video/media --where "_data='$(realpath '/sdcard/Movies/clip.mp4')'"; rm -f '/sdcard/Movies/clip.mp4'`,
   )
 })
 

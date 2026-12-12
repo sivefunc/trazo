@@ -82,12 +82,18 @@ interface Raw {
   c?: Raw[]
 }
 
-/** The picker's photo labels on screen, in grid order: top to bottom, left to right. */
+/**
+ * The label of a photo or a video in the picker: "Photo taken on <date>", "Video taken on <date>
+ * with duration <time>" (Android's photo picker, in English).
+ */
+const TAKEN_ON = /^(?:Photo|Video|GIF|Motion photo) taken on /i
+
+/** The picker's photo and video labels on screen, in grid order: top to bottom, left to right. */
 export function pickerLabels(payload: string): string[] {
   const data = JSON.parse(payload) as { elements?: Raw | Raw[] }
   const found: { label: string; x: number; y: number }[] = []
   const walk = (n: Raw) => {
-    const label = [n.a11y, n.txt].find((t) => t !== undefined && /^Photo taken on /.test(t))
+    const label = [n.a11y, n.txt].find((t) => t !== undefined && TAKEN_ON.test(t))
     if (label !== undefined) {
       const [x = 0, y = 0] = parseBounds(n.b) ?? []
       found.push({ label, x, y })
@@ -132,20 +138,34 @@ const SAFE = /^[\w.() -]+$/
 
 type Shell = (command: string) => Promise<string>
 
-/** The library's images that match a `where` clause. */
-const query = (shell: Shell, where: string) =>
-  shell(
-    `content query --uri content://media/external/images/media --projection _id:_display_name:datetaken:date_modified --where "${where}"`,
-  ).then(parseRows)
-
 /**
- * Where a file Trazo put on an Android device is: Maestro's driver puts an `addMedia` photo in
- * Pictures, and the provider pushes any other file for the Files picker to Download. Each folder's
- * files are a table of the media library.
+ * Where a file Trazo put on an Android device is: Maestro's driver adds an `addMedia` photo to the
+ * library's images, which keep it in Pictures, and a video to its videos, in Movies (Maestro 2.13's
+ * driver inserts through `MediaStore.Images` or `MediaStore.Video`, with no folder of its own); the
+ * provider pushes any other file for the Files picker to Download. Each folder's files are a table
+ * of the media library.
  */
-export type Folder = 'Pictures' | 'Download'
-const TABLE: Record<Folder, string> = { Pictures: 'images/media', Download: 'downloads' }
-const LIBRARY: Record<Folder, string> = { Pictures: 'photo library', Download: 'media library' }
+export type Folder = 'Pictures' | 'Movies' | 'Download'
+const TABLE: Record<Folder, string> = {
+  Pictures: 'images/media',
+  Movies: 'video/media',
+  Download: 'downloads',
+}
+const LIBRARY: Record<Folder, string> = {
+  Pictures: 'photo library',
+  Movies: 'photo library',
+  Download: 'media library',
+}
+
+/** Where `addMedia` puts a file: a video (`.mp4`, the one video it takes) in Movies, a photo in Pictures. */
+export const mediaFolder = (name: string): 'Pictures' | 'Movies' =>
+  /\.mp4$/i.test(name) ? 'Movies' : 'Pictures'
+
+/** The library's photos or videos (by `folder`'s table) that match a `where` clause. */
+const query = (shell: Shell, where: string, folder: 'Pictures' | 'Movies' = 'Pictures') =>
+  shell(
+    `content query --uri content://media/external/${TABLE[folder]} --projection _id:_display_name:datetaken:date_modified --where "${where}"`,
+  ).then(parseRows)
 
 /** The scan adds the file to the library now. */
 const scan = (shell: Shell, folder: Folder, name: string) =>
@@ -255,23 +275,26 @@ export async function waitForPhoto(opts: {
   let looks = 0
   if (!SAFE.test(name)) return undefined // Trazo puts no such name on a device (`safeName`)
   const timeZone = await zoneOf(shell)
+  const folder = mediaFolder(name)
   const until = Date.now() + opts.timeout
   let why: string | undefined
   for (;;) {
-    let [added] = await query(shell, `_display_name='${name}'`)
+    let [added] = await query(shell, `_display_name='${name}'`, folder)
     if (!added) {
-      await scan(shell, 'Pictures', name)
+      await scan(shell, folder, name)
       scanned = true
-      ;[added] = await query(shell, `_display_name='${name}'`)
+      ;[added] = await query(shell, `_display_name='${name}'`, folder)
     }
     if (added) {
       // Brings the picker's copy of the library up to date; the open picker shows it as it changes.
       await shell('content call --uri content://media --method sync_providers').catch(() => '')
       const from = Math.floor(added.ms / 60_000) * 60_000
-      const photos = await query(
-        shell,
-        `(datetaken >= ${from}) OR (datetaken IS NULL AND date_modified >= ${from / 1000})`,
-      )
+      // The picker shows photos and videos together, newest first: both count.
+      const since = `(datetaken >= ${from}) OR (datetaken IS NULL AND date_modified >= ${from / 1000})`
+      const photos = [
+        ...(await query(shell, since, 'Pictures')),
+        ...(await query(shell, since, 'Movies')),
+      ]
       why = behind(pickerLabels(await inspect()), photos, name, timeZone)
       looks++
     } else why = `the photo library does not have the new photo (${name})`

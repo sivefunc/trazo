@@ -64,6 +64,7 @@ import { firstLine, Maestro, maestroBin, maestroVersion, versionSupported } from
 import { freshCopies } from './media.ts'
 import {
   type Folder,
+  mediaFolder,
   NO_LABELS,
   nameFree,
   removeCommand,
@@ -444,14 +445,15 @@ export class PhoneSession implements Session {
     } catch (e) {
       return done(e instanceof Error ? e.message : String(e))
     }
-    // Each photo the step adds stays in Pictures until `stop`, also when the step fails after it.
+    // Each photo the step adds stays in Pictures until `stop`, and each video in Movies, also when
+    // the step fails after it.
     if (this.setup.platform === 'android')
       for (const p of pieces)
         if (p.kind === 'run')
           for (const c of p.commands)
             if (typeof c === 'object' && Array.isArray(c.addMedia))
               for (const f of c.addMedia as string[])
-                this.onDevice.push({ folder: 'Pictures', name: basename(f) })
+                this.onDevice.push({ folder: mediaFolder(basename(f)), name: basename(f) })
     // Every `run` call costs a fixed time besides its commands (on iOS about 1.3 s, Maestro's crash
     // check at the end of each flow), so the step's commands go in as few calls as give the same
     // result (speed spec 3.6). A call ends only where the provider must read the screen, wait on
