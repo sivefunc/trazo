@@ -155,7 +155,7 @@ export function allowedOn(
   if (env === undefined || !config.environments) return undefined
   const e = config.environments[env]
   if (!e) return `There is no environment named \`${env}\`.`
-  if (e.default && !e.protected) return undefined
+  if ((e.default || e.allFlows) && !e.protected) return undefined
   const def = Object.values(config.environments).find((x) => x.default)?.name
   const queue: { f: Flow; via?: string }[] = [{ f: flow }]
   const seen = new Set<string>()

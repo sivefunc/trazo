@@ -342,7 +342,9 @@ trazo runs --env other-api $C   # every reading command takes --env: each enviro
 ```
 
 A flow runs on the default environment, and on another only when its file lists it
-(`environments: [other-api]`); otherwise the run stops before anything starts, exit 2. **Agents
+(`environments: [other-api]`); otherwise the run stops before anything starts, exit 2. An
+environment with `allFlows: true` (a branch's own one, never a protected one) takes every flow without
+it listing it. **Agents
 never pass a protected environment** (one marked `protected: true`, production-like): only a
 person runs those. A value an environment reads from a variable (`{ fromEnv: NAME }`) is a
 secret: the run log, the replay files and the errors show `<secret NAME>`, never the value.

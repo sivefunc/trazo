@@ -179,6 +179,13 @@ export function loadConfig(file: string): Config {
           'env-protected-default',
           `The environment \`${name}\` is protected, so it cannot be the default: a protected one runs only when \`--env\` names it.`,
         )
+      if (e.allFlows === true && e.protected === true)
+        add(
+          ['environments', name],
+          'allFlows',
+          'env-protected-all-flows',
+          `The environment \`${name}\` is protected, so it cannot take every flow: each flow that runs there lists it.`,
+        )
       for (const [i, server] of (e.servers ?? []).entries())
         if (!servers.has(server))
           add(
@@ -254,6 +261,7 @@ export function loadConfig(file: string): Config {
         name,
         default: e.default ?? false,
         protected: e.protected ?? false,
+        allFlows: e.allFlows ?? false,
         values: e.values ?? {},
         targets: {},
       }

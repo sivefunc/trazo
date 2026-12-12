@@ -435,6 +435,7 @@ const environment = {
   properties: {
     default: { type: 'boolean' },
     protected: { type: 'boolean' },
+    allFlows: { type: 'boolean' },
     servers: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
     network,
     values: {

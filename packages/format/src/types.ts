@@ -181,6 +181,8 @@ export interface EnvironmentConfig {
   name: string
   default: boolean
   protected: boolean // production-like: never the default; a flow must list it, and `--env` must name it
+  /** Every flow may run here without listing it (a branch's own environment); never on a protected one. */
+  allFlows: boolean
   servers?: string[] // names from the top `servers:`; undefined = all of them
   network?: { allow: string[] } // replaces the top `network:` for this environment's runs
   values: Record<string, ValueSource>

@@ -347,6 +347,28 @@ test("a target's openTimeout: checked, and an environment can raise it", () => {
   assert.match(low.diagnostics[0]?.message ?? '', /openTimeout/)
 })
 
+test('allFlows: read as given, false when left out, refused on a protected environment', () => {
+  const yaml = (live: string) =>
+    [
+      'targets:',
+      '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+      'environments:',
+      '  local: { default: true }',
+      '  branch: { allFlows: true }',
+      `  live: ${live}`,
+      '',
+    ].join('\n')
+  const ok = load(yaml('{ protected: true }'))
+  assert.deepEqual(ok.diagnostics, [])
+  assert.equal(ok.config?.environments?.branch?.allFlows, true)
+  assert.equal(ok.config?.environments?.local?.allFlows, false)
+  const bad = load(yaml('{ protected: true, allFlows: true }'))
+  assert.match(
+    bad.diagnostics.map((d) => d.message).join('\n'),
+    /is protected, so it cannot take every flow/,
+  )
+})
+
 /** A config with the given `speed:` YAML; its diagnostics as `line code message`, or the config. */
 function withSpeed(speed: string) {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-config-'))

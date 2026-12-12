@@ -310,6 +310,9 @@
           "protected": {
             "type": "boolean"
           },
+          "allFlows": {
+            "type": "boolean"
+          },
           "servers": {
             "type": "array",
             "items": {

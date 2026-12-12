@@ -395,7 +395,7 @@ test('settle: quick still keeps two reads a pause apart when a read is instant (
   )
 })
 
-/** A project with environments: `local` (the default), `staging` and `live` (protected). */
+/** A project with environments: `local` (the default), `staging`, `branch` (every flow) and `live` (protected). */
 function envProject(flows: Record<string, string>) {
   const dir = mkdtempSync(join(root, 'e-'))
   writeFileSync(
@@ -406,6 +406,7 @@ targets:
 environments:
   local: { default: true }
   staging: { values: { pin: { fromEnv: TRAZO_TEST_PIN } } }
+  branch: { allFlows: true }
   live: { protected: true }
 `,
   )
@@ -435,6 +436,17 @@ test('a flow runs on the default environment, and on another only when it lists 
   assert.equal(allowedOn(flow(), 'nowhere', config), 'There is no environment named `nowhere`.')
   // A config without environments: nothing to check.
   assert.equal(allowedOn(flow(), undefined, project({})), undefined)
+})
+
+test('an environment with allFlows takes every flow without it listing it', () => {
+  const config = envProject({})
+  const flow = (environments?: string[]) =>
+    ({ name: 'f', environments, steps: [] }) as unknown as Parameters<typeof allowedOn>[0]
+  assert.equal(allowedOn(flow(), 'branch', config), undefined)
+  assert.equal(allowedOn(flow(['staging']), 'branch', config), undefined)
+  // The others keep their rule.
+  assert.match(allowedOn(flow(), 'staging', config) ?? '', /does not list `staging`/)
+  assert.match(allowedOn(flow(), 'live', config) ?? '', /does not list `live`/)
 })
 
 test('a flow pulled in by `from:` or `use:` must list the environment too', () => {
