@@ -88,6 +88,27 @@ const action = {
       required: ['into', 'file'],
       additionalProperties: false,
     },
+    // Web only (the providers' capabilities): a file from the disk dropped on an element.
+    drop: {
+      type: 'object',
+      properties: { on: selector, file: { type: 'string', minLength: 1 } },
+      required: ['on', 'file'],
+      additionalProperties: false,
+    },
+    restart: { const: true },
+    link: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', minLength: 1 },
+        app: {
+          description:
+            "`app` is `closed`: the link starts the app (a link with the app running is the step's `open:`)",
+          const: 'closed',
+        },
+      },
+      required: ['path', 'app'],
+      additionalProperties: false,
+    },
     wait: {
       description:
         '`for`: a selector to wait for (and `timeout`); or `ms`: a plain pause, only for a product that waits on a clock',

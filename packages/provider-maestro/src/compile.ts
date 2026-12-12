@@ -50,6 +50,9 @@ export type Command = string | Record<string, unknown>
  * off it before the tap (`underKeyboard`).
  * `hold`: a `longPress` with `hold`, refused on both phones at run time: no way of holding reached the app as
  * a held press and a release (2026-12-12). `commands` is Maestro's `longPressOn`, 3 s, for the replay file.
+ * `cold`: `restart` and `link`, outside Maestro but for the link and the home key: the app's process
+ * ends (its data kept), then the app starts again, by its launcher or by `link`; on iOS an `openIn`
+ * piece follows a link. `commands` are Maestro's nearest, for the replay file.
  * `notify`: delivering a notification, outside Maestro (`xcrun simctl`, `adb`) but for the home
  * key and, on Android, the app's link that posts it (`link`). `tapNotification`: tapping it;
  * `commands` are Maestro's, and on Android the provider first opens the notification shade.
@@ -71,6 +74,7 @@ export type Piece =
   | { kind: 'place'; what: string; file: string; timeout: number; push?: string }
   | { kind: 'openIn'; what: string; answer: Command[]; commands: Command[] }
   | { kind: 'notify'; what: string; payload: string; app: 'background' | 'closed'; link?: string }
+  | { kind: 'cold'; what: string; link?: string; commands: Command[] }
   | { kind: 'tapNotification'; what: string; text: string; commands: Command[]; hint?: string }
 
 export const DEFAULT_TIMEOUT = 15000
@@ -193,6 +197,7 @@ function actionName(a: Action): string {
     return typeof a.swipe === 'string'
       ? `swipe ${a.swipe}`
       : `swipe ${a.swipe.direction} on ${label(a.swipe.on)}`
+  if ('link' in a) return `link ${a.link.path} (app closed)`
   return sel === undefined ? kind : `${kind} ${label(sel)}`
 }
 
@@ -498,6 +503,17 @@ function notification(a: Action, i: number, ctx: CompileContext): Piece | undefi
   return undefined
 }
 
+/** iOS, after a link: «Open in "<app>"?» answered when it shows. */
+function openIn(what: string): Piece {
+  // Copies: one shared object would go to YAML as an anchor and aliases.
+  return {
+    kind: 'openIn',
+    what,
+    answer: [structuredClone(OPEN_IN_ANSWER)],
+    commands: [structuredClone(ANSWER_OPEN_IN)],
+  }
+}
+
 function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
   const pieces: Piece[] = []
   if (step.open !== undefined) {
@@ -505,14 +521,7 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     const link = `${ctx.scheme}://${step.open.replace(/^\//, '')}`
     const what = `open ${step.open}`
     pieces.push({ kind: 'run', what, commands: [{ openLink: link }] })
-    if (ctx.platform === 'ios')
-      // Copies: one shared object would go to YAML as an anchor and aliases.
-      pieces.push({
-        kind: 'openIn',
-        what,
-        answer: [structuredClone(OPEN_IN_ANSWER)],
-        commands: [structuredClone(ANSWER_OPEN_IN)],
-      })
+    if (ctx.platform === 'ios') pieces.push(openIn(what))
   }
   for (const [i, a] of (step.do ?? []).entries()) {
     const what = `action ${i + 1}, ${actionName(a)}`
@@ -537,6 +546,22 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     const notice = notification(a, i, ctx)
     if (notice) {
       pieces.push(notice)
+      continue
+    }
+    if (typeof a === 'object' && 'drop' in a)
+      throw new Error(
+        `Action ${i + 1}: \`drop\` drags a file from the computer's disk onto a page, and a phone has no such disk; run the step on the web (\`only: [web]\`).`,
+      )
+    if (typeof a === 'object' && 'restart' in a) {
+      pieces.push({ kind: 'cold', what, commands: ['stopApp', 'launchApp'] })
+      continue
+    }
+    if (typeof a === 'object' && 'link' in a) {
+      if (!ctx.scheme)
+        throw new Error(`Action ${i + 1}: \`link\` needs the app target to have a \`scheme\`.`)
+      const link = `${ctx.scheme}://${a.link.path.replace(/^\//, '')}`
+      pieces.push({ kind: 'cold', what, link, commands: ['stopApp', { openLink: link }] })
+      if (ctx.platform === 'ios') pieces.push(openIn(what))
       continue
     }
     let commands: Command[]

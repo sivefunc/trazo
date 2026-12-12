@@ -22,6 +22,16 @@ export type Action =
   // `file` is relative to the config file. `picker`: the system picker `into` opens on a phone,
   // the photo picker (default) or the Files picker; the web has one file chooser and ignores it.
   | { upload: { into: Selector; file: string; picker?: 'photos' | 'files' } }
+  // Web only. Drags a file from the computer's disk onto `on` and drops it there, as a person drags
+  // one from the desktop; `file` as `upload` takes it. A phone has no disk to drag from.
+  | { drop: { on: Selector; file: string } }
+  // Ends the app's process and starts it again, its data kept (a cold start: signed in when the app
+  // kept its session). On the web the page closes and a new one opens at the start, same context.
+  | { restart: true }
+  // Opens a link of the app with the app closed (a cold start from the link): on a phone its process
+  // ends, then the link opens it through the target's `scheme`; on the web a new page opens at the
+  // path, same context. `path` as `open:`, which opens a link with the app running.
+  | { link: { path: string; app: 'closed' } }
   // `for` waits for a selector (timeout in ms, default 15000); `ms` is a plain pause, for a product
   // that waits on a clock (a cache that only refetches after so many seconds): prefer `for`.
   | { wait: { for: Selector; timeout?: number } | { ms: number } }
@@ -48,6 +58,9 @@ export type ActionKind =
   | 'swipe'
   | 'back'
   | 'upload'
+  | 'drop'
+  | 'restart'
+  | 'link'
   | 'wait'
   | 'open'
   | 'notify'

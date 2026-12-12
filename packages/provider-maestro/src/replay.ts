@@ -90,6 +90,13 @@ export function replayFlow(
         // The run read the screen for «Open in …?»; a file run by hand answers it with Maestro's
         // own condition, which waits up to 7 s when the alert does not show. A replay is not timed.
         else if (p.kind === 'openIn') add(...p.commands)
+        // Maestro's stopApp is `am force-stop` on Android, and its launchApp sets every permission:
+        // the run ended and started the app itself, as said where it did.
+        else if (p.kind === 'cold') {
+          cut(`${step.flow}, step ${step.index}: ${restarted(p, appId, ctx.platform, device)}`)
+          add(...p.commands)
+          cut()
+        }
         // Maestro alone cannot deliver a notification, nor open Android's shade: said where it was.
         else if (p.kind === 'notify') {
           cut(`${step.flow}, step ${step.index}: ${notified(p, appId, ctx.platform, device)}`)
@@ -185,6 +192,34 @@ function notified(
   if (platform === 'ios')
     return `here the run ${p.app === 'background' ? 'pressed the home key' : `closed the app (xcrun simctl terminate ${device} ${appId})`} and delivered a notification (xcrun simctl push ${device} ${appId} <payload file>), which Maestro cannot: this file does not deliver it.`
   return `here the run opened the app's notification link (it posts the notification), pressed the home key, waited until \`dumpsys notification\` showed it${p.app === 'closed' ? ` and ended the app's process (adb -s ${device} shell am kill ${appId}; never am force-stop, which removes its notifications)` : ''}. Maestro cannot wait for the notification: this file does not deliver it.`
+}
+
+/** What the run did for `restart` and `link`, which Maestro's commands after the comment come near. */
+function restarted(
+  p: Extract<Piece, { kind: 'cold' }>,
+  appId: string,
+  platform: CompileContext['platform'],
+  device: string,
+): string {
+  const closed =
+    platform === 'ios'
+      ? `closed the app (xcrun simctl terminate ${device} ${appId})`
+      : `pressed the home key and ended the app's process (adb -s ${device} shell am kill ${appId}; am force-stop only when that failed)`
+  const started =
+    p.link !== undefined
+      ? `opened ${p.link}`
+      : platform === 'ios'
+        ? `started it (xcrun simctl launch ${device} ${appId})`
+        : `started it (adb -s ${device} shell monkey -p ${appId} -c android.intent.category.LAUNCHER 1)`
+  const near =
+    p.link !== undefined
+      ? platform === 'android'
+        ? ' stopApp below is am force-stop, which also removes the notifications.'
+        : ''
+      : platform === 'android'
+        ? ' stopApp below is am force-stop, which also removes the notifications, and launchApp gives the app every permission, which the run did not.'
+        : ' launchApp below gives the app every permission, which the run did not.'
+  return `here the run ${closed}, its data kept, then ${started}.${near}`
 }
 
 /** What the run did for `tapNotification` besides its Maestro commands, which follow the comment. */

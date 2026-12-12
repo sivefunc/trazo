@@ -321,6 +321,52 @@
                   "required": ["into", "file"],
                   "additionalProperties": false
                 },
+                "drop": {
+                  "type": "object",
+                  "properties": {
+                    "on": {
+                      "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                      "type": ["string", "object"],
+                      "minLength": 1,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "minProperties": 1
+                    },
+                    "file": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["on", "file"],
+                  "additionalProperties": false
+                },
+                "restart": {
+                  "const": true
+                },
+                "link": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "app": {
+                      "description": "`app` is `closed`: the link starts the app (a link with the app running is the step's `open:`)",
+                      "const": "closed"
+                    }
+                  },
+                  "required": ["path", "app"],
+                  "additionalProperties": false
+                },
                 "wait": {
                   "description": "`for`: a selector to wait for (and `timeout`); or `ms`: a plain pause, only for a product that waits on a clock",
                   "oneOf": [

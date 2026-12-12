@@ -839,3 +839,100 @@ test('upload.file: next to the config, absolute or from the home folder; only a 
   assert.equal(uploadPath('/repo/e2e', '/cache/a.png'), '/cache/a.png')
   assert.equal(uploadPath('/repo/e2e', '~/cache/a.png'), join(homedir(), 'cache/a.png'))
 })
+
+test('drop, restart and link: drop is the web only and checks its file; link on a phone needs the scheme', () => {
+  const web: ProviderCaps = {
+    ...playwright,
+    actions: [...playwright.actions, 'drop', 'restart', 'link'],
+  }
+  const phones: ProviderCaps = { ...maestro, actions: [...maestro.actions, 'restart', 'link'] }
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-drop-'))
+  try {
+    writeFileSync(
+      join(dir, 'flows.config.yaml'),
+      'targets:\n  mobile: { kind: app, ios: dev.example, android: dev.example, web: http://127.0.0.1:1 }\n',
+    )
+    mkdirSync(join(dir, 'flows'))
+    writeFileSync(join(dir, 'note.pdf'), 'synthetic')
+    writeFileSync(
+      join(dir, 'flows', 'd.flow.yaml'),
+      [
+        'name: d',
+        'title: d',
+        'steps:',
+        '  - on: mobile',
+        '    only: [web]',
+        '    screen: chat',
+        '    do:',
+        '      - drop: { on: { id: chat }, file: note.pdf }',
+        '      - drop: { on: Messages, file: missing.pdf }',
+        '  - on: mobile',
+        '    screen: chat-dropped',
+        '    do:',
+        '      - drop: { on: { id: chat }, file: note.pdf }',
+        '  - on: mobile',
+        '    screen: home',
+        '    do:',
+        '      - restart: true',
+        '      - link: { path: /requests/1, app: closed }',
+        '  - on: mobile',
+        '    only: [web]',
+        '    screen: request',
+        '    do:',
+        '      - link: { path: /requests/1, app: closed }',
+        '',
+      ].join('\n'),
+    )
+    const c = loadConfig(join(dir, 'flows.config.yaml'))
+    const { flows, diagnostics } = loadFlows(c)
+    assert.deepEqual(diagnostics, [])
+    const got = validate(c, flows, { ios: phones, android: phones, web })
+    assert.deepEqual(
+      got.map((d) => [d.line, d.severity, d.code, d.message]),
+      [
+        [
+          9,
+          'error',
+          'upload-file',
+          'The file `missing.pdf` to drop does not exist next to the config.',
+        ],
+        [
+          13,
+          'error',
+          'action',
+          '`drop` is not supported by the `maestro` provider (ios, android); limit the step with `only:`.',
+        ],
+        [
+          18,
+          'error',
+          'link-scheme',
+          'On a phone `link` opens the app through its `scheme`, and the target `mobile` has none; add it, or limit the step with `only: [web]`.',
+        ],
+      ],
+    )
+    // The shape: `app` is `closed` only, `restart` is `true` only, and `drop` needs both keys.
+    writeFileSync(
+      join(dir, 'flows', 'd.flow.yaml'),
+      [
+        'name: d',
+        'title: d',
+        'steps:',
+        '  - on: mobile',
+        '    only: [web]',
+        '    screen: chat',
+        '    do:',
+        '      - link: { path: /requests/1, app: background }',
+        '      - restart: false',
+        '      - drop: { on: { id: chat } }',
+        '',
+      ].join('\n'),
+    )
+    const bad = loadFlows(loadConfig(join(dir, 'flows.config.yaml'))).diagnostics
+    assert.deepEqual(
+      bad.map((d) => d.line),
+      [8, 9, 10],
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

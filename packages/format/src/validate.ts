@@ -590,32 +590,62 @@ function checkStep(
       )
   }
 
-  if (target.kind === 'app') checkNotifications(step, target, runOn, add)
+  if (target.kind === 'app') {
+    checkNotifications(step, target, runOn, add)
+    checkLinks(step, target, runOn, add)
+  }
 
   for (const [i, action] of (step.do ?? []).entries()) {
-    if (typeof action === 'object' && 'upload' in action) {
-      const file = action.upload.file
-      // A value (`${name}`) is filled at run time: the step says then when the file is not there.
-      if (file.includes('${')) continue
-      const path = uploadPath(config.dir, file)
-      if (existsSync(path)) continue
-      // A file outside the repo may be made by a step before this one, so only a warning.
-      if (outsideFile(file))
-        add(
-          keyAt(step.at, ['do', i, 'upload', 'file']),
-          'warning',
-          'upload-file-outside',
-          `The file \`${file}\` to upload is not there yet (${path}). A file kept outside the repo must be made before this step runs: by hand, or in a backend step before it (\`run:\`).`,
-        )
-      else
-        add(
-          keyAt(step.at, ['do', i, 'upload', 'file']),
-          'error',
-          'upload-file',
-          `The file \`${file}\` to upload does not exist next to the config.`,
-        )
-    }
+    if (typeof action !== 'object') continue
+    const given =
+      'upload' in action
+        ? { kind: 'upload', file: action.upload.file }
+        : 'drop' in action
+          ? { kind: 'drop', file: action.drop.file }
+          : undefined
+    if (given === undefined) continue
+    const { kind, file } = given
+    // A value (`${name}`) is filled at run time: the step says then when the file is not there.
+    if (file.includes('${')) continue
+    const path = uploadPath(config.dir, file)
+    if (existsSync(path)) continue
+    // A file outside the repo may be made by a step before this one, so only a warning.
+    if (outsideFile(file))
+      add(
+        keyAt(step.at, ['do', i, kind, 'file']),
+        'warning',
+        'upload-file-outside',
+        `The file \`${file}\` to ${kind} is not there yet (${path}). A file kept outside the repo must be made before this step runs: by hand, or in a backend step before it (\`run:\`).`,
+      )
+    else
+      add(
+        keyAt(step.at, ['do', i, kind, 'file']),
+        'error',
+        'upload-file',
+        `The file \`${file}\` to ${kind} does not exist next to the config.`,
+      )
   }
+}
+
+/**
+ * `link` on a phone opens the app through the target's `scheme`, as `open:` does. (The web opens the
+ * path on the target's own address.)
+ */
+function checkLinks(
+  step: Step,
+  target: Config['targets'][string],
+  runOn: Platform[],
+  add: Add,
+): void {
+  if (target.scheme !== undefined || !runOn.some((p) => p !== 'web')) return
+  for (const [i, a] of (step.do ?? []).entries())
+    if (typeof a === 'object' && 'link' in a)
+      add(
+        keyAt(step.at, ['do', i]),
+        'error',
+        'link-scheme',
+        `On a phone \`link\` opens the app through its \`scheme\`, and the target \`${target.name}\` has none; add it, or limit the step with \`only: [web]\`.`,
+      )
 }
 
 /**
@@ -712,6 +742,7 @@ function selectorsOf(step: Step): Selector[] {
     else if ('swipe' in a && typeof a.swipe === 'object') out.push(a.swipe.on)
     else if ('type' in a) out.push(a.type.into)
     else if ('upload' in a) out.push(a.upload.into)
+    else if ('drop' in a) out.push(a.drop.on)
     else if ('wait' in a && 'for' in a.wait) out.push(a.wait.for)
     else if ('scroll' in a && typeof a.scroll === 'object') out.push(a.scroll.to)
   }

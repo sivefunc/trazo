@@ -81,11 +81,11 @@ export function outsideFile(file: string): boolean {
 }
 
 /**
- * The error of an `upload` whose file is not there when its step runs: the file as the step wrote it
+ * The error of an `upload` (or a `drop`, `verb`) whose file is not there when its step runs: the file as the step wrote it
  * (its values filled), and where that is. A file outside the repo also says how it comes to be.
  */
-export function missingUpload(file: string, path: string): string {
-  const said = `The file \`${file}\` to upload is not there${file === path ? '' : ` (${path})`}.`
+export function missingUpload(file: string, path: string, verb = 'upload'): string {
+  const said = `The file \`${file}\` to ${verb} is not there${file === path ? '' : ` (${path})`}.`
   return outsideFile(file)
     ? `${said} A file kept outside the repo is made before the run: make it, or run what makes it in a backend step before this one (\`run:\`).`
     : said

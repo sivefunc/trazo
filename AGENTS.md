@@ -202,6 +202,9 @@ Web:
   The still-screen wait keeps two reads at least 150 ms apart in every profile; `settle: quick` only skips what
   the read itself took (speed spec 3.4). Before, the screenshot showed the list and the saved tree did not, and
   masks come from that tree. A chart that animates its growth is not in the tree, so the wait cannot see it.
+- Playwright's `setInputFiles` hands a local Chromium the file's path, so the file never enters Node; to a browser
+  on another machine it sends the bytes, up to 50 MB. `drop` fills a file input that is never put in the
+  document: Chromium takes it, and the page sees no `change` or `input` event of it.
 - A focused password field turns on secure input, also from headless Chromium. The web provider
   sets a password field's value with the native setter and `input`/`change` events, refuses to
   tap one, and after every action takes the focus from one the page focused, failing the step.

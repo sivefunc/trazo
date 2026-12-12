@@ -10,6 +10,7 @@ import {
   type Selector,
   uploadPath,
 } from '@trazo/format'
+import { dropFiles } from './drop.ts'
 import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import {
   blurPassword,
@@ -51,7 +52,12 @@ function typed(text: string): string {
     .join(' + ')
 }
 
-function action(a: Action, configDir: string, height: number): string {
+function action(
+  a: Action,
+  configDir: string,
+  height: number,
+  join: (path: string) => string,
+): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
   if ('tap' in a) return `await tapOn(${loc(a.tap)})`
   if ('click' in a) return `await tapOn(${loc(a.click)})`
@@ -76,6 +82,10 @@ function action(a: Action, configDir: string, height: number): string {
     const file = uploadPath(configDir, a.upload.file)
     return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into)})])`
   }
+  if ('drop' in a)
+    return `await dropOn(${loc(a.drop.on)}, ${j(uploadPath(configDir, a.drop.file))})`
+  if ('restart' in a) return 'await newPage(base)'
+  if ('link' in a) return `await newPage(${j(join(a.link.path))}, 'domcontentloaded')`
   if ('wait' in a) {
     const w = a.wait
     if ('ms' in w) return `await page.waitForTimeout(${w.ms})`
@@ -164,7 +174,7 @@ export function replayScript(flows: ResolvedStep[][], setup: ReplaySetup): strin
       body.push(`await guard('Opening the page')`)
     }
     for (const [i, a] of (step.do ?? []).entries()) {
-      body.push(action(a, setup.configDir, setup.viewport.height))
+      body.push(action(a, setup.configDir, setup.viewport.height, join))
       body.push(`await guard(${j(`Action ${i + 1}`)})`)
     }
     for (const e of step.expect ?? []) if (!('status' in e)) body.push(expectation(e))
@@ -226,6 +236,22 @@ async function swipe(locator, direction) {
   await page.mouse.move(to.x, to.y, { steps: ${SWIPE_STEPS} })
   await page.mouse.up()
   await page.evaluate(() => window.getSelection()?.removeAllRanges())
+}
+const dropFiles = ${source(dropFiles)}
+// A file from the disk dropped on the element's middle, through a file input never put in the page.
+async function dropOn(locator, file) {
+  await locator.scrollIntoViewIfNeeded()
+  const box = await locator.boundingBox()
+  const input = await page.evaluateHandle(() => Object.assign(document.createElement('input'), { type: 'file' }))
+  await input.setInputFiles(file)
+  const why = await page.evaluate(dropFiles, { input, on: await locator.elementHandle(), x: box.x + box.width / 2, y: box.y + box.height / 2 })
+  if (why) throw new Error('drop ' + file + ': ' + why)
+}
+// restart and link: the page closes and a new one opens in the same context (the app's data kept).
+async function newPage(url, waitUntil = 'load') {
+  await page.close()
+  page = await context.newPage()
+  await page.goto(url, { waitUntil })
 }
 async function relaunch(permissions = []) {
   await context?.close()

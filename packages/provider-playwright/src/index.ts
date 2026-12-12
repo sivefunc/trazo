@@ -42,6 +42,7 @@ import {
   typeSecret,
   writeStorage,
 } from './locate.ts'
+import { dropFiles } from './drop.ts'
 import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import { browserPermissions } from './permissions.ts'
 import { replayScript } from './replay.ts'
@@ -72,6 +73,9 @@ export function playwrightProvider(): Provider {
           'swipe',
           'back',
           'upload',
+          'drop',
+          'restart',
+          'link',
           'wait',
           'open',
           'localStorage',
@@ -154,7 +158,8 @@ class WebSession implements Session {
 
   /** A new context; `grant`: the browser permissions the flow allows (a new context has none). */
   async open(grant: string[] = []): Promise<void> {
-    await this.context?.close()
+    await this.context?.close() // its pages with it
+    this.page = undefined
     this.context = await this.browser.newContext({
       viewport: this.viewport,
       ...(grant.length > 0 ? { permissions: grant } : {}),
@@ -167,9 +172,24 @@ class WebSession implements Session {
     // to open than a local one, while every other wait keeps the usual one.
     this.context.setDefaultNavigationTimeout(this.target.openTimeout ?? DEFAULT_TIMEOUT)
     if (this.opts.network) await this.fence(this.context, this.opts.network.allow)
-    this.page = await this.context.newPage()
-    this.page.on('console', (m) => this.remember(`console.${m.type()}: ${m.text()}`))
-    this.page.on('pageerror', (e) => this.remember(`page error: ${e.message}`))
+    await this.newPage()
+  }
+
+  /**
+   * A new page in the context, the one before closed first: `restart` and `link` start the app anew
+   * this way, with what the context keeps (cookies, localStorage, IndexedDB) and without what a page
+   * keeps (its memory, its sessionStorage), as a cold start keeps an app's data and not its process.
+   */
+  private async newPage(): Promise<Page> {
+    if (!this.context) throw new Error('The browser session is closed.')
+    const old = this.page
+    this.page = undefined
+    await old?.close()
+    const page = await this.context.newPage()
+    page.on('console', (m) => this.remember(`console.${m.type()}: ${m.text()}`))
+    page.on('pageerror', (e) => this.remember(`page error: ${e.message}`))
+    this.page = page
+    return page
   }
 
   /**
@@ -381,6 +401,45 @@ class WebSession implements Session {
         page.waitForEvent('filechooser').then((c) => c.setFiles(file)),
         into.click(),
       ]).catch(fail(`upload into ${label(a.upload.into)}`))
+    } else if ('drop' in a) {
+      const { on, file: given } = a.drop
+      const what = `drop ${given} on ${label(on)}`
+      const file = uploadPath(this.opts.configDir, given)
+      if (!existsSync(file)) throw new Error(`Action ${n}: ${missingUpload(given, file, 'drop')}`)
+      const loc = await locate(page, on)
+      await loc.scrollIntoViewIfNeeded().catch(fail(what))
+      const box = await loc.boundingBox().catch(fail(what))
+      if (!box) throw new Error(`Action ${n}, ${what}: the element has no box on the page.`)
+      const target = await loc.elementHandle().catch(fail(what))
+      // Never put in the document (drop.ts): the page sees the drag's events only.
+      const input = await page.evaluateHandle(() => {
+        const el = document.createElement('input')
+        el.type = 'file'
+        return el
+      })
+      try {
+        await input.setInputFiles(file).catch(fail(what))
+        const why = await page.evaluate(dropFiles, {
+          input,
+          on: target,
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+        })
+        if (why) throw new Error(`Action ${n}, ${what}: ${why}.`)
+      } finally {
+        await input.dispose()
+        await target.dispose()
+      }
+    } else if ('restart' in a) {
+      // A cold start that keeps the app's data: the page closes and a new one opens at the start.
+      const fresh = await this.newPage()
+      await fresh.goto(this.base).catch(fail('restart'))
+    } else if ('link' in a) {
+      // The app closed, then its link opens it: a new page at the path.
+      const fresh = await this.newPage()
+      await fresh
+        .goto(this.urlFor(a.link.path), { waitUntil: 'domcontentloaded' })
+        .catch(fail(`link ${a.link.path}`))
     } else if ('wait' in a) {
       const w = a.wait
       if ('ms' in w) await page.waitForTimeout(w.ms)

@@ -332,6 +332,66 @@ question). The permission does not carry over to the next flow.
 The replay file says, in a comment, where the run delivered or tapped a notification: Maestro alone
 cannot deliver one.
 
+### Drop a file, restart the app, a link with the app closed
+
+`drop: { on, file }` drags a file from the computer's disk onto an element and lets go, as a person
+drags one from the desktop. The element under the middle of `on` gets `dragenter` and `dragover`,
+then `drop`, with the file in `dataTransfer.files` (type `Files`). `file` is as `upload` takes it:
+relative to the config, absolute, `~/…` or a value. Web only: a phone has no disk to drag from, so
+`validate` refuses a step that can run on one; give it `only: [web]`. The step fails when the page
+takes no drop there (its `dragover` did not call `preventDefault`, so a browser would not drop; the
+page gets `dragleave` instead) and when another element covers the middle of `on`.
+
+```yaml
+- on: mobile
+  only: [web]
+  screen: chat-with-file
+  do:
+    - drop: { on: { id: chat-messages }, file: fixtures/contract.pdf }
+  landmarks: ['contract.pdf']
+```
+
+The file reaches the page through a file input of Trazo's that is never put in the document:
+Chromium gets the file's path and reads it from the disk, so a 150 MB file is never loaded into
+Trazo's process, and the page sees no `change` or `input` event of that input. (Playwright sends the
+bytes instead, up to 50 MB, only to a browser on another machine; Trazo's runs on this one.)
+
+`restart: true` ends the app's process and starts it again with its data kept: a cold start, as when
+a person swipes the app away and opens it again. The step's `screen:` and `landmarks:`, or the next
+step, check where it starts (signed in, or back at the sign-in). It clears nothing and changes no
+permission: the flow's start did that.
+
+- **iOS:** `xcrun simctl terminate`, then `xcrun simctl launch`.
+- **Android:** the home key, then `am kill` until the process is gone (sent again every 250 ms; after
+  5 s `am force-stop`, which also removes the app's notifications, said in the run log), then the
+  launcher (`monkey -p <app> -c android.intent.category.LAUNCHER 1`), waiting up to 5 s for its
+  process.
+- **Web:** the page closes and a new one opens at the app's address, in the same browser context:
+  cookies, localStorage and IndexedDB stay; sessionStorage and the page's memory go, as a process's
+  memory does.
+
+Maestro's `launchApp` is not used: it sets every permission (all `allow` when given none), and the
+app would lose the flow's `permissions:` and what it was answered since.
+
+`link: { path, app: closed }` opens a link of the app with the app closed: the process ends as for
+`restart`, then the link starts it, through the target's `scheme` as `open:` (`validate` says when a
+phone step's target has none). On iOS «Open in "<app>"?» is answered when it shows, as for `open:`.
+On the web a new page opens at the path, in the same context. `closed` is the only value: a link
+with the app running is the step's `open:`.
+
+```yaml
+- on: mobile
+  screen: request-from-link
+  route: /requests/[id]
+  do:
+    - link: { path: '/requests/${requestId}', app: closed }
+  landmarks: [{ id: request-status }]
+```
+
+The phone's replay file runs Maestro's nearest commands (`stopApp`, then `launchApp` or `openLink`)
+under a comment that says what the run did instead; the web's replay does what the run did. Both are
+checked in tests with a fake device only: neither ran on a simulator or an emulator yet (2026-12-12).
+
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
 trazo validate examples/requests/flows/requests/new-request.flow.yaml $C

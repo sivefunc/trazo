@@ -110,6 +110,8 @@ export function maestroProvider(): Provider {
           'upload',
           'wait',
           'open',
+          'restart',
+          'link',
           'notify',
           'tapNotification',
         ],
@@ -264,6 +266,14 @@ export const POST_WAIT_MS = 10000
 export const REOPEN_AFTER_MS = 8000
 /** How long `notify` with `app: closed` waits on Android for the app's process to die, in ms. */
 export const KILL_WAIT_MS = 3000
+/**
+ * `restart` and `link` on Android: how long `am kill` is sent again while the app's process lives, in
+ * ms. Right after the home key the app may not count as in the background yet, and `am kill` ends only
+ * a process that does; after this, `am force-stop` ends it (said in the run log).
+ */
+export const CLOSE_WAIT_MS = 5000
+/** `restart` on Android: how long the app's process may take to show up after its launch, in ms. */
+export const START_WAIT_MS = 5000
 /** How often the device is asked meanwhile, in ms. */
 export const DEVICE_POLL_MS = 250
 
@@ -564,6 +574,9 @@ export class PhoneSession implements Session {
         }
         const why = await this.hold(p)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+      } else if (p.kind === 'cold') {
+        const why = await this.cold(p)
+        if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else if (p.kind === 'notify') {
         const why = await this.notify(p)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
@@ -637,6 +650,85 @@ export class PhoneSession implements Session {
       return `${capital(p.what)}: not found by id or by text: ${firstLine(e2)}`
     }
     this.markText(step, i)
+    return undefined
+  }
+
+  /**
+   * `restart` and `link`: the app's process ends with its data kept, as when a person swipes it away
+   * or the system reclaims it, then the app starts again: by its launcher, or by the link (on iOS
+   * the `openIn` piece after it answers «Open in …?»). Returns why not, or undefined.
+   * - iOS: `xcrun simctl terminate`, then `xcrun simctl launch` or Maestro's `openLink`.
+   * - Android: the home key, then `am kill` until the process is gone (`am force-stop` after
+   *   `CLOSE_WAIT_MS`, said in the run log), then the launcher's intent (`monkey`) or `openLink`.
+   * Maestro's `launchApp` is not used: it sets every permission (`all: allow` when given none), and
+   * the app would lose what the flow's start and its own questions gave it.
+   */
+  private async cold(p: Extract<Piece, { kind: 'cold' }>): Promise<string | undefined> {
+    const { platform, device, appId } = this.setup
+    this.typing = false // the app starts again, with no keyboard up
+    const shell = (command: string) => this.exec('adb', ['-s', device, 'shell', command])
+    const pid = async () => (await shell(`pidof ${appId} || true`).catch(() => '?')).trim()
+    if (platform === 'ios') {
+      const failed = await this.exec('xcrun', ['simctl', 'terminate', device, appId]).then(
+        () => undefined,
+        (e: unknown) =>
+          // Not running is closed already.
+          /found nothing to terminate/i.test(String(e))
+            ? undefined
+            : `\`xcrun simctl terminate\` failed: ${firstLine(e)}`,
+      )
+      if (failed) return failed
+    } else {
+      try {
+        await this.run([{ pressKey: 'home' }])
+      } catch (e) {
+        return `the home key: ${firstLine(e)}`
+      }
+      const until = this.now() + CLOSE_WAIT_MS
+      for (;;) {
+        await shell(`am kill ${appId}`).catch(() => {})
+        const left = await pid()
+        if (left === '') break
+        if (this.now() >= until) {
+          this.setup.log(
+            `${appId} was still running ${CLOSE_WAIT_MS / 1000} s after \`am kill\` (pid ${left}); ended with \`am force-stop\`, which also removes its notifications`,
+          )
+          await shell(`am force-stop ${appId}`).catch(() => {})
+          const still = await pid()
+          if (still !== '')
+            return `${appId} was still running after \`am kill\` and \`am force-stop\` (pid ${still}), so the app is not closed.`
+          break
+        }
+        await this.sleep(DEVICE_POLL_MS)
+      }
+    }
+    if (p.link !== undefined) {
+      try {
+        await this.run([{ openLink: p.link }])
+      } catch (e) {
+        return `opening ${p.link}: ${firstLine(e)}`
+      }
+    } else if (platform === 'ios') {
+      try {
+        await this.exec('xcrun', ['simctl', 'launch', device, appId])
+      } catch (e) {
+        return `\`xcrun simctl launch\` failed: ${firstLine(e)}`
+      }
+    } else {
+      try {
+        await shell(`monkey -p ${appId} -c android.intent.category.LAUNCHER 1`)
+      } catch (e) {
+        return `launching ${appId} (\`monkey -p ${appId} -c android.intent.category.LAUNCHER 1\`) failed: ${firstLine(e)}`
+      }
+      const until = this.now() + START_WAIT_MS
+      while ((await pid()) === '') {
+        if (this.now() >= until)
+          return `${appId} had no process ${START_WAIT_MS / 1000} s after its launch.`
+        await this.sleep(DEVICE_POLL_MS)
+      }
+    }
+    // A new start can bring the device's own status bar back, as a relaunch does.
+    await this.setup.prep.again()
     return undefined
   }
 
