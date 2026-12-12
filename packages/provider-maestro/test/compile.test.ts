@@ -460,6 +460,26 @@ test('longPress holds the element; with { id, text } its fallback holds the text
   ])
 })
 
+// Silent if wrong: a hold shorter than the flow asks for ends a recording before its minimum.
+test('longPress with hold is a hold piece; the replay file holds with longPressOn and says so', () => {
+  const s = step({ do: [{ longPress: { on: { id: 'record' }, hold: 1500 } }] })
+  assert.deepEqual(compileStep(s, android), [
+    {
+      kind: 'hold',
+      what: 'action 1, longPress #record for 1500 ms',
+      of: { id: 'record' },
+      ms: 1500,
+      timeout: 15000,
+      commands: [{ longPressOn: { id: 'record' } }],
+    },
+  ])
+  const yaml = replayFlow('dev.example', [[s]], android)
+  assert.match(
+    yaml,
+    /# x, step 1: here the run held #record for 1500 ms .*longPressOn, 3 s\.\n- longPressOn:\n {4}id: record\n/,
+  )
+})
+
 test('a swipe on an element starts from it; a bare swipe stays a screen swipe', () => {
   assert.deepEqual(
     commands(

@@ -132,7 +132,12 @@ numbered: `addMedia` would add a second photo by the name. A photo picked with t
 photo there, not a name.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
-long-press handler. `swipe` takes a direction (the whole screen) or
+long-press handler. For a handler that measures how long it was held (a recorder that starts on a
+long press and stops on release), `longPress: { on: <selector>, hold: <ms> }` holds it that long
+(1 to 60000): the web keeps the mouse button down `hold` ms; a phone reads the screen until it
+shows the element and swipes from its middle to its middle in `hold` ms. Count the handler's
+delay and the app's own start in `hold`: a recorder that starts 350 ms into the press and needs
+2 s of sound wants more than 2350. `swipe` takes a direction (the whole screen) or
 `{ on: <selector>, direction }`, which starts on the element's center and ends at 90 % (right,
 down) or 10 % (left, up) of the screen, as Maestro does on a phone. So an element near the right
 edge moves little to the right: swipe a left-aligned or full-width element right.

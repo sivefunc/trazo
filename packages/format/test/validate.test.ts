@@ -515,6 +515,49 @@ test('longPress and swipe on an element parse; a swipe on an element needs its d
   }
 })
 
+test('longPress with hold parses; hold needs on, on needs hold, and the selector goes in on', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trazo-hold-'))
+  try {
+    writeFileSync(
+      join(dir, 'flows.config.yaml'),
+      'targets:\n  mobile: { kind: app, web: http://127.0.0.1:1 }\n',
+    )
+    mkdirSync(join(dir, 'flows'))
+    writeFileSync(
+      join(dir, 'flows', 'h.flow.yaml'),
+      [
+        'name: h',
+        'title: h',
+        'steps:',
+        '  - on: mobile',
+        '    screen: a',
+        '    do:',
+        '      - longPress: { on: { id: record }, hold: 1500 }',
+        '      - longPress: { on: Record }',
+        '      - longPress: { id: record, hold: 1500 }',
+        '      - longPress: { on: Record, hold: 0 }',
+        '',
+      ].join('\n'),
+    )
+    const c = loadConfig(join(dir, 'flows.config.yaml'))
+    const { diagnostics } = loadFlows(c)
+    assert.deepEqual(
+      diagnostics.map((d) => [d.line, d.message]),
+      [
+        [8, 'Step 1, action 2, `longPress` is missing `hold`.'],
+        [9, 'Step 1, action 3, `longPress` is missing `on`.'],
+        [
+          9,
+          'The key `id` in step 1, action 3, `longPress` is not allowed: with `hold`, the selector goes in `on`.',
+        ],
+        [10, 'Step 1, action 4, `longPress`, `hold` must be at least 1.'],
+      ],
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('capture: false refuses what reads the screen after the step; visible and notVisible stay', () => {
   assert.deepEqual(
     of('capture-false').map((d) => [d.line, d.code, d.message]),

@@ -306,3 +306,32 @@ test('a tap in the step after typing is checked too, until a relaunch', async ()
   await relaunched.s.relaunch()
   assert.equal((await relaunched.s.step(tap, {})).ok, true)
 })
+
+// Silent if wrong: held off the element, or shorter, a recorder that starts on a long press and
+// stops on release records nothing, or too little, with every command green.
+test('longPress with hold swipes from the middle of the element to its middle, for hold ms', async () => {
+  const hold = (on: string) => steps({ longPress: { on: { id: on }, hold: 1500 } })
+  const shown = session(async () => screen([{ rid: 'record', b: '[100,200][300,400]' }]))
+  assert.equal((await shown.s.step(hold('record'), {})).ok, true)
+  assert.deepEqual(shown.sent.map(commandsOf), [
+    [{ swipe: { start: '200, 300', end: '200, 300', duration: 1500 } }],
+  ])
+
+  // Never on the screen: the step fails after the usual timeout, with nothing sent.
+  let clock = 0
+  const absent = session(
+    async () => screen([{ rid: 'other', b: '[0,0][10,10]' }]),
+    undefined,
+    () => clock,
+    async (ms) => {
+      clock += ms
+    },
+  )
+  const r = await absent.s.step(hold('record'), {})
+  assert.equal(r.ok, false)
+  assert.equal(
+    r.ok ? '' : r.error,
+    'Action 1, longPress #record for 1500 ms: #record was not on the screen after 15 s.',
+  )
+  assert.deepEqual(absent.sent, [])
+})

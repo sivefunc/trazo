@@ -15,6 +15,7 @@ import {
   eraseText,
   flowYaml,
   isPhoto,
+  label,
   launchApp,
   type Piece,
 } from './compile.ts'
@@ -67,6 +68,15 @@ export function replayFlow(
         // Putting the file in On My iPhone (iOS) or in Download (Android) is said at the top;
         // Android's wait for the library needs `adb`, and the pick waits for the file instead.
         else if (p.kind === 'place') continue
+        // The run held the element's middle for `hold` ms, found by reading the screen; Maestro alone
+        // holds an element only with `longPressOn`, 3 s.
+        else if (p.kind === 'hold') {
+          cut(
+            `${step.flow}, step ${step.index}: here the run held ${label(p.of)} for ${p.ms} ms (a swipe from its middle to its middle, found by reading the screen); this file holds it with longPressOn, 3 s.`,
+          )
+          add(...p.commands)
+          cut()
+        }
         // The run erased what the tree showed in the field; a file run by hand cannot read it.
         else if (p.kind === 'erase') add(eraseText(ERASE_CHARACTERS))
         // The run read the screen for «Open in …?»; a file run by hand answers it with Maestro's

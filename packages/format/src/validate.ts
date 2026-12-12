@@ -8,6 +8,7 @@ import type {
   Config,
   Diagnostic,
   Flow,
+  LongPress,
   Platform,
   ProviderCaps,
   ResolvedStep,
@@ -19,6 +20,11 @@ import type {
 export function actionKind(action: Action): ActionKind {
   if (action === 'back') return 'back'
   return Object.keys(action)[0] as ActionKind
+}
+
+/** What a `longPress` holds, and for how long in ms when the flow says. */
+export function held(press: LongPress): { on: Selector; hold?: number } {
+  return typeof press === 'object' && 'on' in press ? press : { on: press }
 }
 
 /** The selector kinds a selector needs: `{ id, text }` needs both, for its fallback. */
@@ -662,7 +668,7 @@ function selectorsOf(step: Step): Selector[] {
     if (a === 'back') continue
     if ('tap' in a) out.push(a.tap)
     else if ('click' in a) out.push(a.click)
-    else if ('longPress' in a) out.push(a.longPress)
+    else if ('longPress' in a) out.push(held(a.longPress).on)
     else if ('swipe' in a && typeof a.swipe === 'object') out.push(a.swipe.on)
     else if ('type' in a) out.push(a.type.into)
     else if ('upload' in a) out.push(a.upload.into)

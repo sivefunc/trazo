@@ -43,7 +43,30 @@ const action = {
       required: ['to'],
       additionalProperties: false,
     },
-    longPress: selector,
+    // A selector, held as long as the provider holds; or `{ on, hold }`, held `hold` ms.
+    longPress: {
+      description:
+        'a long press is a selector, or `{ on: selector, hold: ms }` to hold the element that long',
+      type: ['string', 'object'],
+      minLength: 1,
+      properties: {
+        id: { type: 'string', minLength: 1 },
+        text: { type: 'string', minLength: 1 },
+        on: selector,
+        hold: { type: 'integer', minimum: 1, maximum: 60000 },
+      },
+      additionalProperties: false,
+      minProperties: 1,
+      if: { type: 'object', anyOf: [{ required: ['on'] }, { required: ['hold'] }] },
+      // biome-ignore lint/suspicious/noThenProperty: `then` is a JSON Schema keyword here.
+      then: {
+        required: ['on', 'hold'],
+        propertyNames: {
+          description: 'with `hold`, the selector goes in `on`',
+          enum: ['on', 'hold'],
+        },
+      },
+    },
     swipe: {
       description:
         'a swipe is `left`, `right`, `up`, `down`, or `{ on: selector, direction }` to start on an element',

@@ -25,6 +25,7 @@ export type {
   Expect,
   Flow,
   FlowPermissions,
+  LongPress,
   MaskItem,
   MatchedStatus,
   PermissionName,
@@ -42,4 +43,4 @@ export type {
   TargetConfig,
   ValueSource,
 } from './types.ts'
-export { actionKind, isJsonObject, selectorKinds, validate, valuesUsed } from './validate.ts'
+export { actionKind, held, isJsonObject, selectorKinds, validate, valuesUsed } from './validate.ts'

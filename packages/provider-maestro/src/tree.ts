@@ -207,3 +207,26 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
   const y = target[1] + target[3] / 2
   return x >= left && x < right && y >= top && y < bottom
 }
+
+/**
+ * The middle of the element `sel` names, in the tree's units (Android pixels, iOS points: the ones
+ * Maestro's `swipe` takes for `start` and `end`). An `{ id, text }` selector is found by the id,
+ * else by the text; a text matches the whole value, any case, as a flow's text does. Undefined
+ * when the screen shows no such element with bounds.
+ */
+export function centerOf(payload: string | Payload, sel: Selector): [number, number] | undefined {
+  const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
+  const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
+  let byId: Box | undefined
+  let byText: Box | undefined
+  const walk = (r: Raw) => {
+    const box = parseBounds(r.b)
+    if (box && id !== undefined && byId === undefined && r.rid?.trim() === id) byId = box
+    if (box && text !== undefined && byText === undefined)
+      if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
+    for (const c of r.c ?? []) walk(c)
+  }
+  for (const e of parse(payload).elements) walk(e)
+  const box = byId ?? byText
+  return box ? [Math.round(box[0] + box[2] / 2), Math.round(box[1] + box[3] / 2)] : undefined
+}

@@ -3,14 +3,15 @@
 
 import { createRequire } from 'node:module'
 import { resolve as resolvePath } from 'node:path'
-import type {
-  Action,
-  FlowPermissions,
-  Platform,
-  ResolvedStep,
-  ScreenExpect,
-  Selector,
-  TargetConfig,
+import {
+  type Action,
+  type FlowPermissions,
+  held,
+  type Platform,
+  type ResolvedStep,
+  type ScreenExpect,
+  type Selector,
+  type TargetConfig,
 } from '@trazo/format'
 import type {
   ElementNode,
@@ -302,12 +303,13 @@ class WebSession implements Session {
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await loc.click().catch(fail(`tap ${label(sel)}`))
     } else if ('longPress' in a) {
-      // No long-press method: the button is held down (`HOLD_MS`).
-      const what = `long press ${label(a.longPress)}`
-      const loc = await locate(page, a.longPress)
+      // No long-press method: the button is held down (`HOLD_MS`, or the flow's `hold`).
+      const { on, hold = HOLD_MS } = held(a.longPress)
+      const what = `long press ${label(on)}`
+      const loc = await locate(page, on)
       if (await loc.evaluate(isPassword).catch(fail(what)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
-      await loc.click({ delay: HOLD_MS }).catch(fail(what))
+      await loc.click({ delay: hold }).catch(fail(what))
     } else if ('swipe' in a) {
       // From the element's center, or the viewport's for a bare direction, to Maestro's end point.
       const on = typeof a.swipe === 'object' ? a.swipe.on : undefined

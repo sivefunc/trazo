@@ -5,6 +5,7 @@ import { basename, extname, resolve as resolvePath } from 'node:path'
 import {
   type Action,
   type FlowPermissions,
+  held,
   isJsonObject,
   type PermissionName,
   type PermissionValue,
@@ -46,6 +47,10 @@ export type Command = string | Record<string, unknown>
  * `touches`: the element an action's tap lands on (`tap`, `click`, `longPress`, the field of a
  * `type`, the element a `swipe` starts on). After typing, the provider waits until the keyboard is
  * off it before the tap (`underKeyboard`).
+ * `hold`: a `longPress` with `hold`, which Maestro has no command for: the provider reads the
+ * screen until it shows `of`, then swipes from its middle to its middle in `ms` (Android's
+ * `input swipe x y x y ms`, the same gesture as Maestro's `longPressOn`; on iOS the runner's press,
+ * held still). `commands` is Maestro's `longPressOn`, 3 s, for the replay file.
  * `notify`: delivering a notification, outside Maestro (`xcrun simctl`, `adb`) but for the home
  * key and, on Android, the app's link that posts it (`link`). `tapNotification`: tapping it;
  * `commands` are Maestro's, and on Android the provider first opens the notification shade.
@@ -63,6 +68,7 @@ export type Piece =
   | { kind: 'read'; what: string; of: Selector; equals: string; timeout: number }
   | { kind: 'picker'; what: string; file: string; timeout: number; hint: string }
   | { kind: 'erase'; what: string; of: Selector }
+  | { kind: 'hold'; what: string; of: Selector; ms: number; timeout: number; commands: Command[] }
   | { kind: 'place'; what: string; file: string; timeout: number; push?: string }
   | { kind: 'openIn'; what: string; answer: Command[]; commands: Command[] }
   | { kind: 'notify'; what: string; payload: string; app: 'background' | 'closed'; link?: string }
@@ -133,7 +139,7 @@ function action(a: Action, ctx: CompileContext, useText: boolean): Command[] {
       return [{ scrollUntilVisible: { element: s(a.scroll.to), direction: 'DOWN' } }]
     return a.scroll === 'down' ? ['scroll'] : [{ swipe: { direction: 'DOWN' } }]
   }
-  if ('longPress' in a) return [{ longPressOn: s(a.longPress) }]
+  if ('longPress' in a) return [{ longPressOn: s(held(a.longPress).on) }]
   if ('swipe' in a) {
     if (typeof a.swipe === 'string') return [{ swipe: { direction: a.swipe.toUpperCase() } }]
     // From the element's center to 90 % or 10 % of the screen (Maestro 2.13, AndroidDriver.kt and
@@ -161,7 +167,7 @@ function actionSelector(a: Action): Selector | undefined {
   if ('swipe' in a) return typeof a.swipe === 'object' ? a.swipe.on : undefined
   if ('tap' in a) return a.tap
   if ('click' in a) return a.click
-  if ('longPress' in a) return a.longPress
+  if ('longPress' in a) return held(a.longPress).on
   if ('type' in a) return a.type.into
   if ('upload' in a) return a.upload.into
   if ('wait' in a) return 'for' in a.wait ? a.wait.for : undefined
@@ -180,6 +186,10 @@ function actionName(a: Action): string {
   const kind = Object.keys(a)[0] ?? ''
   const sel = actionSelector(a)
   if ('scroll' in a && typeof a.scroll === 'string') return `scroll ${a.scroll}`
+  if ('longPress' in a) {
+    const { on, hold } = held(a.longPress)
+    return `longPress ${label(on)}${hold === undefined ? '' : ` for ${hold} ms`}`
+  }
   if ('swipe' in a)
     return typeof a.swipe === 'string'
       ? `swipe ${a.swipe}`
@@ -510,6 +520,20 @@ function compilePieces(step: ResolvedStep, ctx: CompileContext): Piece[] {
     if (typeof a === 'object' && 'upload' in a) {
       pieces.push(...upload(a, what, ctx))
       continue
+    }
+    if (typeof a === 'object' && 'longPress' in a) {
+      const { on, hold } = held(a.longPress)
+      if (hold !== undefined) {
+        pieces.push({
+          kind: 'hold',
+          what,
+          of: on,
+          ms: hold,
+          timeout: DEFAULT_TIMEOUT,
+          commands: [{ longPressOn: selector(on) }],
+        })
+        continue
+      }
     }
     const notice = notification(a, i, ctx)
     if (notice) {

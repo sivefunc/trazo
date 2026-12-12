@@ -196,7 +196,7 @@
                   "additionalProperties": false
                 },
                 "longPress": {
-                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "description": "a long press is a selector, or `{ on: selector, hold: ms }` to hold the element that long",
                   "type": ["string", "object"],
                   "minLength": 1,
                   "properties": {
@@ -207,10 +207,50 @@
                     "text": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "on": {
+                      "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                      "type": ["string", "object"],
+                      "minLength": 1,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false,
+                      "minProperties": 1
+                    },
+                    "hold": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60000
                     }
                   },
                   "additionalProperties": false,
-                  "minProperties": 1
+                  "minProperties": 1,
+                  "if": {
+                    "type": "object",
+                    "anyOf": [
+                      {
+                        "required": ["on"]
+                      },
+                      {
+                        "required": ["hold"]
+                      }
+                    ]
+                  },
+                  "then": {
+                    "required": ["on", "hold"],
+                    "propertyNames": {
+                      "description": "with `hold`, the selector goes in `on`",
+                      "enum": ["on", "hold"]
+                    }
+                  }
                 },
                 "swipe": {
                   "description": "a swipe is `left`, `right`, `up`, `down`, or `{ on: selector, direction }` to start on an element",

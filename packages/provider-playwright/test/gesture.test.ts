@@ -27,6 +27,7 @@ test('the replay script holds through the password rule and swipes with the same
       at,
       do: [
         { longPress: { id: 'row-1' } },
+        { longPress: { on: { id: 'record' }, hold: 4000 } },
         { swipe: { on: { id: 'message-4' }, direction: 'right' } },
         { swipe: 'left' },
         { swipe: 'up' },
@@ -42,6 +43,8 @@ test('the replay script holds through the password rule and swipes with the same
   })
   const body = script.slice(script.indexOf('\ntry {'))
   assert.match(body, /await tapOn\(byId\("row-1"\), 1000\)/)
+  // `hold` is how long the button stays down: a recorder measures it.
+  assert.match(body, /await tapOn\(byId\("record"\), 4000\)/)
   assert.match(body, /await swipe\(byId\("message-4"\), "right"\)/)
   assert.match(body, /await swipe\(null, "left"\)/)
   // A mouse drag selects the text it crosses; the swipe clears it, so the capture shows no selection.

@@ -64,7 +64,7 @@ import {
 } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
-import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
+import { centerOf, eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -208,6 +208,9 @@ const SCREEN_MS = 1000
  */
 export const KEYBOARD_WAIT_MS = 5000
 export const KEYBOARD_READ_MS = 250
+
+/** How often `longPress` with `hold` reads the screen while its element is not there yet, in ms. */
+export const HOLD_READ_MS = 500
 
 /**
  * How long, after `openLink` on iOS, the screen is looked at for «Open in "<app>"?», in ms: what a
@@ -436,7 +439,7 @@ export class PhoneSession implements Session {
       if (count > 0) batch.push({ what: p.what, commands: [eraseText(count)] })
     }
     /** Waits until the keyboard is off the element `sel` names; returns why it never was. */
-    const offKeyboard = async (p: Extract<Piece, { kind: 'run' }>, sel: Selector) => {
+    const offKeyboard = async (p: { what: string }, sel: Selector) => {
       this.typing = false
       const seen = await look()
       if ('failed' in seen) return seen.failed
@@ -517,6 +520,13 @@ export class PhoneSession implements Session {
       } else if (p.kind === 'place') {
         const why = await this.place(p.file, p.timeout, p.push)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
+      } else if (p.kind === 'hold') {
+        if (this.typing) {
+          const failed = await offKeyboard(p, p.of)
+          if (failed) return done(failed)
+        }
+        const why = await this.hold(p)
+        if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
       } else if (p.kind === 'notify') {
         const why = await this.notify(p)
         if (why !== undefined) return done(`${capital(p.what)}: ${why}`)
@@ -551,6 +561,34 @@ export class PhoneSession implements Session {
     }
     const failed = await flush()
     return done(failed)
+  }
+
+  /**
+   * `longPress` with `hold`: reads the screen until it shows the element (up to `timeout`), then
+   * swipes from its middle to its middle in `ms`. Maestro has no long press with a duration, and
+   * its `swipe` takes points, not an element, for a start and an end. Returns why it failed.
+   */
+  private async hold(p: Extract<Piece, { kind: 'hold' }>): Promise<string | undefined> {
+    const deadline = this.now() + p.timeout
+    for (;;) {
+      const raw = await this.m.inspect().catch(() => null)
+      this.screen = raw === null ? undefined : { raw, at: this.now() }
+      const at = readable(raw, (r) => centerOf(r, p.of))
+      if (at !== undefined) {
+        const point = `${at[0]}, ${at[1]}`
+        try {
+          await this.run([{ swipe: { start: point, end: point, duration: p.ms } }])
+          return undefined
+        } catch (e) {
+          return firstLine(e)
+        }
+      }
+      if (this.now() >= deadline)
+        return raw === null
+          ? `the screen could not be read, so Trazo did not know where ${label(p.of)} is.`
+          : `${label(p.of)} was not on the screen after ${p.timeout / 1000} s.`
+      await this.sleep(HOLD_READ_MS)
+    }
   }
 
   /**

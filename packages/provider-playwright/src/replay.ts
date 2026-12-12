@@ -3,7 +3,13 @@
 // values already filled in.
 
 import { resolve as resolvePath } from 'node:path'
-import type { Action, ResolvedStep, ScreenExpect, Selector } from '@trazo/format'
+import {
+  type Action,
+  held,
+  type ResolvedStep,
+  type ScreenExpect,
+  type Selector,
+} from '@trazo/format'
 import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import {
   blurPassword,
@@ -49,7 +55,10 @@ function action(a: Action, configDir: string, height: number): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
   if ('tap' in a) return `await tapOn(${loc(a.tap)})`
   if ('click' in a) return `await tapOn(${loc(a.click)})`
-  if ('longPress' in a) return `await tapOn(${loc(a.longPress)}, ${HOLD_MS})`
+  if ('longPress' in a) {
+    const { on, hold = HOLD_MS } = held(a.longPress)
+    return `await tapOn(${loc(on)}, ${hold})`
+  }
   if ('swipe' in a) {
     if (typeof a.swipe === 'object')
       return `await swipe(${loc(a.swipe.on)}, ${j(a.swipe.direction)})`

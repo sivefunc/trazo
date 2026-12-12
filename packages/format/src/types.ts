@@ -11,8 +11,9 @@ export type Action =
   | { click: Selector } // same action; `click` reads better on sites
   | { type: { into: Selector; text: string } } // replaces the field's content
   | { scroll: { to: Selector } | 'down' | 'up' }
-  // Held long enough for any long-press handler (Maestro holds 3 s, the web 1 s).
-  | { longPress: Selector }
+  // Held long enough for any long-press handler (Maestro holds 3 s, the web 1 s); `{ on, hold }`
+  // holds `on` for `hold` ms, for a handler that measures how long it was held (a recorder).
+  | { longPress: LongPress }
   // A bare direction swipes the screen; `{ on, direction }` starts on that element's center and
   // ends at 90 % (right, down) or 10 % (left, up) of the screen, as Maestro does.
   | { swipe: Direction | { on: Selector; direction: Direction } }
@@ -35,6 +36,8 @@ export type Action =
   | { tapNotification: string }
 
 export type Direction = 'left' | 'right' | 'up' | 'down'
+
+export type LongPress = Selector | { on: Selector; hold: number }
 
 export type ActionKind =
   | 'tap'
