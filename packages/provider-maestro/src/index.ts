@@ -275,6 +275,13 @@ export const KILL_WAIT_MS = 3000
 export const CLOSE_WAIT_MS = 5000
 /** `restart` on Android: how long the app's process may take to show up after its launch, in ms. */
 export const START_WAIT_MS = 5000
+/**
+ * `link` with `app: closed` on Android: how long after the app's process is gone the link is opened, in ms.
+ * Opened 73 ms after `am kill`, the link never reached the app (it started with no link at all: the
+ * activity was still being torn down, 2026-12-12); a person's link comes long after the system ended the
+ * app. With the pause the run sees what a person would.
+ */
+export const LINK_AFTER_CLOSE_MS = 1500
 /** How often the device is asked meanwhile, in ms. */
 export const DEVICE_POLL_MS = 250
 
@@ -705,6 +712,7 @@ export class PhoneSession implements Session {
       }
     }
     if (p.link !== undefined) {
+      if (platform === 'android') await this.sleep(LINK_AFTER_CLOSE_MS)
       try {
         await this.run([{ openLink: p.link }])
       } catch (e) {

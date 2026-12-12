@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Action, ResolvedStep, TargetConfig } from '@trazo/format'
 import { parse } from 'yaml'
-import { CLOSE_WAIT_MS, PhoneSession, START_WAIT_MS } from '../src/index.ts'
+import { CLOSE_WAIT_MS, LINK_AFTER_CLOSE_MS, PhoneSession, START_WAIT_MS } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
@@ -143,8 +143,8 @@ test('Android restart: home, am kill until the process is gone, the launcher, wa
   assert.equal(prepared(), 1)
 })
 
-test('Android link with the app closed: the process ends before the link opens it', async () => {
-  const { s, events } = session('android')
+test('Android link with the app closed: the process ends, a pause, then the link opens it', async () => {
+  const { s, events, clock } = session('android')
   const r = await s.step(step({ link: { path: 'requests/7', app: 'closed' } }), {})
   assert.equal(r.ok, true, r.error)
   assert.deepEqual(events, [
@@ -153,6 +153,8 @@ test('Android link with the app closed: the process ends before the link opens i
     'adb -s EMU-1 shell pidof dev.example || true',
     'maestro [{"openLink":"example://requests/7"}]',
   ])
+  // Opened 73 ms after the kill, the link never reached the app (2026-12-12): the run waits as a person would.
+  assert.ok(clock() >= LINK_AFTER_CLOSE_MS, `opened after ${clock()} ms`)
 })
 
 test('Android: a process am kill cannot end is force-stopped after CLOSE_WAIT_MS, said in the log', async () => {
