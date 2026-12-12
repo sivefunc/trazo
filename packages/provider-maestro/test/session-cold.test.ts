@@ -14,8 +14,8 @@ import { DevicePrep } from '../src/prep.ts'
 interface Device {
   /** Android: what `pidof` prints, read by read; the last one repeats. */
   pids?: string[]
-  /** Android: `monkey` exits with an error (it does with 251 on an API 36 emulator, after launching). */
-  monkeyFails?: boolean
+  /** Android: `am start` exits with an error. */
+  startFails?: boolean
   /** What each `inspect_screen` shows, read by read; the last one repeats. */
   screens?: string[][]
   scheme?: string
@@ -41,7 +41,9 @@ function session(platform: 'ios' | 'android', device: Device = {}) {
   } as unknown as Maestro
   const exec = async (cmd: string, args: string[]) => {
     events.push(`${cmd} ${args.join(' ')}`)
-    if (device.monkeyFails && (args[3] ?? '').startsWith('monkey')) throw new Error('Command failed: monkey')
+    if ((args[3] ?? '').startsWith('cmd package resolve-activity'))
+      return 'priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\ndev.example/.MainActivity\n'
+    if (device.startFails && (args[3] ?? '').startsWith('am start')) throw new Error('Command failed: am start')
     if ((args[3] ?? '').startsWith('pidof')) {
       const pids = device.pids ?? ['']
       return `${pids[Math.min(pidReads++, pids.length - 1)]}\n`
@@ -132,7 +134,8 @@ test('Android restart: home, am kill until the process is gone, the launcher, wa
     'adb -s EMU-1 shell pidof dev.example || true',
     'adb -s EMU-1 shell am kill dev.example',
     'adb -s EMU-1 shell pidof dev.example || true',
-    'adb -s EMU-1 shell monkey -p dev.example -c android.intent.category.LAUNCHER 1',
+    'adb -s EMU-1 shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER dev.example',
+    'adb -s EMU-1 shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n dev.example/.MainActivity',
     'adb -s EMU-1 shell pidof dev.example || true',
     'adb -s EMU-1 shell pidof dev.example || true',
   ])
@@ -174,7 +177,7 @@ test('Android: a process am kill cannot end is force-stopped after CLOSE_WAIT_MS
     r2.error,
     'Action 1, restart: dev.example was still running after `am kill` and `am force-stop` (pid 4242), so the app is not closed.',
   )
-  assert.ok(!stuck.events.some((e) => e.includes('monkey')))
+  assert.ok(!stuck.events.some((e) => e.includes('am start')))
 })
 
 test('Android: an app with no process after its launch fails the step saying so', async () => {
@@ -183,7 +186,7 @@ test('Android: an app with no process after its launch fails the step saying so'
   assert.equal(r.ok, false)
   assert.equal(
     r.error,
-    `Action 1, restart: dev.example had no process ${START_WAIT_MS / 1000} s after \`monkey -p dev.example -c android.intent.category.LAUNCHER 1\`.`,
+    `Action 1, restart: dev.example had no process ${START_WAIT_MS / 1000} s after \`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n dev.example/.MainActivity\`.`,
   )
   assert.ok(pidReads(events) > 2)
   assert.equal(clock(), START_WAIT_MS)
@@ -219,16 +222,16 @@ test('the replay file says how the run closed and started the app', () => {
   const android = session('android').s.replay([[step({ restart: true })]])?.content ?? ''
   assert.match(
     android,
-    /am kill dev\.example; am force-stop only when that failed\), its data kept, then started it \(adb -s EMU-1 shell monkey/,
+    /am kill dev\.example; am force-stop only when that failed\), its data kept, then started it \(adb -s EMU-1 shell am start -W/,
   )
 })
 
-test('Android restart: monkey exiting with an error after it launched the app is not a failure; no process is', async () => {
-  const started = session('android', { pids: ['4242', '', '5151'], monkeyFails: true })
+test('Android restart: am start exiting with an error is not a failure when the app runs; no process is', async () => {
+  const started = session('android', { pids: ['4242', '', '5151'], startFails: true })
   const ok = await started.s.step(step({ restart: true }), {})
   assert.equal(ok.ok, true, ok.error)
-  const never = session('android', { pids: ['4242', ''], monkeyFails: true })
+  const never = session('android', { pids: ['4242', ''], startFails: true })
   const r = await never.s.step(step({ restart: true }), {})
   assert.equal(r.ok, false)
-  assert.match(r.error ?? '', /had no process 5 s after `monkey .*\(it said: Command failed: monkey\)/)
+  assert.match(r.error ?? '', /had no process 5 s after `am start -W .*\(it said: Command failed: am start\)/)
 })

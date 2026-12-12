@@ -210,7 +210,7 @@ function restarted(
       ? `opened ${p.link}`
       : platform === 'ios'
         ? `started it (xcrun simctl launch ${device} ${appId})`
-        : `started it (adb -s ${device} shell monkey -p ${appId} -c android.intent.category.LAUNCHER 1)`
+        : `started it (adb -s ${device} shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n <its launcher activity>)`
   const near =
     p.link !== undefined
       ? platform === 'android'

@@ -373,7 +373,7 @@ permission: the flow's start did that.
 - **iOS:** `xcrun simctl terminate`, then `xcrun simctl launch`.
 - **Android:** the home key, then `am kill` until the process is gone (sent again every 250 ms; after
   5 s `am force-stop`, which also removes the app's notifications, said in the run log), then the
-  launcher (`monkey -p <app> -c android.intent.category.LAUNCHER 1`), waiting up to 5 s for its
+  launcher activity (`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n <app>/<activity>`), waiting up to 5 s for its
   process.
 - **Web:** the page closes and a new one opens at the app's address, in the same browser context:
   cookies, localStorage and IndexedDB stay; sessionStorage and the page's memory go, as a process's

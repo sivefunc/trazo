@@ -661,7 +661,7 @@ export class PhoneSession implements Session {
    * the `openIn` piece after it answers «Open in …?»). Returns why not, or undefined.
    * - iOS: `xcrun simctl terminate`, then `xcrun simctl launch` or Maestro's `openLink`.
    * - Android: the home key, then `am kill` until the process is gone (`am force-stop` after
-   *   `CLOSE_WAIT_MS`, said in the run log), then the launcher's intent (`monkey`) or `openLink`.
+   *   `CLOSE_WAIT_MS`, said in the run log), then the launcher's intent (`am start -W`) or `openLink`.
    * Maestro's `launchApp` is not used: it sets every permission (`all: allow` when given none), and
    * the app would lose what the flow's start and its own questions gave it.
    */
@@ -717,16 +717,26 @@ export class PhoneSession implements Session {
         return `\`xcrun simctl launch\` failed: ${firstLine(e)}`
       }
     } else {
-      // Its exit code says nothing: on an API 36 emulator it ends with 251 («SYS_KEYS has no physical
-      // keys») after it launched the app (2026-12-12). The app's process says whether it started.
+      // The launcher's own start: MAIN and LAUNCHER at the app's launcher activity, with -W so it
+      // returns once the activity is up. It was `monkey`, which on an API 36 emulator exited 251 after
+      // launching, and right after `am kill` sometimes launched nothing at all (2026-12-12, 2 of 2).
+      const activity =
+        (await shell(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${appId}`).catch(() => ''))
+          .trim()
+          .split('\n')
+          .pop()
+          ?.trim() ?? ''
+      if (!activity.startsWith(`${appId}/`))
+        return `${appId} has no launcher activity (\`cmd package resolve-activity\` said: ${activity || 'nothing'}).`
+      const start = `am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${activity}`
       let said = ''
-      await shell(`monkey -p ${appId} -c android.intent.category.LAUNCHER 1`).catch((e: unknown) => {
+      await shell(start).catch((e: unknown) => {
         said = firstLine(e).replace(/\.$/, '')
       })
       const until = this.now() + START_WAIT_MS
       while ((await pid()) === '') {
         if (this.now() >= until)
-          return `${appId} had no process ${START_WAIT_MS / 1000} s after \`monkey -p ${appId} -c android.intent.category.LAUNCHER 1\`${said ? ` (it said: ${said})` : ''}.`
+          return `${appId} had no process ${START_WAIT_MS / 1000} s after \`${start}\`${said ? ` (it said: ${said})` : ''}.`
         await this.sleep(DEVICE_POLL_MS)
       }
     }
