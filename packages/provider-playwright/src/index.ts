@@ -583,7 +583,7 @@ export function whyNot(e: unknown): string {
     .slice(start + 1)
     .map((l) => l.trim().replace(/^- /, ''))
     .filter((l) =>
-      /intercepts pointer events|is not visible|is not stable|is not enabled|outside of the viewport|not attached/i.test(
+      /intercepts pointer events|is not visible|is not stable|is not enabled|is inert|outside of the viewport|not attached/i.test(
         l,
       ),
     )

@@ -1,7 +1,7 @@
 // Selectors to Playwright locators. Every locator matches visible elements only: Expo Router
 // keeps earlier stack screens mounted and hidden on the web build, so one testID can exist
-// several times. And only elements on the screen across, not under another
-// screen while a twin with the same id is on top (`onScreen`).
+// several times. And only elements on the screen across, not inert, and not under
+// another screen while a twin with the same id is on top (`onScreen`).
 
 import type { Selector } from '@trazo/format'
 import type { Locator, Page } from 'playwright'
@@ -26,19 +26,24 @@ export const ON_SCREEN = 'trazo-on-screen'
  * match was the button of a page already left behind. Above or below the window still counts: a
  * click scrolls the element in.
  *
- * And of the elements that share one test id, not those under another screen while a twin is on
- * top: a tab bar can keep a visited tab laid out beneath the one shown, at the same place, so
- * Playwright calls both visible and the first one (the hidden tab's) took every tap until the
- * step timed out (2026-12-12, two panes of the same list in two tabs). An element is on top when
- * the page's hit test at its middle lands on it or inside it; it is dropped only when it is not
- * and one of its twins is. A middle outside the window says nothing (a click scrolls), and an
- * element with no twin always stays. Self-contained: the replay file writes its source.
+ * Not inside an `[inert]`: nothing reaches it, and a navigator marks so the screens it keeps
+ * mounted out of use. A visited tab stays laid out under the one shown, at the same place and with
+ * the same test ids; Playwright calls it visible, and a tap right after the tab changed latched on
+ * to its row (the shown tab's had not appeared yet) and retried it until the step timed out
+ * (2026-12-12, two panes of one list in two tabs).
+ *
+ * And of the elements that share one test id, not one under another screen while a twin is on top
+ * (a hidden screen that is not inert): an element is on top when the page's hit test at its middle
+ * lands on it or inside it, and it is dropped only when it is not and one of its twins is. A middle
+ * outside the window says nothing (a click scrolls), and an element with no twin stays.
+ * Self-contained: the replay file writes its source.
  */
 export function onScreen() {
   const across = (el: Element) => {
     const r = el.getBoundingClientRect()
     return !(r.width > 0 && r.right <= 0) && r.left < window.innerWidth
   }
+  const inert = (el: Element) => el.closest('[inert]') !== null
   /** true or false when the middle is in the window, else undefined. */
   const onTop = (el: Element) => {
     const r = el.getBoundingClientRect()
@@ -52,6 +57,7 @@ export function onScreen() {
   const under = () => {
     const twins = new Map<string, Element[]>()
     for (const el of document.querySelectorAll('[data-testid]')) {
+      if (inert(el)) continue
       const id = el.getAttribute('data-testid') ?? ''
       twins.set(id, [...(twins.get(id) ?? []), el])
     }
@@ -68,7 +74,7 @@ export function onScreen() {
   }
   const all = (root: Element | Document) => {
     const drop = under()
-    return [...root.querySelectorAll('*')].filter((el) => across(el) && !drop.has(el))
+    return [...root.querySelectorAll('*')].filter((el) => across(el) && !inert(el) && !drop.has(el))
   }
   return {
     query: (root: Element | Document) => all(root)[0] ?? null,

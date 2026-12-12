@@ -19,9 +19,20 @@ const PAGE = `<!doctype html><title>t</title><meta name="viewport" content="widt
 <div class="tab" style="z-index: 1"><button class="row" data-testid="row-1" onclick="say('tareas')">Uno</button>
   <button class="row" data-testid="solo-abajo" onclick="say('abajo')">Abajo</button></div>
 <div class="tab" style="z-index: 2"><button class="row" data-testid="row-1" onclick="say('cases')">Uno</button></div>
-<script>function say(t) { document.querySelector('[data-testid=state]').textContent = t }</script>`
+<div inert style="position: absolute; top: 300px; left: 0; z-index: 3"><button class="row" data-testid="row-2" onclick="say('inerte')">Dos</button></div>
+<div style="position: absolute; top: 400px; left: 0; z-index: 3"><button class="row" data-testid="row-2" onclick="say('viva')">Dos</button></div>
+<div id="a" style="position: absolute; top: 500px; left: 0; z-index: 3; background: #fff; width: 400px; height: 90px">
+  <button class="row" data-testid="row-3" onclick="say('a')">Tres</button></div>
+<button data-testid="cambiar" style="position: absolute; top: 620px; left: 20px; z-index: 5" onclick="cambiar()">Cambiar</button>
+<div inert style="position: absolute; top: 680px; left: 0; z-index: 5"><p data-testid="solo-inerte">Inerte</p></div>
+<script>function say(t) { document.querySelector('[data-testid=state]').textContent = t }
+// As a tab bar on the web: the tab left is marked inert at once, the new one shows a moment later.
+function cambiar() {
+  document.getElementById('a').inert = true
+  setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div style="position: absolute; top: 500px; left: 0; z-index: 4; background: #fff; width: 400px; height: 90px"><button class="row" data-testid="row-3" onclick="say(\\'b\\')">Tres</button></div>'), 400)
+}</script>`
 
-test('of two twins with one id, the one on top is tapped; one with no twin is found as before', async () => {
+test('of two twins with one id, the one on top and not inert is tapped; one with no twin is found as before', async () => {
   const server = createServer((_q, s) => {
     s.setHeader('content-type', 'text/html')
     s.end(PAGE)
@@ -56,6 +67,33 @@ test('of two twins with one id, the one on top is tapped; one with no twin is fo
       {},
     )
     assert.equal(alone.ok, true, alone.error)
+    // An inert twin, in plain sight, gives way to the one that is not (a tab kept out of use is inert).
+    const live = await session.step(
+      {
+        on: 'app',
+        flow: 'f',
+        index: 3,
+        at,
+        do: [{ tap: { id: 'row-2' } }],
+        expect: [{ text: { of: { id: 'state' }, equals: 'viva' } }],
+      },
+      {},
+    )
+    assert.equal(live.ok, true, live.error)
+    // Right after a tab changes, only the inert row of the tab left exists: the tap waits for the
+    // new tab's row instead of holding on to the inert one until it times out.
+    const changed = await session.step(
+      {
+        on: 'app',
+        flow: 'f',
+        index: 4,
+        at,
+        do: [{ tap: { id: 'cambiar' } }, { tap: { id: 'row-3' } }],
+        expect: [{ text: { of: { id: 'state' }, equals: 'b' } }, { notVisible: { id: 'solo-inerte' } }],
+      },
+      {},
+    )
+    assert.equal(changed.ok, true, changed.error)
   } finally {
     await session.stop()
     await new Promise((r) => server.close(r))
