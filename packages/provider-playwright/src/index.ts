@@ -327,7 +327,7 @@ class WebSession implements Session {
   private async act(a: Action, n: number): Promise<void> {
     const page = this.p
     const fail = (what: string) => (e: unknown) => {
-      throw new Error(`Action ${n}, ${what}: ${firstLine(e)}`)
+      throw new Error(`Action ${n}, ${what}: ${firstLine(e)}${whyNot(e)}`)
     }
     if (a === 'back' || 'back' in a) {
       await page.goBack().catch(fail('back'))
@@ -567,4 +567,26 @@ function firstLine(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e)
   const line = (text.split('\n')[0] ?? '').replace(/^\w+\.\w+: /, '').trim()
   return `${line.replace(/\.$/, '')}.`
+}
+
+/**
+ * Why Playwright could not act, from its call log: the element that covers the one to tap («…
+ * intercepts pointer events»), or that it was not visible, stable or enabled. On the lines after the
+ * first, so a step with `capture: false` keeps only the first (the covering element can quote the
+ * page). Empty when the log says none of that.
+ */
+export function whyNot(e: unknown): string {
+  const lines = (e instanceof Error ? e.message : String(e)).split('\n')
+  const start = lines.findIndex((l) => /call log/i.test(l))
+  if (start < 0) return ''
+  const telling = lines
+    .slice(start + 1)
+    .map((l) => l.trim().replace(/^- /, ''))
+    .filter((l) =>
+      /intercepts pointer events|is not visible|is not stable|is not enabled|outside of the viewport|not attached/i.test(
+        l,
+      ),
+    )
+  const last = [...new Set(telling)].slice(-2)
+  return last.length > 0 ? `\n${last.map((l) => `  ${l.slice(0, 300)}`).join('\n')}` : ''
 }
