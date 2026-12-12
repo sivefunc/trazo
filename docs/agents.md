@@ -346,6 +346,8 @@ A flow runs on the default environment, and on another only when its file lists 
 never pass a protected environment** (one marked `protected: true`, production-like): only a
 person runs those. A value an environment reads from a variable (`{ fromEnv: NAME }`) is a
 secret: the run log, the replay files and the errors show `<secret NAME>`, never the value.
+A web target's `openTimeout` (ms, default 15000) is how long a page may take to open; an
+environment of a deployed site reached over a slow link can raise it in its `targets:`.
 
 ### Network
 

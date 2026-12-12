@@ -351,6 +351,11 @@ const targetKeys = {
     minProperties: 1,
   },
   resetKeychain: { type: 'boolean' },
+  openTimeout: {
+    description: 'an `openTimeout` is the ms a web page may take to open, such as `60000`',
+    type: 'integer',
+    minimum: 1000,
+  },
   statuses: {
     description:
       '`statuses` lists, per status (`loading`, `error`, `auth-wall`, `empty-state`), the elements that mark it',

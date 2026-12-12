@@ -161,6 +161,11 @@ export interface TargetConfig {
   /** Open each route with a parameter once per run with an id that cannot exist (spec 6.4). */
   deepLinkGuard?: boolean
   /**
+   * Web only: ms a page may take to open (the session's first page and each `open:`); default 15000. A
+   * deployed site reached over a slow link needs more; an environment can raise it for its own runs.
+   */
+  openTimeout?: number
+  /**
    * App only, for `notify` on Android: a link of a test build of the app that posts the
    * notification itself, such as `/test/notify?payload={payload}`. `{payload}` is replaced with
    * the payload in base64url; the link opens through the target's `scheme`.

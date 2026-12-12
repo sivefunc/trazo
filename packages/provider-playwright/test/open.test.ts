@@ -51,3 +51,42 @@ test('a step opens a page whose image never arrives, and its landmarks decide', 
     rmSync(runDir, { recursive: true, force: true })
   }
 })
+
+test("a target's openTimeout is how long a page may take to open", async () => {
+  // The document itself arrives after 1.5 s, as a deployed site over a slow link.
+  const server = createServer((q, s) => {
+    setTimeout(
+      () => {
+        s.setHeader('content-type', 'text/html')
+        s.end('<!doctype html><title>t</title><p data-testid="ready">ready</p>')
+      },
+      q.url === '/slow' ? 1500 : 0,
+    )
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = (server.address() as AddressInfo).port
+  const runDir = mkdtempSync(join(tmpdir(), 'trazo-open-'))
+  const at = { file: 'f.flow.yaml', line: 1, col: 1 }
+  const opens = async (openTimeout: number) => {
+    const session = await playwrightProvider().start(
+      { name: 'site', kind: 'site', url: `http://127.0.0.1:${port}/`, openTimeout },
+      'web',
+      { runDir, configDir: runDir, log: () => {} },
+    )
+    try {
+      return await session.step({ on: 'site', flow: 'f', index: 1, at, open: '/slow' }, {})
+    } finally {
+      await session.stop()
+    }
+  }
+  try {
+    const short = await opens(500)
+    assert.equal(short.ok, false)
+    assert.match(short.error ?? '', /Could not open \/slow/)
+    const long = await opens(5000)
+    assert.equal(long.ok, true, long.error)
+  } finally {
+    await new Promise((r) => server.close(r))
+    rmSync(runDir, { recursive: true, force: true })
+  }
+})

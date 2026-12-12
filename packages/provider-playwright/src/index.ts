@@ -161,6 +161,9 @@ class WebSession implements Session {
       ...(this.opts.speed?.animations === 'off' ? { reducedMotion: 'reduce' as const } : {}),
     })
     this.context.setDefaultTimeout(DEFAULT_TIMEOUT)
+    // Opening a page has its own limit (`openTimeout`): a deployed site over a slow link takes longer
+    // to open than a local one, while every other wait keeps the usual one.
+    this.context.setDefaultNavigationTimeout(this.target.openTimeout ?? DEFAULT_TIMEOUT)
     if (this.opts.network) await this.fence(this.context, this.opts.network.allow)
     this.page = await this.context.newPage()
     this.page.on('console', (m) => this.remember(`console.${m.type()}: ${m.text()}`))

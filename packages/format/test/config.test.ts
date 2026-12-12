@@ -329,6 +329,24 @@ test("an environment's `network` replaces the top list for its runs; the others 
   assert.match(bad.diagnostics[0]?.message ?? '', /a host is an exact name or IP/)
 })
 
+test("a target's openTimeout: checked, and an environment can raise it", () => {
+  const yaml = [
+    'targets:',
+    '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+    'environments:',
+    '  local: { default: true }',
+    '  live: { targets: { site: { url: https://live.example.test/, openTimeout: 60000 } } }',
+    '',
+  ].join('\n')
+  const { config, diagnostics } = load(yaml)
+  assert.deepEqual(diagnostics, [])
+  assert.ok(config)
+  assert.equal(selectEnvironment(config, undefined).config.targets.site?.openTimeout, undefined)
+  assert.equal(selectEnvironment(config, 'live').config.targets.site?.openTimeout, 60000)
+  const low = load(yaml.replace('openTimeout: 60000', 'openTimeout: 10'))
+  assert.match(low.diagnostics[0]?.message ?? '', /openTimeout/)
+})
+
 /** A config with the given `speed:` YAML; its diagnostics as `line code message`, or the config. */
 function withSpeed(speed: string) {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-config-'))
