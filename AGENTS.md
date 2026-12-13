@@ -152,6 +152,17 @@ Android:
   `app: closed` uses `am kill`, which ends a process in the background and leaves its
   notifications in the shade, and waits until `pidof` prints nothing. Never `force-stop` there.
 - A release build of the sample needs `ANDROID_HOME` set.
+- On an API 36 emulator `monkey`, the launcher's stand-in, launched the app and then exited 251
+  («SYS_KEYS has no physical keys»), and right after `am kill` it twice launched nothing. A
+  relaunch resolves the launcher activity (`cmd package resolve-activity`) and starts it with
+  `am start -W` (MAIN, LAUNCHER). Whether the app's process shows up decides, not an exit code.
+- A link opened 73 ms after `am kill` never reached the app: its activity was still being torn
+  down, and the app started with no link. With `app: closed` the link waits 1.5 s after the
+  process is gone (`LINK_AFTER_CLOSE_MS`); a person's link comes long after the system ended the app.
+- The photo picker lists photos («Photo taken on …») and videos («Video taken on … with
+  duration …») together, newest first, and `addMedia` puts an `.mp4` in the library's videos
+  (Movies), not its images. The wait reads the table of what was added, and the pick taps the
+  newest item of either kind: tapping the first photo sent an older photo instead of the video.
 
 iOS:
 
@@ -214,6 +225,21 @@ Runs and servers (spec 6.4):
 - A server already up is used as it is. Give `ready` a `status` and `contains`, or another
   program answering on the port passes for yours.
 - `history.json` is the history check's list; `trazo run` records to the store only.
+- A round run while the same machine compiles a native build (Gradle, Xcode) failed on timeouts
+  that had nothing to do with the app: a single-process test server took more than 120 s to
+  answer its reset call. Run rounds when no build is compiling.
+- A run is labeled with the commit each listed repo has checked out (`git rev-parse HEAD`), not
+  with the commit its app build came from. Two branches built into one output folder: the second
+  build replaced the first, and a round tested one commit under the other's label. Keep one build
+  folder per branch, or write the build's commit next to it and compare before a round.
+
+Disk:
+
+- The store keeps each screenshot once (`objects/`, by content). Each upload's fresh copy stays
+  in `<store>/runs/<run>/media/` after the run; nothing reads it again (a replay file points at
+  the original) and nothing deletes it. Measured on one product's store after 5 days, 335 runs:
+  SQLite 8.1 MB, `objects/` 1.8 GB (20,823 files), run `media/` 1.8 GB in 73 runs, of it one
+  65.7 MB photo copied 24 times. Until Trazo prunes, delete old runs' `media/` folders by hand.
 
 ## Agent skills
 
