@@ -92,10 +92,32 @@ test('Android prep hides error dialogs, and restore puts every setting back (S8,
   await restore('android', 'emulator-5554', saved)
   assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), [
     '-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit',
+    '-s emulator-5554 shell cmd statusbar send-disable-flag none',
     '-s emulator-5554 shell settings put global sysui_demo_allowed 0',
     '-s emulator-5554 shell settings delete global hide_error_dialogs',
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.photopicker',
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.providers.media.module --locales es-ES,en-US',
+  ])
+})
+
+// Silent if wrong: the status bar changes between two captures of the same screen, and each one is
+// kept as another screenshot. Seen on API 36: `mobile show` draws a signal that keeps changing.
+test('Android prep leaves nothing in the status bar that changes by itself', async () => {
+  writeFileSync(calls, '')
+  await prepare('android', 'emulator-5554', {})
+  const bar = readFileSync(calls, 'utf8')
+    .trim()
+    .split('\n')
+    .filter((c) => c.includes('systemui.demo') || c.includes('statusbar'))
+    .map((c) => c.replace(/^.*(-e command|shell cmd) /, ''))
+  assert.deepEqual(bar, [
+    'enter',
+    'clock -e hhmm 0941',
+    'battery -e level 100 -e plugged false',
+    'network -e wifi show -e level 4 -e fully true',
+    'network -e mobile hide',
+    'notifications -e visible false',
+    'statusbar send-disable-flag notification-icons',
   ])
 })
 
