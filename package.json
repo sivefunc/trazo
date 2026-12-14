@@ -13,7 +13,9 @@
     "lint": "biome lint",
     "test": "node --test packages/*/test/ examples/requests/api/test/ examples/requests/history/",
     "api": "node examples/requests/api/src/server.ts",
-    "trazo": "node packages/cli/src/main.ts"
+    "trazo": "node packages/cli/src/main.ts",
+    "build:cloudflare": "bun docs/build.ts",
+    "deploy:check": "bun run build:cloudflare && bunx wrangler@4.173.1 deploy --dry-run"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

@@ -34,8 +34,17 @@ cpSync(join(repo, 'packages/store/src/schema.sql'), join(out, 'schema.sql'))
 cpSync(join(repo, 'packages/viewer/dist'), join(out, 'viewer'), { recursive: true })
 cpSync(join(repo, 'packages/format/schema'), join(out, 'schema'), { recursive: true })
 mkdirSync(join(out, 'docs'))
-for (const file of ['docs/agents.md', 'docs/viewer.md', 'README.md', 'LICENSE'])
+for (const file of ['docs/getting-started.md', 'docs/agents.md', 'docs/viewer.md', 'LICENSE'])
   cpSync(join(repo, file), join(out, file))
+
+// Keep the site artwork and sample outside the npm package. Its README links back to GitHub.
+const readme = readFileSync(join(repo, 'README.md'), 'utf8')
+  .replaceAll(
+    '](docs/images/',
+    '](https://raw.githubusercontent.com/sivefunc/trazo/main/docs/images/',
+  )
+  .replace(/\]\((docs|examples)\//g, '](https://github.com/sivefunc/trazo/blob/main/$1/')
+writeFileSync(join(out, 'README.md'), readme)
 
 // Only what the file imports: the viewer's own packages are already in its bundle.
 const code = readFileSync(join(out, 'main.js'), 'utf8').replace(/^#!.*/, '')

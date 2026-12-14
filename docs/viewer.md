@@ -1,5 +1,7 @@
 # The viewer
 
+[First run](getting-started.md) · [Read the map](#reading-the-map) · [Review changes](#accept-undo-and-label) · [Export](#trazo-publish) · [Screenshots](#trazo-shot)
+
 The viewer shows a project's history in a browser: the map of its flows at any run, what changed
 between two runs, each screen's captures with four ways to compare them, and each run's steps.
 It is one web app (`packages/viewer`) over one JSON model built from the store, the config and the

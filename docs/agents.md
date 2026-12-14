@@ -1,5 +1,7 @@
 # Trazo for agents
 
+[Setup](getting-started.md) · [Selectors](#1-find-the-selectors-that-exist) · [Write and validate](#2-write-and-validate-a-flow) · [Run](#3-run-it) · [Diff](#4-see-what-changed) · [Investigate](#5-ask-why) · [Label](#6-label-it) · [Report](#7-a-picture-for-a-report)
+
 How a coding agent writes a flow, runs it, reads what changed and labels it. The worked example is
 the sample in `examples/requests/`. Every command takes `--config <path to flows.config.yaml>`
 (found upward from the current folder when left out). Every command but `serve` takes `--json`,

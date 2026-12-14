@@ -16,3 +16,7 @@ examples/requests/mobile/screenshots/
 
 # Trazo runs of the sample: the SQLite store, objects and run folders.
 examples/requests/.trazo/
+
+# Cloudflare local state
+.wrangler/
+.cloudflare/

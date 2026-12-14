@@ -114,14 +114,11 @@ body {
 .logo {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #6366f1, #a855f7 60%, #ec4899);
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-weight: 700;
   margin-bottom: 14px;
-  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+  background: url('../../../docs/images/trazo.png') center / contain no-repeat;
+}
+[data-theme='dark'] .logo {
+  filter: invert(1);
 }
 .rail .sp {
   flex: 1;

@@ -365,9 +365,7 @@ export function App() {
     <AppCtx.Provider value={ctx}>
       <div className="app">
         <nav className="rail" aria-label="Views">
-          <div className="logo" aria-hidden="true">
-            T
-          </div>
+          <div className="logo" aria-hidden="true" />
           {NAV.map((n) => {
             const on = n.v === (s.view === 'screen' ? 'map' : s.view)
             return (
