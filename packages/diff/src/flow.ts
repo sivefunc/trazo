@@ -4,13 +4,19 @@
 import { diffScreen, type Load, loadTree, type ScreenCapture, type ScreenDiff } from './screen.ts'
 import { flatten, isPhone, lcs } from './tree.ts'
 
-export type FlowItem =
-  | { kind: 'same' | 'changed'; a: ScreenCapture; b: ScreenCapture; diff: ScreenDiff }
+/** What became of a screen that is in only one of the runs. */
+type Gap =
   | { kind: 'added'; b: ScreenCapture }
   | { kind: 'removed'; a: ScreenCapture }
   | { kind: 'renamed'; a: ScreenCapture; b: ScreenCapture; similarity: number }
   | { kind: 'possible-merge'; a: ScreenCapture[]; b: ScreenCapture; similarity: number }
   | { kind: 'possible-split'; a: ScreenCapture; b: ScreenCapture[]; similarity: number }
+
+export type FlowItem =
+  Gap | { kind: 'same' | 'changed'; a: ScreenCapture; b: ScreenCapture; diff: ScreenDiff }
+
+/** The screens of two runs lined up; `paired`: in both, not compared. */
+export type FlowMatch = Gap | { kind: 'paired'; a: ScreenCapture; b: ScreenCapture }
 
 const key = (c: ScreenCapture) => `${c.target}/${c.screen}`
 
@@ -31,16 +37,16 @@ const round = (n: number) => Math.round(n * 1000) / 1000
 
 /**
  * `a` and `b`: each run's named, passed captures of one flow and profile, in order. Same-named
- * screens are lined up (longest common subsequence); a pair is `same` when its diff has no pixel
- * region and no tree change. In each gap, a `replaces:` in B pairs first; then
- * removed and added screens are compared by their distinctive texts.
+ * screens are lined up (longest common subsequence). In each gap, a `replaces:` in B pairs first;
+ * then removed and added screens are compared by their distinctive texts. Reads the element trees
+ * only, never a screenshot.
  */
-export async function diffFlow(
+export async function matchFlow(
   a: ScreenCapture[],
   b: ScreenCapture[],
   load: Load,
   opts: { threshold?: number } = {},
-): Promise<FlowItem[]> {
+): Promise<FlowMatch[]> {
   const threshold = opts.threshold ?? 0.5
   const A = collapseRepeats(a)
   const B = collapseRepeats(b)
@@ -86,7 +92,7 @@ export async function diffFlow(
   const usedB = new Set<number>(pairs.map((p) => p[1]))
 
   // Items found in a gap, placed by the B screen they lead to.
-  const atB = new Map<number, FlowItem>()
+  const atB = new Map<number, Gap>()
 
   // `replaces:` wins over any guess, wherever the replaced screens are.
   for (let j = 0; j < B.length; j++) {
@@ -117,7 +123,7 @@ export async function diffFlow(
     )
   }
 
-  const items: FlowItem[] = []
+  const items: FlowMatch[] = []
   const bounds: [number, number][] = [[-1, -1], ...pairs, [A.length, B.length]]
   for (let g = 0; g + 1 < bounds.length; g++) {
     const [loA, loB] = bounds[g] as [number, number]
@@ -188,15 +194,39 @@ export async function diffFlow(
 
     const pair = pairs[g]
     if (!pair) continue
-    const sa = A[pair[0]] as ScreenCapture
-    const sb = B[pair[1]] as ScreenCapture
-    const diff = await diffScreen(sa, sb, load)
+    items.push({
+      kind: 'paired',
+      a: A[pair[0]] as ScreenCapture,
+      b: B[pair[1]] as ScreenCapture,
+    })
+  }
+  return items
+}
+
+/**
+ * `matchFlow`, with every paired screen compared: `same` when its diff has no pixel region and no
+ * tree change. Each pair is a full pixel diff; a caller that only wants what came, went or was
+ * renamed uses `matchFlow`.
+ */
+export async function diffFlow(
+  a: ScreenCapture[],
+  b: ScreenCapture[],
+  load: Load,
+  opts: { threshold?: number } = {},
+): Promise<FlowItem[]> {
+  const items: FlowItem[] = []
+  for (const it of await matchFlow(a, b, load, opts)) {
+    if (it.kind !== 'paired') {
+      items.push(it)
+      continue
+    }
+    const diff = await diffScreen(it.a, it.b, load)
     const same =
       diff.tree.length === 0 &&
       !diff.pixels.sizeChanged &&
       diff.pixels.changed.length === 0 &&
       diff.pixels.moved.length === 0
-    items.push({ kind: same ? 'same' : 'changed', a: sa, b: sb, diff })
+    items.push({ kind: same ? 'same' : 'changed', a: it.a, b: it.b, diff })
   }
   return items
 }

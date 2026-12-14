@@ -597,7 +597,8 @@ function MapInner() {
       const zoom = f === 'all' ? undefined : f.zoom
       const ids = want?.length ? want : scene.nodes.map((n) => n.id)
       const placed = (id: string) => {
-        const rn = rf.getNode(id),
+        // the internal node: `getNode` gives back the node passed in, which has no measured size
+        const rn = rf.getInternalNode(id),
           sn = byId.get(id)
         return (
           !!rn &&

@@ -1,4 +1,4 @@
-export { collapseRepeats, diffFlow, type FlowItem } from './flow.ts'
+export { collapseRepeats, diffFlow, type FlowItem, type FlowMatch, matchFlow } from './flow.ts'
 export { type LandmarkOptions, pickLandmarks, toTreeUnits } from './landmarks.ts'
 export { type MaskSpec, maskRects, scaleOf, toPixels } from './masks.ts'
 export { diffImages, type Moved, type PixelDiff, type Rect } from './pixels.ts'

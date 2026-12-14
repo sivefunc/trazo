@@ -156,7 +156,7 @@ export interface ModelChange {
   highlight?: string // object hash of the highlight image
   before?: string // image hashes
   after?: string
-  related?: string[] // renamed from / merged from / split into (screen keys), from diffFlow
+  related?: string[] // renamed from / merged from / split into (screen keys), from matchFlow
   flows: string[] // the flows that showed it
   /**
    * The newest capture compared with the screen's accepted one (`from`: the run it was accepted
