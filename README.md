@@ -4,8 +4,9 @@ One YAML flow format for end-to-end tests, compiled to Maestro (iOS, Android) an
 (web). One flow can cross an app, web sites and a backend. Trazo keeps every run's screens, draws
 them as a map and shows what changed between runs.
 
-Status: v1, tried on the sample product in this repository and not yet on a real one. The
-design, with notes on what was built and what was left out, is in
+Status: v1. It runs on the sample product in this repository and, since December 2026, on a real
+product: its app on iOS, Android and the web, and its back office. The design, with notes on what
+was built and what was left out, is in
 [`docs/design/design.md`](docs/design/design.md).
 
 What is built, in `packages/`: the flow format and its checks, the Maestro and Playwright
@@ -20,6 +21,15 @@ trazo run login --platform web $C                       # run flows (iOS and And
 trazo runs --limit 2 $C                                 # the latest runs
 trazo diff <runA> <runB> $C                             # what changed between two runs
 trazo serve $C                                          # the viewer, on 127.0.0.1
+```
+
+To run the sample's flows on a phone, build its app once, boot one simulator or emulator and name
+it. Each build takes several minutes:
+
+```bash
+(cd examples/requests/mobile && bun run build:ios)        # or build:android, with ANDROID_HOME set
+trazo run stay-signed-in --platform ios --device <simulator udid> $C
+trazo run stay-signed-in --platform android --device emulator-5554 --speed fast $C
 ```
 
 How an agent writes, runs and reads flows: [`docs/agents.md`](docs/agents.md). The viewer

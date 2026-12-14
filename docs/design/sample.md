@@ -1,6 +1,6 @@
 # Trazo sample project: what it must show
 
-The sample is Trazo's demo. Every feature of the library must be visible on it, with made-up data. It is shaped like a real product: a mobile app (iOS, Android, web build), two web sites and an API. Domain: people ask for help with a problem, staff review it, a partner office meets them, the case is closed. Nothing in it names a real product.
+The sample is Trazo's demo. Every feature of the library must be visible on it, with made-up data. `packages/format/test/sample.test.ts` checks it: a key of the flow or config format that no file of the sample uses fails the tests, unless it is listed there with its reason. It is shaped like a real product: a mobile app (iOS, Android, web build), two web sites and an API. Domain: people ask for help with a problem, staff review it, a partner office meets them, the case is closed. Nothing in it names a real product.
 
 ## Targets
 
@@ -55,7 +55,7 @@ The sample is Trazo's demo. Every feature of the library must be visible on it, 
 
 New → In review → Needs info → In review → Approved → Scheduled → Attended → Closed. Also In review → Not approved → Closed.
 
-## Flows (12)
+## Flows (22)
 
 | Category (folder) | Flow (short name) | Title shown in the viewer | Targets | Shows |
 |---|---|---|---|---|
@@ -64,13 +64,23 @@ New → In review → Needs info → In review → Approved → Scheduled → At
 | account | `login` | Returning person logs in, first with a wrong PIN | mobile | wrong PIN error state |
 | requests | `new-request` | Person sends a request with photos | mobile | one `upload` step on every platform (the system photo picker on a phone, a file input on web) |
 | requests | `empty-home` | New person sees an empty home and no requests | mobile | empty states |
-| requests | `offline` | Person loses connection while checking a request | mobile + api | the API's test hook drops the network: offline banner |
+| requests | `offline` | Person loses connection while checking a request | mobile + api | the API's test hook drops the network: offline banner; `use:` a flow whole |
+| requests | `photo-denied` | Person who refuses the photos and the camera sees how to turn them on | mobile (phones) | `permissions:`, refused before and refused when asked |
+| requests | `hold-and-swipe` | Person opens a request's menu by holding it and marks a message read with a swipe | mobile | `longPress`, `swipe`; on the web, a hold that is measured |
+| requests | `large-photo` | Person adds a 12-megapixel photo | mobile + api | a file made outside the repo by a command (`run:`), named by a value of the environment |
 | backoffice | `ask-info` | Staff ask the person for more information | backoffice | modal, chat |
 | cases | `case-happy-path` | A request goes from sent to approved, attended and rated | mobile + backoffice + partner + api | **the cross-system scenario**, below |
 | cases | `case-not-approved` | A request is not approved and the person is told why | mobile + backoffice | the reject branch |
+| cases | `attach-document` | Person attaches a document to their answers | mobile | the system Files picker; on the web, a file dropped on the page |
+| cases | `needs-info-notification` | Staff ask for details and the person opens the request from the notification | mobile (phones) + backoffice + api | **a notification**, with the app in the background and closed; a call that waits for a queue |
+| backoffice | `staff-asks-info` | Staff take a request and ask the person two questions | backoffice | a piece for other flows (`needs:`); never runs alone |
 | partner | `partner-day` | Partner office checks in the day's appointments | partner | a site-only flow |
 | accessibility | `large-text` | Person uses the app with large text | mobile | accessibility setting changes every screen |
+| accessibility | `phone-large-text` | Person whose phone has text at twice the size logs in and opens their profile | mobile (phones) | `fontScale:`, the phone's own text size; a button the keyboard covers; a mask that is a rectangle (Android's scroll bar) |
 | account | `profile-logout` | Person opens their profile and logs out | mobile | back to `welcome` |
+| account | `sign-in` | Registered person logs in with their name and PIN | mobile | a piece for other flows (`needs:`) |
+| account | `sign-in-shortcut` | Registered person starts already logged in | mobile + api | `shortcut:`, taken with `--speed fast`: a link for tests on phones, the page's storage on the web |
+| account | `stay-signed-in` | Person closes the app and is still logged in when it opens again | mobile + api | `restart`, and a link that opens the app when it is closed |
 
 ### The cross-system scenario: `case-happy-path`
 
@@ -93,11 +103,11 @@ The sample app reads `SAMPLE_VERSION` (1 to 8). Each version applies the changes
 | 2 | "My requests" refresh broken on Android only | run failed on Android at step 3 ("Needs info" not visible after 15 s); iOS and web pass | bug |
 | 3 | fix of v2; "Send" → "Send request", button blue → green | text change + color change on `new-review` | intended |
 | 4 | "Add photos" moved under the description; new "Urgent" switch on `new-details`; timestamps in chat change every run but are masked | layout move, element added; masked area not counted | intended |
-| 5 | `intro-1`, `intro-2`, `intro-3` become one `intro`; `your-details` renamed `about-you` (same fields) | possible merge 3 → 1; rename by similarity | intended |
+| 5 | `intro-1`, `intro-2`, `intro-3` become one `intro`; `your-details` renamed `about-you` (same fields) | possible merge 3 → 1; rename by similarity (in `register-for-someone-else`, a rename the flow declares: `replaces:`) | intended |
 | 6 | `tutorial` removed; reject branch gets a new screen `not-approved-why` in the app and `bo-reject` asks for a category | screen gone; new screens on a branch; site change | intended |
 | 7 | `contact` split into `phone` and `email`; on Android the "Continue" button of `choose-location` is pushed off screen by a long office name | possible split 1 → 2; Android-only regression | split intended, Android one bug |
 | 8 | web build gets a two-pane layout at 1024 px and wider; large-text mode clips the `appointment` title on iOS | web-only change at a second web profile; accessibility regression | intended, bug |
 
 ## Profiles captured
 
-`ios-iphone-15`, `android-pixel-7`, `web-390`, `web-1280` (app web build), `site-1440` (back office and partner portal), plus `ios-iphone-15-large-text` for the `large-text` flow.
+`ios-iphone-15`, `android-pixel-7`, `web-390`, `web-1280` (app web build), `site-1440` (back office), `site-1024` (partner portal, a tablet), plus `…-text200` on phones for the `phone-large-text` flow.

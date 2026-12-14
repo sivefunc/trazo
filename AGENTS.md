@@ -47,6 +47,8 @@ changing it.
 | `bun run api`                                             | The sample API and both sites on `http://127.0.0.1:4010` |
 | `bunx tsc --noEmit` (in `examples/requests/mobile`)       | Type check the sample app                                |
 | `bunx expo export -p web` (in `examples/requests/mobile`) | Build the app's web version into `dist/`                 |
+| `bun run build:ios` (in `examples/requests/mobile`)       | Build the sample app for the simulator (minutes)         |
+| `bun run build:android` (in `examples/requests/mobile`)   | Build its Android `.apk`; needs `ANDROID_HOME`           |
 
 ## Gotchas
 
@@ -159,6 +161,11 @@ Android:
 - A link opened 73 ms after `am kill` never reached the app: its activity was still being torn
   down, and the app started with no link. With `app: closed` the link waits 1.5 s after the
   process is gone (`LINK_AFTER_CLOSE_MS`); a person's link comes long after the system ended the app.
+- Expo (SDK 58) drops a link that finds the app closed by the system. The activity comes back with
+  the intent it first had and gets the link in `onNewIntent` before Expo is ready
+  (`ReactActivityDelegateWrapper.onNewIntent` returns early), so an app first opened from its icon
+  starts on its first page. A person meets it too. The sample's `plugins/link-when-closed.js` keeps
+  the link with `setIntent`; a fresh task (`am force-stop` first) hides the defect.
 - The photo picker lists photos («Photo taken on …») and videos («Video taken on … with
   duration …») together, newest first, and `addMedia` puts an `.mp4` in the library's videos
   (Movies), not its images. The wait reads the table of what was added, and the pick taps the
@@ -171,6 +178,15 @@ iOS:
   "<app>"?» answer after `openLink` paid it on every link; the provider now reads the screen for
   the alert itself (speed spec 3.6). Before adding one, see whether the provider can read the
   screen instead.
+- Since iOS 26 a swipe right anywhere on a pushed screen is the system's "back", and
+  react-native-screens cancels the app's own touch when it starts. The sample's chat reads that
+  swipe, so its screen sets `fullScreenGestureEnabled: false`.
+- The keyboard can cover the button that comes next: a number pad has no key that closes it, and in
+  a field of several lines Return adds a line. A tap off the field closes it on both phones, with no
+  change in the app (`keyboardShouldPersistTaps="handled"`), so a flow taps the page's title first.
+  A drag does not do it on Android when the page fits the screen: nothing scrolls.
+- `pod install` (inside `expo prebuild`) fails on "Unicode Normalization not appropriate for
+  ASCII-8BIT" when the shell has no UTF-8 `LANG`. `build:ios` sets it.
 - The photo picker's grid is found by `id: PXGGridLayout-Info`, which does not depend on the
   device's language. The simulator dates an added photo by its file, so each upload adds a fresh
   copy.

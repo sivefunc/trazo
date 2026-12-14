@@ -144,9 +144,10 @@ photo there, not a name.
 A file too large to commit (a 50 MP photo, a 300 MB PDF) is made outside the repo, in a cache
 folder, and `file` names it there: an absolute path, a path from the home folder (`~/…`), or a value
 (`'${cache}/photo-50mp.jpg'`, with `cache` from the environment's `values:`, or `{ fromEnv: NAME }`
-to read it from a variable, which then shows as `<secret NAME>` in the logs). `validate` only warns
-when such a file is not there yet, since a step before the upload may make it; a missing file in the
-repo is still an error. Make it in a backend step before the upload, a command that exits at once
+to read it from a variable, which then shows as `<secret NAME>` in the logs). The same value works
+in the `run:` that makes the file: `~/` at its start is the home folder there too, though the rest is
+quoted. `validate` only warns when such a file is not there yet, since a step before the upload may
+make it; a missing file in the repo is still an error. Make it in a backend step before the upload, a command that exits at once
 when the file is already there:
 
 ```yaml
@@ -185,7 +186,10 @@ edge moves little to the right: swipe a left-aligned or full-width element right
 ```
 
 On the web both are mouse moves (a held click; a press, a move in steps, a release): whether the
-app reacts to them is up to its gesture code.
+app reacts to them is up to its gesture code. On iOS 26 and later a swipe right anywhere on a pushed
+screen is the system's "back", and it takes the touch from the app's own gesture: in a React Native
+app, the screen that reads a swipe right sets `fullScreenGestureEnabled: false` (back stays at the
+left edge).
 
 `capture: false` on a step keeps nothing of the screen after it: no element tree, no screenshot,
 no status, not even when the step fails. It is for a system screen that shows a person's data,
@@ -398,8 +402,9 @@ with the app running is the step's `open:`.
 ```
 
 The phone's replay file runs Maestro's nearest commands (`stopApp`, then `launchApp` or `openLink`)
-under a comment that says what the run did instead; the web's replay does what the run did. Both are
-checked in tests with a fake device only: neither ran on a simulator or an emulator yet (2026-12-12).
+under a comment that says what the run did instead; the web's replay does what the run did. The
+sample's `stay-signed-in` runs both on an iOS 27.2 simulator, an Android 16 emulator and the web
+(2026-12-13). On Android it found links lost by the app itself: see AGENTS.md, Gotchas.
 
 ```bash
 trazo validate $C                      # every flow: schema, references, provider support
