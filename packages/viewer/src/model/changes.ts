@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { diffFlow, diffScreen, isBaseline, type Load, type ScreenCapture } from '@trazo/diff'
-import { objectPath, putImage } from '@trazo/store'
-import { putFile } from './objects.ts'
+import { objectPath } from '@trazo/store'
+import { putFile, putImage } from './objects.ts'
 import type { Capture, ModelChange, Visit } from './types.ts'
 
 type Rect = [number, number, number, number]
