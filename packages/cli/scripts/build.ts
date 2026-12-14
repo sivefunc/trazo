@@ -58,6 +58,7 @@ const published = {
   bin: { trazo: 'main.js' },
   exports: { './schema/*': './schema/*', './package.json': './package.json' },
   engines: { node: '>=26' },
+  publishConfig: { access: 'public' },
   dependencies,
 }
 writeFileSync(join(out, 'package.json'), `${JSON.stringify(published, null, 2)}\n`)

@@ -53,7 +53,8 @@ you touch before changing it.
 
 ## The published package
 
-People install one package, `trazo`. Its source is `packages/cli`; the other packages are private
+People install one package, `@sivefunc/trazo` (npm refuses `trazo`: too close to `taze`); its command is
+`trazo`. Its source is `packages/cli`; the other packages are private
 and are compiled into it, because Node does not run `.ts` files under `node_modules`.
 
 1. Set the version in `packages/cli/package.json`.

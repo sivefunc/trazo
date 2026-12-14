@@ -7,6 +7,7 @@ import type { Platform } from '@trazo/format'
 import type { Provider } from '@trazo/provider-api'
 import { maestroProvider } from '@trazo/provider-maestro'
 import { playwrightProvider } from '@trazo/provider-playwright'
+import pkg from '../package.json' with { type: 'json' }
 import { EXIT } from './output.ts'
 import { CONFIG_FILE } from './validate.ts'
 
@@ -32,7 +33,7 @@ function appIds(cwd: string): AppIds {
 }
 
 const configFile = ({ scheme, ios, android }: AppIds) => `\
-# yaml-language-server: $schema=./node_modules/trazo/schema/config.schema.json
+# yaml-language-server: $schema=./node_modules/${pkg.name}/schema/config.schema.json
 flows: flows
 store: .trazo # the runs and their screenshots; not for git
 targets:
@@ -45,7 +46,7 @@ targets:
 `
 
 const flowFile = `\
-# yaml-language-server: $schema=../node_modules/trazo/schema/flow.schema.json
+# yaml-language-server: $schema=../node_modules/${pkg.name}/schema/flow.schema.json
 name: first-screen
 title: Person opens the app
 steps:

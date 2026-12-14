@@ -29,8 +29,8 @@ steps:
 ## Start
 
 ```bash
-bun add -d trazo      # or npm install -D trazo
-bunx trazo init       # or npx trazo init
+bun add -d @sivefunc/trazo      # or npm install -D @sivefunc/trazo
+bunx trazo init                 # or npx trazo init
 ```
 
 `init` writes `flows.config.yaml` and a first flow, and says what this computer still lacks. Then

@@ -64,7 +64,9 @@ async function main(argv: string[]): Promise<number> {
   const cwd = process.env.INIT_CWD ?? process.cwd()
   const json = rest.includes('--json')
   if (argv.length === 0 || command === 'help' || argv.includes('--help') || argv.includes('-h')) {
-    console.log(`trazo ${pkg.version}\n\n${usage}\n\nGuide: node_modules/trazo/docs/agents.md`)
+    console.log(
+      `trazo ${pkg.version}\n\n${usage}\n\nGuide: node_modules/${pkg.name}/docs/agents.md`,
+    )
     return EXIT.ok
   }
   if (command === '--version' || command === '-v') {
