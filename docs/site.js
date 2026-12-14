@@ -12,23 +12,25 @@ for (const element of document.querySelectorAll(
   reveal.observe(element)
 }
 
-const install = document.querySelector('.install')
-const statusText = document.querySelector('[role=status]')
-let reset
-install.addEventListener('click', async () => {
-  const command = install.querySelector('code')
-  try {
-    await navigator.clipboard.writeText(command.textContent)
-    statusText.textContent = 'Copied!'
-  } catch {
-    window.getSelection().selectAllChildren(command)
-    statusText.textContent = 'Command selected. Copy it to your terminal.'
-  }
-  clearTimeout(reset)
-  reset = setTimeout(() => {
-    statusText.textContent = ''
-  }, 3000)
-})
+for (const button of document.querySelectorAll('.install, .copy')) {
+  const parent = button.parentElement
+  const command = parent.querySelector('code')
+  const status = parent.querySelector('[role=status]')
+  let reset
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent)
+      status.textContent = 'Copied'
+    } catch {
+      window.getSelection().selectAllChildren(command)
+      status.textContent = 'Selected for copying'
+    }
+    clearTimeout(reset)
+    reset = setTimeout(() => {
+      status.textContent = ''
+    }, 2000)
+  })
+}
 
 for (const group of document.querySelectorAll('[role=group]')) {
   const options = group.querySelectorAll('button')
@@ -52,7 +54,7 @@ for (const map of document.querySelectorAll('.map')) {
 
 const commands = document.querySelectorAll('.commands pre code')
 const bun = Array.from(commands, (code) => code.textContent)
-for (const button of document.querySelectorAll('.commands button')) {
+for (const button of document.querySelectorAll('.commands .tabs button')) {
   button.addEventListener('click', () => {
     commands.forEach((code, index) => {
       code.textContent =
@@ -82,19 +84,23 @@ nav.addEventListener('focusout', (event) => {
 })
 
 const motion = matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover)')
-for (const surface of document.querySelectorAll('.glass, .journey button')) {
-  surface.addEventListener('pointermove', (event) => {
+for (const button of document.querySelectorAll('.journey button')) {
+  const device = button.querySelector('.device')
+  let frame
+  button.addEventListener('pointermove', (event) => {
     if (!motion.matches) return
-    const box = surface.getBoundingClientRect()
-    const x = (event.clientX - box.left) / box.width
-    const y = (event.clientY - box.top) / box.height
-    surface.style.setProperty('--light', x * 100 + '%')
-    if (surface.matches('.journey button')) {
-      surface.style.setProperty('--yaw', (x - 0.5) * 35 + 'deg')
-      surface.style.setProperty('--pitch', (0.5 - y) * 25 + 'deg')
-    }
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      const box = button.getBoundingClientRect()
+      const x = (event.clientX - box.left) / box.width
+      const y = (event.clientY - box.top) / box.height
+      device.style.setProperty('--yaw', (x - 0.5) * 35 + 'deg')
+      device.style.setProperty('--pitch', (0.5 - y) * 25 + 'deg')
+    })
   })
-  surface.addEventListener('pointerleave', () => {
-    for (const key of ['--light', '--yaw', '--pitch']) surface.style.removeProperty(key)
+  button.addEventListener('pointerleave', () => {
+    cancelAnimationFrame(frame)
+    device.style.removeProperty('--yaw')
+    device.style.removeProperty('--pitch')
   })
 }

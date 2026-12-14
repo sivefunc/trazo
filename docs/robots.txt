@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://trazo.joan.engineer/sitemap.xml

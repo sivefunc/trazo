@@ -72,13 +72,14 @@ for how to check the tarball.
 
 ## Website
 
-Open [index.html](index.html) directly in a browser. The viewer shares the logo and
-favicon, so rebuild the viewer after changing them.
+Open [index.html](index.html) directly in a browser. The viewer uses the full-size [logo](images/trazo.png)
+and the same [favicon](images/favicon.png). The site uses a [smaller logo](images/mark.webp).
 
 [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/)
 publishes the site at [trazo.joan.engineer](https://trazo.joan.engineer/) from `main`.
-Run `bun run deploy:check` locally for a dry run. The [site build](build.ts) copies only
-the landing page and its assets into the root `dist/`.
+Run `bun run deploy:check` locally for a dry run. The [site build](build.ts) writes the page,
+images, [agent index](llms.txt), crawler files and [cache rules](_headers) to the root `dist/`.
+It minifies the CSS and JavaScript and gives each a content hash for caching.
 
 The Worker is `trazo`, with [its domain and assets](../wrangler.jsonc) defined in the repo.
 Its GitHub connection uses the repository root, `SKIP_DEPENDENCY_INSTALL=1`,

@@ -1,0 +1,23 @@
+# Trazo
+
+> Trazo is an open-source end-to-end testing library for iOS, Android, web apps and APIs. One YAML flow can send a request from a phone, update it in a browser and check the new status on the phone. Trazo stores screenshots and element trees locally and maps the screens visited by each flow.
+
+Install `@sivefunc/trazo` as a development dependency. Run `bunx trazo init` or `npx trazo init` in the project. Validate flows before running them. Use synthetic data and avoid protected environments. Agents can label changes, but only a person can accept a baseline in the local viewer.
+
+## Guides
+
+- [First run](https://raw.githubusercontent.com/sivefunc/trazo/main/docs/getting-started.md): Install dependencies, configure targets and compare two runs.
+- [Agent guide](https://raw.githubusercontent.com/sivefunc/trazo/main/docs/agents.md): Find selectors, write flows, read JSON diffs and label regressions.
+- [Viewer](https://raw.githubusercontent.com/sivefunc/trazo/main/docs/viewer.md): Explore the screen map, review changes and export a read-only copy.
+
+## Examples and schemas
+
+- [Cross-platform flow](https://raw.githubusercontent.com/sivefunc/trazo/main/examples/requests/flows/cases/case-happy-path.flow.yaml): Reuse a request ID between a mobile app and its back office.
+- [Project configuration](https://raw.githubusercontent.com/sivefunc/trazo/main/examples/requests/flows.config.yaml): See how the sample defines its apps, sites and backend.
+- [Flow schema](https://raw.githubusercontent.com/sivefunc/trazo/main/packages/format/schema/flow.schema.json): Valid steps, actions and assertions.
+- [Configuration schema](https://raw.githubusercontent.com/sivefunc/trazo/main/packages/format/schema/config.schema.json): Targets, environments and device settings.
+
+## Optional
+
+- [Source repository](https://github.com/sivefunc/trazo): Source code, license and contribution instructions.
+- [Development guide](https://raw.githubusercontent.com/sivefunc/trazo/main/docs/development.md): Run the sample and work on Trazo.
