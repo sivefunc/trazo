@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ElementNode } from '@trazo/provider-api'
-import { maskRects, scaleOf } from '../src/masks.ts'
+import sharp from 'sharp'
+import { imageSize, maskRects, scaleOf } from '../src/masks.ts'
 
 // A root with the screen's size in tree units, and one timestamp line on it.
 const screen = (w: number, h: number, stamp: [number, number, number, number]): ElementNode => ({
@@ -93,4 +94,19 @@ test('a selector masks every element it matches: an id on three list rows gives 
   assert.equal(maskRects(tree, 780, ['09:40']).length, 1)
   assert.equal(maskRects(tree, 780, [{ id: 'nowhere', text: '10:05' }]).length, 1)
   assert.equal(maskRects(tree, 780, [{ id: 'chat-time', text: '10:05' }]).length, 3)
+})
+
+// Silent if wrong: with no width there is no scale, and every mask and status bar is compared.
+test('the size of a stored image, from either format', async () => {
+  for (const [width, height] of [
+    [1206, 2622],
+    [1, 1],
+    [2880, 8193],
+  ] as const)
+    for (const channels of [3, 4] as const) {
+      const image = sharp({ create: { width, height, channels, background: '#fffc' } })
+      assert.deepEqual(imageSize(await image.png().toBuffer()), [width, height])
+      assert.deepEqual(imageSize(await image.webp({ lossless: true }).toBuffer()), [width, height])
+    }
+  assert.equal(imageSize(new TextEncoder().encode('{"role":"group","children":[]}')), undefined)
 })

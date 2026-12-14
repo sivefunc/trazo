@@ -80,7 +80,7 @@ async function whyProfile(
         replaces: [],
         platform: visits[0]?.row.platform ?? '',
       },
-      image: store.path(accepted.image, 'png'),
+      image: store.imagePath(accepted.image),
       at: accepted.at,
     }
   else if (first) {
@@ -88,7 +88,7 @@ async function whyProfile(
     baseline = {
       kind: 'first',
       capture,
-      image: store.path(capture.image, 'png'),
+      image: store.imagePath(capture.image),
       run: first.row.run,
       flow: first.flow,
       visit: first.visit,
@@ -162,7 +162,7 @@ async function whyProfile(
     visit: v.visit,
     result: v.row.result,
     ...(v.row.status !== 'ok' ? { status: v.row.status } : {}),
-    image: store.path(v.row.image as string, 'png'),
+    image: store.imagePath(v.row.image as string),
   })
   return {
     profile,

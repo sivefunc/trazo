@@ -13,9 +13,9 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import type { Config } from '@trazo/format'
-import { objectPath } from '@trazo/store'
+import { imagePath } from '@trazo/store'
 import { buildModel, storeDirOf } from '../model/build.ts'
 import type { Model } from '../model/types.ts'
 import { appDir, thumbnail } from './serve.ts'
@@ -39,7 +39,7 @@ export interface Published {
 /** Marks a folder as written by `publish`, so the next export may replace it. */
 const MARK = '.trazo-export'
 
-/** The screenshots the model names: every one gets a thumbnail; `full` ones also the PNG. */
+/** The screenshots the model names: every one gets a thumbnail; `full` ones also the whole image. */
 export function imagesOf(model: Model): { thumbs: Set<string>; full: Set<string> } {
   const full = new Set<string>()
   for (const c of model.captures) full.add(c.image)
@@ -106,29 +106,34 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   const model = await buildModel({ config, storeDir: dir, readOnly: true })
   prepare(out)
   cpSync(appDir, out, { recursive: true })
-  const modelJson = JSON.stringify(model)
-  writeFileSync(join(out, 'model.json'), modelJson)
   writeFileSync(join(out, MARK), 'Written by `trazo publish`; the next export replaces it.\n')
-  let bytes = Buffer.byteLength(modelJson)
+  let bytes = 0
 
   const { thumbs, full } = imagesOf(model)
   mkdirSync(join(out, 'objects'), { recursive: true })
   mkdirSync(join(out, 'thumbs'), { recursive: true })
   let images = 0
+  const png: string[] = []
   for (const hash of full) {
-    const src = objectPath(dir, hash, 'png')
+    const src = imagePath(dir, hash)
     if (!existsSync(src)) {
       log(`missing screenshot ${hash}; skipped`)
       continue
     }
-    copyFileSync(src, join(out, 'objects', `${hash}.png`))
+    // Copied as the store has it; the model names the PNGs, so the page knows their address.
+    const ext = extname(src)
+    if (ext === '.png') png.push(hash)
+    copyFileSync(src, join(out, 'objects', `${hash}${ext}`))
     bytes += statSync(src).size
     images++
   }
+  const modelJson = JSON.stringify(png.length > 0 ? { ...model, png } : model)
+  writeFileSync(join(out, 'model.json'), modelJson)
+  bytes += Buffer.byteLength(modelJson)
   log(`Making ${thumbs.size} thumbnails…`)
   let made = 0
   await pool([...thumbs], 4, async (hash) => {
-    if (!existsSync(objectPath(dir, hash, 'png'))) return
+    if (!existsSync(imagePath(dir, hash))) return
     const webp = await thumbnail(dir, hash, true)
     writeFileSync(join(out, 'thumbs', `${hash}.webp`), webp)
     bytes += webp.length

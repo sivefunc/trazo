@@ -145,6 +145,9 @@
     "packages/store": {
       "name": "@trazo/store",
       "version": "0.0.0",
+      "dependencies": {
+        "sharp": "0.35.5",
+      },
       "devDependencies": {
         "@types/node": "26.6.11",
         "typescript": "6.0.3",

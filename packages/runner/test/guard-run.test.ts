@@ -108,6 +108,7 @@ async function runOn(o: {
   const store: StoreWriter = {
     dir: join(dir, 'store'),
     put: () => 'f'.repeat(64),
+    putImage: async () => 'f'.repeat(64),
     createRun() {},
     addCommit() {},
     addFlowRun: () => 0,

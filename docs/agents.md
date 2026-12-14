@@ -526,7 +526,7 @@ flow profile-logout (web-390): A ok; B ok
   same mobile/welcome
   same mobile/login
   same mobile/home
-  changed mobile/profile: Moved group left 129 (profile-large-text); Added group "Off" (profile-large-text-state) (highlight: …/objects/63/569f….png)
+  changed mobile/profile: Moved group left 129 (profile-large-text); Added group "Off" (profile-large-text-state) (highlight: …/objects/63/569f….webp)
   same mobile/welcome
 ```
 

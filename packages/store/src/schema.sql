@@ -1,5 +1,6 @@
 -- The store's tables (spec 6.5). Times are ISO 8601 in UTC. Objects (screenshots, element trees)
--- are files under objects/, named by their SHA-256; the tables hold the hashes.
+-- are files under objects/, named by a SHA-256 (a screenshot's is of the PNG the device gave, kept
+-- as WebP); the tables hold the hashes.
 
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,

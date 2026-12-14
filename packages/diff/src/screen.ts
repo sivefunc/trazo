@@ -3,7 +3,7 @@
 
 import type { ElementNode } from '@trazo/provider-api'
 import sharp from 'sharp'
-import { pngWidth, scaleOf, toPixels } from './masks.ts'
+import { imageSize, scaleOf, toPixels } from './masks.ts'
 import { diffImages, type PixelDiff } from './pixels.ts'
 import { intersection, type Rect } from './regions.ts'
 import { diffTreesPlaced, flatten, isPhone, sentence, systemBars, type TreeChange } from './tree.ts'
@@ -111,8 +111,8 @@ export async function diffScreen(
     loadTree(load, b.tree),
   ])
   const phone = isPhone(b.platform)
-  const scaleA = scaleOf(treeA, pngWidth(imageA))
-  const scaleB = scaleOf(treeB, pngWidth(imageB))
+  const scaleA = scaleOf(treeA, imageSize(imageA)?.[0] ?? 0)
+  const scaleB = scaleOf(treeB, imageSize(imageB)?.[0] ?? 0)
   const px = (r: Rect | undefined, scale: number | undefined) =>
     r && scale !== undefined ? [toPixels(r, scale)] : []
   // The status bar is masked too: its pixels are the system's.

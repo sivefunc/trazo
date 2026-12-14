@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { diffImages } from '@trazo/diff'
-import { maskRects, pngWidth } from '@trazo/diff/masks'
+import { imageSize, maskRects } from '@trazo/diff/masks'
 import {
   type CaptureStatus,
   type Config,
@@ -92,6 +92,7 @@ export interface RunResult {
 export interface StoreWriter {
   dir: string
   put(bytes: Uint8Array, ext: string): string // the object's hash
+  putImage(png: Uint8Array): Promise<string> // a screenshot; its name
   createRun(run: {
     id: string
     started: string
@@ -666,10 +667,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 reading = false
                 if (capture) {
                   const png = await session.screenshot()
-                  record.image = store.put(png, 'png')
+                  record.image = await store.putImage(png)
                   // Masks are kept in image pixels, scaled from the tree's units.
                   if (filled.mask?.length)
-                    record.masks = maskRects(tree, pngWidth(png), filled.mask)
+                    record.masks = maskRects(tree, imageSize(png)?.[0] ?? 0, filled.mask)
                   // A field's value is in the tree: a typed secret is stored hidden.
                   record.tree = store.put(
                     new TextEncoder().encode(`${hide(JSON.stringify(tree, null, 1))}\n`),

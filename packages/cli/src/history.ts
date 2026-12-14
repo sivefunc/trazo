@@ -64,7 +64,7 @@ export async function historyCommand(args: HistoryArgs): Promise<number> {
           result: v.row.result,
           ...(v.row.status !== 'ok' ? { status: v.row.status } : {}),
           ...(v.row.error ? { error: v.row.error } : {}),
-          image: store.path(v.row.image as string, 'png'),
+          image: store.imagePath(v.row.image as string),
           ...(v.row.tree ? { tree: store.path(v.row.tree, 'json') } : {}),
           previous: prev?.row.run ?? null,
           differs,

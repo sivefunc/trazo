@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { diffScreen, isBaseline, type Load, matchFlow, type ScreenCapture } from '@trazo/diff'
 import { objectPath } from '@trazo/store'
-import { putFile } from './objects.ts'
+import { putFile, putImage } from './objects.ts'
 import type { Capture, ModelChange, Visit } from './types.ts'
 
 type Rect = [number, number, number, number]
@@ -73,7 +73,7 @@ async function summary(a: Shot, b: Shot, input: ChangesInput): Promise<Summary> 
     moved: d.pixels.moved.length,
     sizeChanged: d.pixels.sizeChanged,
   }
-  if (!empty(s) && input.cache) s.highlight = putFile(input.dir, d.pixels.highlight, 'png')
+  if (!empty(s) && input.cache) s.highlight = await putImage(input.dir, d.pixels.highlight)
   if (input.cache) putFile(input.dir, new TextEncoder().encode(JSON.stringify(s)), 'diff.json', key)
   return s
 }

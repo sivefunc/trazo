@@ -46,10 +46,11 @@ export async function makeSample(dir: string, opts: { failB3?: boolean } = {}) {
   )
   const config = loadConfig(join(dir, 'flows.config.yaml'))
   const store = openStore(join(dir, '.trazo'))
+  // Screen a is as a store from before WebP has it: a PNG under its own hash.
   const imgA = store.put(await png('#ffffff', '#2244aa'), 'png')
-  const imgB1 = store.put(await png('#ffffff', '#22aa44'), 'png')
-  const imgB2 = store.put(await png('#ffffff', '#dd2222'), 'png')
-  const imgC = store.put(await png('#eeeeee', '#888888'), 'png')
+  const imgB1 = await store.putImage(await png('#ffffff', '#22aa44'))
+  const imgB2 = await store.putImage(await png('#ffffff', '#dd2222'))
+  const imgC = await store.putImage(await png('#eeeeee', '#888888'))
   const trees = {
     a: store.put(tree('Screen A'), 'json'),
     b: store.put(tree('Screen B'), 'json'),
