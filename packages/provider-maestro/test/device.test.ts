@@ -37,6 +37,7 @@ if [ "$5" = put ] && [ -n "$TRAZO_LEFT" ]; then
   if [ -f "$TRAZO_LEFT" ]; then echo "left: there" >> "${calls}"; else echo "left: missing" >> "${calls}"; fi
 fi
 if [ "$5" = put ] && [ -f "${dir}/put-fails" ]; then echo "adb: device offline" >&2; exit 1; fi
+if [ "$5" = statusbar ] && [ -f "${dir}/no-statusbar" ]; then echo "Unknown command: $6" >&2; exit 255; fi
 # After a first prep, the device reads as prepared.
 if [ -f "${dir}/prepared" ] && [ "$4" = settings ] && [ "$5" = get ]; then echo 1; exit 0; fi
 if [ -f "${dir}/prepared" ] && [ "$6" = get-app-locales ] && [ "$7" != com.android.providers.media.module ]; then echo "Locales for $7 for user 0 are [en-US]"; exit 0; fi
@@ -119,6 +120,22 @@ test('Android prep leaves nothing in the status bar that changes by itself', asy
     'notifications -e visible false',
     'statusbar send-disable-flag notification-icons',
   ])
+})
+
+// Silent if wrong: the file of earlier values stays after every run, and each next session puts old
+// values over the device's own.
+test('an Android without the status bar command is prepared and put back all the same', async () => {
+  const file = leftFile(dir, 'android', 'old-android')
+  const saved: Saved = {}
+  writeFileSync(join(dir, 'no-statusbar'), '')
+  try {
+    await prepare('android', 'emulator-5554', saved, false, file)
+    assert.equal(existsSync(file), true)
+    await restore('android', 'emulator-5554', saved, file)
+  } finally {
+    rmSync(join(dir, 'no-statusbar'))
+  }
+  assert.equal(existsSync(file), false)
 })
 
 // Silent if wrong: a second prep (after a relaunch) saves its own values, and the device is

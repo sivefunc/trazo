@@ -115,17 +115,11 @@ const demo = (device: string, command: string, extra: string[] = []) => [
 
 /**
  * Hides a part of Android's status bar (`none` shows it all again). On API 36 demo mode's
- * `notifications … visible false` leaves the notification icons in the bar.
+ * `notifications … visible false` leaves the notification icons in the bar. An Android without this
+ * command keeps its icons: no reason to fail the prep, or to keep the rest from being put back.
  */
-const statusBarHide = (device: string, part: 'notification-icons' | 'none') => [
-  '-s',
-  device,
-  'shell',
-  'cmd',
-  'statusbar',
-  'send-disable-flag',
-  part,
-]
+const statusBarHide = (device: string, part: 'notification-icons' | 'none') =>
+  out('adb', ['-s', device, 'shell', 'cmd', 'statusbar', 'send-disable-flag', part]).catch(() => '')
 
 /**
  * Android global settings `prepare` sets to 1, and why:
@@ -373,9 +367,9 @@ export async function prepare(
     demo(device, 'network', ['-e', 'wifi', 'show', '-e', 'level', '4', '-e', 'fully', 'true']),
     demo(device, 'network', ['-e', 'mobile', 'hide']),
     demo(device, 'notifications', ['-e', 'visible', 'false']),
-    statusBarHide(device, 'notification-icons'),
   ])
     await out('adb', args)
+  await statusBarHide(device, 'notification-icons')
 }
 
 /**
@@ -525,8 +519,8 @@ export async function restore(
       ).catch((e: unknown) => errors.push(String(e)))
     return end()
   }
-  for (const args of [demo(device, 'exit'), statusBarHide(device, 'none')])
-    await out('adb', args).catch((e: unknown) => errors.push(String(e)))
+  await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
+  await statusBarHide(device, 'none')
   for (const key of [...ANDROID_SETTINGS, ...ANIMATION_SCALES]) {
     if (!(key in saved)) continue
     const was = saved[key]
