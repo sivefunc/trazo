@@ -1,0 +1,48 @@
+# CodeRabbit review config. Rules mirror AGENTS.md.
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  # The lockfile, and what `bun run schema` writes from the code.
+  path_filters:
+    - '!bun.lock'
+    - '!packages/format/schema/**'
+  path_instructions:
+    - path: 'packages/**'
+      instructions: |
+        - Node runs the .ts files directly: erasable TypeScript only (no enum, no namespace, no
+          constructor parameter properties), and imports between .ts files carry the extension.
+        - No new dependency and no new option without a stated reason in the PR description.
+        - Only packages/provider-* call Maestro or Playwright. The core goes through a provider.
+        - A file the code reads at runtime is also copied by packages/cli/scripts/build.ts: the run
+          from source does not show that it is missing from the published package.
+    - path: 'packages/provider-*/**'
+      instructions: |
+        - No code path, test or replay file may fill, click, focus or press keys in an
+          <input type="password">. The web provider sets its value without focusing it.
+        - A device setting that `prepare` changes is put back by `restore`, also when a later
+          command fails or the run is cut.
+    - path: 'packages/store/**'
+      instructions: |
+        - A store written by an earlier version still opens and reads: new columns are nullable and
+          added when missing, and files keep their names.
+        - Screenshots are kept without loss. A file is written whole (a temp file, then a rename).
+    - path: 'packages/viewer/**'
+      instructions: |
+        - Only a person accepts, and only in the local viewer. A published viewer is read-only and
+          carries no element trees, logs, full errors or URL query strings.
+        - The model build runs on every start and on every new run: no pixel diff there outside the
+          cache.
+    - path: '**/test/**'
+      instructions: |
+        - Tests cover what would fail in silence (compiled flows, diffs, state machines, the test
+          clock). Do not ask for tests beyond that.
+    - path: 'examples/requests/**'
+      instructions: |
+        - The sample stays plain: core components and plain HTML, no UI kit.
+        - PINs are plain numeric text fields, never password fields.
+        - Fixtures are synthetic: no real ID documents, faces, names, addresses or photos of people.
+    - path: '**/*.md'
+      instructions: |
+        - Neutral, factual wording. No people's names, internal project names or private paths.
+        - Other software is described by facts, never disparaged.
