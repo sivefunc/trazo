@@ -7,7 +7,7 @@ import { imagePath, putImage } from './images.ts'
 import { objectPath, putObject } from './objects.ts'
 import { flowRunState, type RunState, runState } from './state.ts'
 
-export { imagePath, putImage, webpOf } from './images.ts'
+export { imagePath, putImage } from './images.ts'
 export { objectPath } from './objects.ts'
 export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 

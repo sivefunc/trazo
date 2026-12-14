@@ -24,7 +24,7 @@ test('publish refuses an export folder that holds the store, before writing anyt
 
 // Silent if wrong: the page asks for `objects/<hash>.webp`, or `.png` for the ones the model names,
 // so an image left out or under another name is a hole in the published viewer that no build reports.
-test('publish writes every image the model names: WebP, and PNG where WebP cannot hold it', async () => {
+test('publish writes every image the model names, as the store has it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-publish-'))
   try {
     const { config } = await makeSample(dir)
@@ -52,15 +52,17 @@ test('publish writes every image the model names: WebP, and PNG where WebP canno
     // Without a built app (a fresh checkout) there is nothing to publish.
     if (done instanceof Error) return assert.match(done.message, /not built/)
     const model = JSON.parse(readFileSync(join(out, 'model.json'), 'utf8')) as Model
-    assert.deepEqual(model.png, [image])
+    // Screen a's is a PNG from before WebP; the tall one stays a PNG.
+    const png = [a?.image as string, image].sort()
+    assert.deepEqual([...(model.png ?? [])].sort(), png)
     const files = readdirSync(join(out, 'objects')).sort()
-    const asked = [...imagesOf(model).full].map((h) => `${h}.${h === image ? 'png' : 'webp'}`)
+    const asked = [...imagesOf(model).full].map((h) => `${h}.${png.includes(h) ? 'png' : 'webp'}`)
     assert.deepEqual(files, asked.sort())
     for (const f of files) {
       const bytes = readFileSync(join(out, 'objects', f))
       const { format } = await sharp(bytes).metadata()
       assert.equal(`.${format}`, extname(f))
-      assert.deepEqual(imageSize(bytes), format === 'png' ? [400, 17000] : [60, 120])
+      assert.deepEqual(imageSize(bytes), f.startsWith(image) ? [400, 17000] : [60, 120])
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })

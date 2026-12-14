@@ -55,8 +55,7 @@ const pixels = (image: Uint8Array) =>
 
 /**
  * A stored PNG's WebP, once its pixels were read back and are the same; undefined when they are
- * not, or when it must stay a PNG. For stores from before WebP (`scripts/png-to-webp.ts`, and
- * `publish`).
+ * not, or when it must stay a PNG. For stores from before WebP (`scripts/png-to-webp.ts`).
  */
 export async function webpOf(png: Uint8Array): Promise<Uint8Array | undefined> {
   if (onlyPng(png)) return undefined

@@ -15,7 +15,9 @@ if (!dir || !existsSync(join(dir, 'store.sqlite'))) {
 }
 const objects = join(dir, 'objects')
 // A store no run has written to yet has no objects folder.
-const folders = existsSync(objects) ? readdirSync(objects) : []
+const folders = (existsSync(objects) ? readdirSync(objects) : []).filter((d) =>
+  /^[0-9a-f]{2}$/.test(d),
+)
 const hashes = folders.flatMap((d) =>
   readdirSync(join(objects, d))
     .filter((f) => /^[0-9a-f]{62}\.png$/.test(f))
@@ -30,7 +32,10 @@ const worker = async () => {
     const hash = hashes[next++] as string
     const path = objectPath(dir, hash, 'png')
     const png = readFileSync(path)
-    const webp = await webpOf(png)
+    const webp = await webpOf(png).catch((e: Error) => {
+      console.error(`${path}: ${e.message.split('\n')[0]}`)
+      return undefined
+    })
     if (!webp) {
       kept++
       continue

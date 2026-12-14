@@ -4,7 +4,7 @@
 export interface Model {
   readOnly: boolean
   built: string // ISO time
-  /** A published viewer's images that stay PNG (`objects/<hash>.png`); every other one is WebP. */
+  /** A published viewer's images that are PNG (`objects/<hash>.png`); every other one is WebP. */
   png?: string[]
   targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
   /** from the steps' profiles; `size`: the screenshots' size in pixels, from the first one */

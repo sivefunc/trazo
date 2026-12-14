@@ -412,11 +412,11 @@ export async function serve(opts: ServeOptions): Promise<Served> {
         await fresh()
         return send(res, 200, modelJson, TYPES['.json'] as string)
       }
-      const obj = /^\/objects\/([0-9a-f]{64})\.(webp|json)$/.exec(path)
+      const obj = /^\/objects\/([0-9a-f]{64})\.(webp|png|json)$/.exec(path)
       if (obj) {
-        // A screenshot from before WebP is sent as the PNG it is, under the same address.
+        // An image is sent as the store has it, WebP or PNG, whichever the address says.
         const hash = obj[1] as string
-        const file = obj[2] === 'webp' ? imagePath(dir, hash) : objectPath(dir, hash, 'json')
+        const file = obj[2] === 'json' ? objectPath(dir, hash, 'json') : imagePath(dir, hash)
         if (!existsSync(file)) throw new HttpError(404, 'No such object.')
         return send(res, 200, readFileSync(file), TYPES[extname(file)] as string)
       }

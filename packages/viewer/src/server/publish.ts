@@ -4,18 +4,18 @@
 // no element trees, no logs, no database. Where the folder is hosted is not Trazo's business.
 
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import type { Config } from '@trazo/format'
-import { imagePath, webpOf } from '@trazo/store'
+import { imagePath } from '@trazo/store'
 import { buildModel, storeDirOf } from '../model/build.ts'
 import type { Model } from '../model/types.ts'
 import { appDir, thumbnail } from './serve.ts'
@@ -114,19 +114,19 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   mkdirSync(join(out, 'thumbs'), { recursive: true })
   let images = 0
   const png: string[] = []
-  await pool([...full], 4, async (hash) => {
+  for (const hash of full) {
     const src = imagePath(dir, hash)
-    if (!existsSync(src)) return log(`missing screenshot ${hash}; skipped`)
-    // A PNG from before WebP is converted; one that must stay a PNG is named in the model, so the
-    // page knows its address.
-    const kept = readFileSync(src)
-    const webp = src.endsWith('.png') ? await webpOf(kept) : kept
-    if (!webp) png.push(hash)
-    const image = webp ?? kept
-    writeFileSync(join(out, 'objects', `${hash}.${webp ? 'webp' : 'png'}`), image)
-    bytes += image.length
+    if (!existsSync(src)) {
+      log(`missing screenshot ${hash}; skipped`)
+      continue
+    }
+    // Copied as the store has it; the model names the PNGs, so the page knows their address.
+    const ext = extname(src)
+    if (ext === '.png') png.push(hash)
+    copyFileSync(src, join(out, 'objects', `${hash}${ext}`))
+    bytes += statSync(src).size
     images++
-  })
+  }
   const modelJson = JSON.stringify(png.length > 0 ? { ...model, png } : model)
   writeFileSync(join(out, 'model.json'), modelJson)
   bytes += Buffer.byteLength(modelJson)
