@@ -101,7 +101,8 @@ Phones (spec 6.3, 6.4):
   Ctrl-C, a `kill -9`) leaves the file, and the next session on that device, whatever its profile,
   puts the device back from it first and says so in the run log. Only a run with the same store sees
   the file. By hand on Android: `settings put global window_animation_scale 1`, the same for the
-  other two scales (1 is Android's default), and `settings delete system font_scale`. On iOS:
+  other two scales (1 is Android's default), `settings delete system font_scale`, and
+  `cmd statusbar send-disable-flag none` for the notification icons. On iOS:
   `xcrun simctl spawn <udid> defaults delete com.apple.Accessibility ReduceMotionEnabled`, and
   `xcrun simctl ui <udid> content_size large`.
 - Each Maestro `run` call costs about 1.3 s on iOS beyond its commands (it fits Maestro's crash check,
@@ -171,6 +172,10 @@ Android:
 - `am force-stop` (Maestro's `stopApp`) also removes the app's notifications. `notify` with
   `app: closed` uses `am kill`, which ends a process in the background and leaves its
   notifications in the shade, and waits until `pidof` prints nothing. Never `force-stop` there.
+- On an API 36 emulator, demo mode's `network -e mobile show -e level 4` draws a mobile signal whose
+  bars keep changing, and `notifications -e visible false` leaves the notification icons in the status
+  bar: the same screen then gives another screenshot, and the store keeps each one. The prep sends
+  `mobile hide` and hides the icons with `cmd statusbar send-disable-flag notification-icons`.
 - A release build of the sample needs `ANDROID_HOME` set.
 - On an API 36 emulator `monkey`, the launcher's stand-in, launched the app and then exited 251
   («SYS_KEYS has no physical keys»), and right after `am kill` it twice launched nothing. A

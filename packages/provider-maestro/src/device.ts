@@ -114,6 +114,14 @@ const demo = (device: string, command: string, extra: string[] = []) => [
 ]
 
 /**
+ * Hides a part of Android's status bar (`none` shows it all again). On API 36 demo mode's
+ * `notifications … visible false` leaves the notification icons in the bar. An Android without this
+ * command keeps its icons: no reason to fail the prep, or to keep the rest from being put back.
+ */
+const statusBarHide = (device: string, part: 'notification-icons' | 'none') =>
+  out('adb', ['-s', device, 'shell', 'cmd', 'statusbar', 'send-disable-flag', part]).catch(() => '')
+
+/**
  * Android global settings `prepare` sets to 1, and why:
  * - `sysui_demo_allowed`: demo mode, for the frozen status bar;
  * - `hide_error_dialogs`: no "System UI isn't responding" or "app keeps stopping" dialog over
@@ -281,7 +289,9 @@ async function putGlobal(
 }
 
 /**
- * Freezes the status bar: 9:41, full battery and signal, no notifications. On Android it also
+ * Freezes the status bar: 9:41, full battery and signal, no notifications. On Android the mobile
+ * signal is hidden, not full: on API 36 demo mode's `mobile show` draws one whose bars keep
+ * changing, so the same screen gave another screenshot each time. On Android it also
  * hides error dialogs and sets the photo picker to English. With `quiet` (`animations: off`) it
  * turns the animation scales to 0 on Android and Reduce Motion on on iOS. Each setting's earlier
  * value goes into `saved` before it changes, so `restore` can put it back even when a later
@@ -353,11 +363,13 @@ export async function prepare(
     demo(device, 'enter'),
     demo(device, 'clock', ['-e', 'hhmm', '0941']),
     demo(device, 'battery', ['-e', 'level', '100', '-e', 'plugged', 'false']),
-    demo(device, 'network', ['-e', 'wifi', 'show', '-e', 'level', '4']),
-    demo(device, 'network', ['-e', 'mobile', 'show', '-e', 'datatype', 'none', '-e', 'level', '4']),
+    // `fully`: connected to the internet; without it the Wi-Fi icon has an exclamation mark
+    demo(device, 'network', ['-e', 'wifi', 'show', '-e', 'level', '4', '-e', 'fully', 'true']),
+    demo(device, 'network', ['-e', 'mobile', 'hide']),
     demo(device, 'notifications', ['-e', 'visible', 'false']),
   ])
     await out('adb', args)
+  await statusBarHide(device, 'notification-icons')
 }
 
 /**
@@ -508,6 +520,7 @@ export async function restore(
     return end()
   }
   await out('adb', demo(device, 'exit')).catch((e: unknown) => errors.push(String(e)))
+  await statusBarHide(device, 'none')
   for (const key of [...ANDROID_SETTINGS, ...ANIMATION_SCALES]) {
     if (!(key in saved)) continue
     const was = saved[key]

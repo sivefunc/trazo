@@ -37,6 +37,7 @@ if [ "$5" = put ] && [ -n "$TRAZO_LEFT" ]; then
   if [ -f "$TRAZO_LEFT" ]; then echo "left: there" >> "${calls}"; else echo "left: missing" >> "${calls}"; fi
 fi
 if [ "$5" = put ] && [ -f "${dir}/put-fails" ]; then echo "adb: device offline" >&2; exit 1; fi
+if [ "$5" = statusbar ] && [ -f "${dir}/no-statusbar" ]; then echo "Unknown command: $6" >&2; exit 255; fi
 # After a first prep, the device reads as prepared.
 if [ -f "${dir}/prepared" ] && [ "$4" = settings ] && [ "$5" = get ]; then echo 1; exit 0; fi
 if [ -f "${dir}/prepared" ] && [ "$6" = get-app-locales ] && [ "$7" != com.android.providers.media.module ]; then echo "Locales for $7 for user 0 are [en-US]"; exit 0; fi
@@ -92,11 +93,49 @@ test('Android prep hides error dialogs, and restore puts every setting back (S8,
   await restore('android', 'emulator-5554', saved)
   assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), [
     '-s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit',
+    '-s emulator-5554 shell cmd statusbar send-disable-flag none',
     '-s emulator-5554 shell settings put global sysui_demo_allowed 0',
     '-s emulator-5554 shell settings delete global hide_error_dialogs',
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.photopicker',
     '-s emulator-5554 shell cmd locale set-app-locales com.google.android.providers.media.module --locales es-ES,en-US',
   ])
+})
+
+// Silent if wrong: the status bar changes between two captures of the same screen, and each one is
+// kept as another screenshot. Seen on API 36: `mobile show` draws a signal that keeps changing.
+test('Android prep leaves nothing in the status bar that changes by itself', async () => {
+  writeFileSync(calls, '')
+  await prepare('android', 'emulator-5554', {})
+  const bar = readFileSync(calls, 'utf8')
+    .trim()
+    .split('\n')
+    .filter((c) => c.includes('systemui.demo') || c.includes('statusbar'))
+    .map((c) => c.replace(/^.*(-e command|shell cmd) /, ''))
+  assert.deepEqual(bar, [
+    'enter',
+    'clock -e hhmm 0941',
+    'battery -e level 100 -e plugged false',
+    'network -e wifi show -e level 4 -e fully true',
+    'network -e mobile hide',
+    'notifications -e visible false',
+    'statusbar send-disable-flag notification-icons',
+  ])
+})
+
+// Silent if wrong: the file of earlier values stays after every run, and each next session puts old
+// values over the device's own.
+test('an Android without the status bar command is prepared and put back all the same', async () => {
+  const file = leftFile(dir, 'android', 'old-android')
+  const saved: Saved = {}
+  writeFileSync(join(dir, 'no-statusbar'), '')
+  try {
+    await prepare('android', 'emulator-5554', saved, false, file)
+    assert.equal(existsSync(file), true)
+    await restore('android', 'emulator-5554', saved, file)
+  } finally {
+    rmSync(join(dir, 'no-statusbar'))
+  }
+  assert.equal(existsSync(file), false)
 })
 
 // Silent if wrong: a second prep (after a relaunch) saves its own values, and the device is
