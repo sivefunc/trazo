@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: flow files write values as ${name}, in plain strings.
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { ResolvedStep, TargetConfig } from '@trazo/format'
@@ -23,6 +23,11 @@ test('a value in run: is one shell word, whatever it holds', async () => {
       assert.equal(readFileSync(join(dir, 'out'), 'utf8'), v)
       assert.equal(existsSync(join(dir, 'pwned')), false)
     }
+    // A value that starts with `~/` is a path from the home folder, not a folder named `~`.
+    const home = fillStep(step, { v: '~/a b; touch pwned' }, new Map())
+    const r = await runBackend(home, target, dir)
+    assert.equal(r.ok, true, r.error)
+    assert.equal(readFileSync(join(dir, 'out'), 'utf8'), `${homedir()}/a b; touch pwned`)
     // Only run: is quoted; a value in a URL or a path goes in as it is.
     const open = fillStep(
       { on: 'site', flow: 'f', index: 2, at, open: '/r/${v}' },

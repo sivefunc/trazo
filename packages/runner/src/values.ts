@@ -1,7 +1,8 @@
 // Saved values: `${name}` in every string of a step, filled right before the step runs. A value
 // that never arrived fails the step with its name; it is never sent on as
 // `undefined` or "". In a `run:` command each value goes in as one shell word, quoted, so a
-// value with spaces, quotes or `;` stays data and never becomes part of the command.
+// value with spaces, quotes or `;` stays data and never becomes part of the command. A leading `~/`
+// stays outside the quotes: the home folder, as in an `upload`'s `file`.
 
 import type { ResolvedStep } from '@trazo/format'
 
@@ -22,8 +23,10 @@ export function savers(steps: ResolvedStep[]): Map<string, number> {
   return out
 }
 
-/** One shell word that `sh` reads back as exactly `v`. */
+/** One shell word that `sh` reads back as `v`, a leading `~/` as the home folder. */
 export function shellQuote(v: string): string {
+  // Quoted, the shell would not expand it, and a command would make a folder named `~`.
+  if (v.startsWith('~/')) return `~/${shellQuote(v.slice(2))}`
   return `'${v.replaceAll("'", `'\\''`)}'`
 }
 
