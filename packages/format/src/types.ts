@@ -109,8 +109,8 @@ export interface Step {
   expect?: Expect[]
   save?: Record<string, SaveSource>
   landmarks?: Selector[] // must be on the screen after the step (spec 6.4, arrival check)
-  mask?: MaskItem[] // stored
-  replaces?: string[] // stored
+  mask?: MaskItem[] // stored; used by the diffs
+  replaces?: string[] // stored; used by the diffs
   use?: string // run another flow inline; a `use:` step has no other key but `only:` and `shortcuts:`
   shortcuts?: 'never' // on a `use:` step: it runs its flow in full whatever the speed profile (speed 3.2)
   localStorage?: Record<string, string> // web only: written to the page's storage before `open`

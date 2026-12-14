@@ -119,6 +119,7 @@ function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = [
     async stop() {},
   }
   const provider: Provider = {
+    missing: async () => [],
     async info() {
       return { name: 'fake', version: '1', platforms: ['web'], actions: [], selectors: ['text'] }
     },
@@ -512,6 +513,7 @@ test('a secret leaves no trace in the run log, the replay file, errors or the st
   const base = fakeProvider().playwright
   const typed: string[] = []
   const provider: Provider = {
+    missing: async () => [],
     info: () => base.info(),
     async start(target, platform, o) {
       const s = await base.start(target, platform, o)
@@ -631,6 +633,7 @@ test('the stored URL is read once the screen is still, not when the step returne
   const config = project({ f: [step('sent')] })
   const base = fakeProvider().playwright
   const provider: Provider = {
+    missing: async () => [],
     info: () => base.info(),
     async start(...a: Parameters<Provider['start']>) {
       const s = await base.start(...a)
@@ -670,6 +673,7 @@ test('with `network.allow` the provider gets the list and the run sums what it b
   const base = fakeProvider().playwright
   let given: unknown
   const provider: Provider = {
+    missing: async () => [],
     info: () => base.info(),
     async start(target, platform, o) {
       given = o.network
@@ -718,6 +722,7 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   const base = fakeProvider().playwright
   let given: unknown
   const provider: Provider = {
+    missing: async () => [],
     info: () => base.info(),
     async start(target, platform, o) {
       given = o.speed

@@ -45,7 +45,7 @@ export async function runCommand(args: RunArgs): Promise<number> {
     throw new UsageError('Pass --platform ios, android or web.')
   if (platform !== 'web' && args.device === undefined)
     throw new UsageError(
-      `Pass --device with a ${platform === 'ios' ? 'simulator udid' : 'emulator serial'}; trazo never picks a device.`,
+      `Pass --device with a ${platform === 'ios' ? 'simulator udid (`xcrun simctl list devices booted`)' : 'emulator serial (`adb devices`)'}; trazo never picks a device.`,
     )
   const from = step(args.from, 'from')
   const to = step(args.to, 'to')

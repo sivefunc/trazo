@@ -120,6 +120,30 @@ export function maestroProvider(): Provider {
       }
     },
 
+    async missing(platform: Platform) {
+      const lacks: string[] = []
+      if (platform === 'ios')
+        await out('xcrun', ['simctl', 'help']).catch(() =>
+          lacks.push(
+            'No iOS simulator: it comes with Xcode, on a Mac (App Store, then open it once).',
+          ),
+        )
+      else
+        await out('adb', ['version']).catch(() =>
+          lacks.push(
+            '`adb` is not on the PATH: it comes with Android Studio, in `platform-tools` of the Android SDK.',
+          ),
+        )
+      const maestro = await getVersion().catch(() => undefined)
+      if (maestro === undefined)
+        lacks.push(
+          `Maestro did not answer at ${maestroBin()}: install it (https://docs.maestro.dev), with Java 17 or later, or set MAESTRO_BIN.`,
+        )
+      else if (!versionSupported(maestro))
+        lacks.push(`Maestro ${maestro} is not supported; install a 2.x version from 2.13.0 on.`)
+      return lacks
+    },
+
     async start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session> {
       if (platform === 'web') throw new Error('The maestro provider runs on ios and android.')
       if (target.kind !== 'app')
@@ -128,9 +152,8 @@ export function maestroProvider(): Provider {
         throw new Error('Pass --device with a simulator udid or an emulator serial.')
       const appId = platform === 'ios' ? target.ios : target.android
       if (!appId) throw new Error(`The target \`${target.name}\` has no \`${platform}\` app id.`)
-      const v = await getVersion()
-      if (!versionSupported(v))
-        throw new Error(`Maestro ${v} is not supported; install a 2.x version from 2.13.0 on.`)
+      const [lacks] = await this.missing(platform)
+      if (lacks) throw new Error(lacks)
       const profile = await checkDevice(platform, opts.device, opts.physical)
       const saved: Saved = {}
       const device = opts.device
@@ -1160,6 +1183,10 @@ export class PhoneSession implements Session {
       this.setup.log(`The device could not be restored: ${firstLine(e)}`)
     })
     await maestro?.close()
+    // The copies of uploaded files: nothing reads them after the run, and they can be large.
+    await rm(join(this.setup.runDir, 'media'), { recursive: true, force: true }).catch(
+      (e: unknown) => this.setup.log(`media/ could not be removed: ${firstLine(e)}`),
+    )
     // What the run put in the simulator's On My iPhone goes when the session ends.
     for (const file of this.placed.splice(0))
       await rm(file, { force: true }).catch((e: unknown) =>

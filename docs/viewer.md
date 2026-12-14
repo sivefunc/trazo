@@ -14,7 +14,8 @@ It runs two ways:
 | Accept and label | Yes                                            | No: read-only                       |
 | Model            | Built on start                                 | Built once, written to `model.json` |
 
-Build the app once (and again after changing `packages/viewer/app`):
+The installed package has the web app built. In this repository, build it once (and again after
+changing `packages/viewer/app`):
 
 ```bash
 bun run --cwd packages/viewer build
@@ -23,7 +24,7 @@ bun run --cwd packages/viewer build
 ## `trazo serve`
 
 ```bash
-node packages/cli/src/main.ts serve --config examples/requests/flows.config.yaml [--port 4300]
+trazo serve [--port 4300]
 ```
 
 Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, answers only requests addressed
@@ -77,7 +78,7 @@ Keys on the Review page: `J` / `K` next and previous, `A` accept, `X` label as b
 ## `trazo publish`
 
 ```bash
-node packages/cli/src/main.ts publish --out ./viewer-site --config examples/requests/flows.config.yaml
+trazo publish --out ./viewer-site
 ```
 
 The folder holds:
@@ -169,8 +170,8 @@ Without `screens:` nothing changes.
 A picture of one view, for a report or a pull-request comment:
 
 ```bash
-node packages/cli/src/main.ts shot 'map?whole' --out map.png --config examples/requests/flows.config.yaml
-node packages/cli/src/main.ts shot 'screen?screen=mobile/home' --out home.png --width 400 --config examples/requests/flows.config.yaml
+trazo shot 'map?whole' --out map.png
+trazo shot 'screen?screen=mobile/home' --out home.png --width 400
 ```
 
 It starts the viewer on a free port, read-only, opens the view in headless Chromium at the width given
@@ -178,8 +179,7 @@ It starts the viewer on a free port, read-only, opens the view in headless Chrom
 once the map is laid out and fitted to the window, and the images in sight have loaded), writes the PNG and stops both. The
 picture stays on the machine: nothing is uploaded. The view is what the address shows after `#`
 (`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole`,
-`map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The app must be built
-first (`bun run --cwd packages/viewer build`). The picture has the published look: no Accept or
+`map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The picture has the published look: no Accept or
 Label buttons, and the viewer it starts refuses every write.
 
 ## Not in the viewer yet

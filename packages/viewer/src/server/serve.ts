@@ -32,8 +32,13 @@ export interface Served {
   close(): Promise<void>
 }
 
-/** The built app; `bun run build` in packages/viewer writes it. */
-export const appDir = fileURLToPath(new URL('../../dist/', import.meta.url))
+/**
+ * The built app: `viewer/` next to the installed package's one file (packages/cli/scripts/build.ts),
+ * else what `bun run build` writes in packages/viewer.
+ */
+export const appDir = [new URL('viewer/', import.meta.url), new URL('../../dist/', import.meta.url)]
+  .map((url) => fileURLToPath(url))
+  .find((dir, i, all) => existsSync(dir) || i === all.length - 1) as string
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

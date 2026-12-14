@@ -39,6 +39,11 @@ export interface StartOptions {
 export interface Provider {
   info(): Promise<ProviderInfo>
   start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session>
+  /**
+   * What this computer lacks to run on a platform: one sentence each, with how to get it. Empty
+   * when nothing is missing.
+   */
+  missing(platform: Platform): Promise<string[]>
 }
 
 export interface StepResult {

@@ -29,7 +29,7 @@ for (const platform of ['ios', 'android'] as const) {
     assert.ok(findBy(tree, 'Your request number is'))
   })
 
-  test(`${platform}: every testID the trial saw survives collapse`, () => {
+  test(`${platform}: every testID of the sample survives collapse`, () => {
     const files = readdirSync(dir).filter((f) => f.startsWith(`${platform}-inspect-`))
     const seen = new Set<string>()
     for (const file of files) {

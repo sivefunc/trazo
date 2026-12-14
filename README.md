@@ -1,39 +1,65 @@
 # Trazo
 
-One YAML flow format for end-to-end tests, compiled to Maestro (iOS, Android) and Playwright
-(web). One flow can cross an app, web sites and a backend. Trazo keeps every run's screens, draws
-them as a map and shows what changed between runs.
+End-to-end tests in one YAML format for iOS, Android and the web. One flow can cross an app, web
+sites and a backend. Trazo runs the phones with [Maestro](https://maestro.dev) and the web with
+[Playwright](https://playwright.dev), keeps the screenshots of every run, draws them as a map and
+shows what changed between two runs.
 
-Status: v1. It runs on the sample product in this repository and, since December 2026, on a real
-product: its app on iOS, Android and the web, and its back office. The design, with notes on what
-was built and what was left out, is in
-[`docs/design/design.md`](docs/design/design.md).
+![The map of an app's screens, with one screen marked as changed](docs/images/map.png)
 
-What is built, in `packages/`: the flow format and its checks, the Maestro and Playwright
-providers, the runner, the store, the screen and flow diffs, the `trazo` command and the viewer.
+```yaml
+name: send-request
+title: Person sends a request and staff see it
+steps:
+  - on: mobile # the app: iOS, Android or its web build
+    screen: sent
+    do:
+      - type: { into: { id: details }, text: The kitchen window does not close }
+      - tap: { id: send }
+    landmarks: ['Request sent']
+    save:
+      requestId: { textOf: { id: request-number } }
 
-```bash
-bun install
-alias trazo='node packages/cli/src/main.ts'
-C='--config examples/requests/flows.config.yaml'
-trazo validate $C                                       # check every flow
-trazo run login --platform web $C                       # run flows (iOS and Android need --device)
-trazo runs --limit 2 $C                                 # the latest runs
-trazo diff <runA> <runB> $C                             # what changed between two runs
-trazo serve $C                                          # the viewer, on 127.0.0.1
+  - on: backoffice # a web site
+    open: /requests/${requestId}
+    screen: requests/:id
+    landmarks: ['The kitchen window does not close']
 ```
 
-To run the sample's flows on a phone, build its app once, boot one simulator or emulator and name
-it. Each build takes several minutes:
+## Start
 
 ```bash
-(cd examples/requests/mobile && bun run build:ios)        # or build:android, with ANDROID_HOME set
-trazo run stay-signed-in --platform ios --device <simulator udid> $C
-trazo run stay-signed-in --platform android --device emulator-5554 --speed fast $C
+bun add -d trazo      # or npm install -D trazo
+bunx trazo init       # or npx trazo init
 ```
 
-How an agent writes, runs and reads flows: [`docs/agents.md`](docs/agents.md). The viewer
-(`trazo serve` locally, `trazo publish` for a read-only folder): [`docs/viewer.md`](docs/viewer.md).
+`init` writes `flows.config.yaml` and a first flow, and says what this computer still lacks. Then
+start your app and run the flow:
+
+```bash
+bunx trazo run first-screen --platform web
+bunx trazo run first-screen --platform ios --device <simulator udid>
+bunx trazo run first-screen --platform android --device <emulator serial>
+bunx trazo serve      # the map, on http://127.0.0.1:4300
+```
+
+On a phone the app must be installed, or named in the config's `build:` so that Trazo installs it.
+
+You need:
+
+- macOS. Linux and Windows have not been tried.
+- Node 26 or newer, or Bun 1.4 or newer.
+- For the web: Playwright's Chromium (`init` prints the command).
+- For phones: Maestro 2.13 or newer (below 3), with Xcode for iOS and Android Studio for Android.
+
+## More
+
+- [`docs/agents.md`](docs/agents.md): writing, running and reading flows. Written for a coding
+  agent, and the full guide for a person too.
+- [`docs/viewer.md`](docs/viewer.md): the map, and `trazo publish` for a read-only folder.
+- [`docs/design/design.md`](docs/design/design.md): why it works as it does.
+
+Trazo is new (0.x): the format can still change between versions.
 
 ## The sample: `examples/requests/`
 
@@ -64,4 +90,30 @@ emulator reaches it at `http://10.0.2.2:4010`, the host's loopback; the app pick
 `EXPO_PUBLIC_API_URL` overrides the address, and `API_HOST=0.0.0.0` makes the API listen on every
 interface (for a real phone on the same network).
 
-Requirements: Node 26 or newer (it runs the `.ts` files directly), Bun 1.4 or newer.
+## Working on Trazo
+
+Bun manages the workspaces, and Node runs the `.ts` files directly:
+
+```bash
+bun install
+alias trazo='node packages/cli/src/main.ts'
+C='--config examples/requests/flows.config.yaml'
+trazo validate $C                                       # check every flow of the sample
+trazo run login --platform web $C                       # run one
+(cd packages/cli && bun run build)                      # the package that is published, in dist/
+```
+
+To run the sample on a phone, build its app once (several minutes), boot one simulator or emulator
+and name it:
+
+```bash
+(cd examples/requests/mobile && bun run build:ios)      # or build:android, with ANDROID_HOME set
+trazo run stay-signed-in --platform ios --device <simulator udid> $C
+trazo run stay-signed-in --platform android --device emulator-5554 --speed fast $C
+```
+
+The rules for a change are in [`AGENTS.md`](AGENTS.md).
+
+## License
+
+[MIT](LICENSE)

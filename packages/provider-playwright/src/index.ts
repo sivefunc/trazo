@@ -85,6 +85,14 @@ export function playwrightProvider(): Provider {
       }
     },
 
+    async missing() {
+      if (existsSync(chromium.executablePath())) return []
+      // Its version: another one installs another Chromium, which this one does not look for.
+      return [
+        `Playwright's Chromium is not installed: \`bunx playwright@${version} install chromium\`.`,
+      ]
+    },
+
     async start(target: TargetConfig, platform: Platform, opts: StartOptions): Promise<Session> {
       if (platform !== 'web')
         throw new Error(`The playwright provider runs on web, not on ${platform}.`)
@@ -97,6 +105,8 @@ export function playwrightProvider(): Provider {
           `The target \`${target.name}\` has no ${target.kind === 'app' ? '`web`' : '`url`'} in the config.`,
         )
       }
+      const [lacks] = await this.missing(platform)
+      if (lacks) throw new Error(lacks)
       // Before any context: the engine applies to the pages created after it is registered.
       engines ??= selectors.register(ON_SCREEN, onScreen)
       await engines

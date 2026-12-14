@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // For each row of the catalog's versions table, what Trazo reports and whether it is what the row
 // says. It reads the runs that `run.ts` recorded in <store>/history.json and asks the CLI (`trazo
-// diff --json`), as an agent would. Phone rows compare with runs made by hand when no version 1 run
+// diff --json`), as an agent would. Phone rows compare with earlier runs when no version 1 run
 // of that platform was recorded.
 //
 //   node examples/requests/history/check.ts
@@ -94,7 +94,7 @@ async function allRuns(): Promise<RunInfo[]> {
 const finished = (r: RunInfo | undefined) => r?.result === 'ok' || r?.result === 'failed'
 
 /** The newest recorded run of a version that ran the flow, or, for version 1 on a phone, the
- * newest finished run of that platform that `run.ts` did not record (runs made by hand) and that
+ * newest finished run of that platform that `run.ts` did not record and that
  * ran the flow. `trouble`: the run's app did not run that version, or it was not recorded. */
 async function runOf(
   version: number,

@@ -49,6 +49,7 @@ if (dir) {
     },
   }
   const fake: Provider = {
+    missing: async () => [],
     async info() {
       return { name: 'fake', version: '1', platforms: ['web'], actions: [], selectors: ['text'] }
     },

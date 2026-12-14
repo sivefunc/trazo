@@ -1,7 +1,8 @@
 # Engineering rules
 
-These apply to every change, human or agent. The design is in `docs/design/`. Read the spec section you touch before
-changing it.
+These apply to every change, human or agent. The design is in `docs/design/` ("the
+spec" in code comments is `docs/design/design.md`, "the speed spec" `speed.md`). Read the section
+you touch before changing it.
 
 ## Rules
 
@@ -27,7 +28,7 @@ changing it.
 
 ## Runtime
 
-- Node 26 or newer runs the `.ts` files directly (type stripping). Library and API code use
+- Node 26 or newer runs the `.ts` files directly (type stripping). Library, and API code use
   erasable TypeScript only: no `enum`, no `namespace`, no constructor parameter properties.
   Imports between `.ts` files carry the `.ts` extension.
 - Bun manages the workspaces (`bun install`). Expo packages are added with `bunx expo install` so
@@ -49,6 +50,22 @@ changing it.
 | `bunx expo export -p web` (in `examples/requests/mobile`) | Build the app's web version into `dist/`                 |
 | `bun run build:ios` (in `examples/requests/mobile`)       | Build the sample app for the simulator (minutes)         |
 | `bun run build:android` (in `examples/requests/mobile`)   | Build its Android `.apk`; needs `ANDROID_HOME`           |
+
+## The published package
+
+People install one package, `trazo`. Its source is `packages/cli`; the other packages are private
+and are compiled into it, because Node does not run `.ts` files under `node_modules`.
+
+1. Set the version in `packages/cli/package.json`.
+2. `bun run build` in `packages/cli` writes the whole package in `packages/cli/dist/`: one
+   `main.js`, the viewer, the schemas, the guides and a `package.json` of its own, which lists only
+   what `main.js` imports.
+3. Try it as a stranger: `bun pm pack` in `dist/`, then in an app outside this repository
+   `bun add -d <the .tgz>`, `bunx trazo init` and a run.
+4. `npm publish packages/cli/dist`. Only the maintainer does.
+
+A file the code reads at runtime (`schema.sql`, the viewer) must also be copied by
+`packages/cli/scripts/build.ts`: the run from source does not show that it is missing.
 
 ## Gotchas
 
@@ -251,11 +268,9 @@ Runs and servers (spec 6.4):
 
 Disk:
 
-- The store keeps each screenshot once (`objects/`, by content). Each upload's fresh copy stays
-  in `<store>/runs/<run>/media/` after the run; nothing reads it again (a replay file points at
-  the original) and nothing deletes it. Measured on one product's store after 5 days, 335 runs:
-  SQLite 8.1 MB, `objects/` 1.8 GB (20,823 files), run `media/` 1.8 GB in 73 runs, of it one
-  65.7 MB photo copied 24 times. Until Trazo prunes, delete old runs' `media/` folders by hand.
+- The store keeps each screenshot once (`objects/`, by content). Each upload's fresh copy goes in
+  `<store>/runs/<run>/media/` and is deleted when the phone session ends (a replay file points at
+  the original). A run killed with `kill -9` leaves its copies: delete them by hand.
 
 ## Agent skills
 

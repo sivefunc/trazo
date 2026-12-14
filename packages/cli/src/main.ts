@@ -4,7 +4,9 @@
 
 import { parseArgs } from 'node:util'
 import { diffCommand } from './diff.ts'
+import pkg from '../package.json' with { type: 'json' }
 import { historyCommand } from './history.ts'
+import { initCommand } from './init.ts'
 import { labelCommand } from './label.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
 import { publishCommand } from './publish.ts'
@@ -17,6 +19,7 @@ import { validateCommand } from './validate.ts'
 import { whyCommand } from './why.ts'
 
 const usage = `Usage:
+  trazo init
   trazo validate [files…] [--flows dir] [--config path] [--json]
   trazo run <flow…> --platform ios|android|web [--device id] [--from N] [--to N] [--flows dir] [--viewport WxH] [--speed profile] [--env name] [--config path] [--json]
   trazo runs [--platform p] [--limit n] [--env name] [--config path] [--json]
@@ -60,7 +63,19 @@ async function main(argv: string[]): Promise<number> {
   // Bun does not, so `bun run trazo` from the root needs --config.
   const cwd = process.env.INIT_CWD ?? process.cwd()
   const json = rest.includes('--json')
+  if (argv.length === 0 || command === 'help' || argv.includes('--help') || argv.includes('-h')) {
+    console.log(`trazo ${pkg.version}\n\n${usage}\n\nGuide: node_modules/trazo/docs/agents.md`)
+    return EXIT.ok
+  }
+  if (command === '--version' || command === '-v') {
+    console.log(pkg.version)
+    return EXIT.ok
+  }
   try {
+    if (command === 'init') {
+      parseArgs({ args: rest, options: {} })
+      return await initCommand(cwd)
+    }
     if (command === 'validate') {
       const { values, positionals } = parseArgs({
         args: rest,
@@ -169,11 +184,7 @@ async function main(argv: string[]): Promise<number> {
       throw new UsageError(
         'There is no accept command: only a person accepts a change, from the local viewer. Agents label it: `trazo label`.',
       )
-    throw new UsageError(
-      command === undefined || command === '--help' || command === 'help'
-        ? usage
-        : `Unknown command \`${command}\`.\n${usage}`,
-    )
+    throw new UsageError(`Unknown command \`${command}\`.\n${usage}`)
   } catch (e) {
     // parseArgs throws TypeErrors with a code for unknown or malformed options.
     const invalid =

@@ -12,7 +12,8 @@ Exit codes: `0` ok; `1` the thing asked about failed, or has a `bug` label; `2` 
 or `bug`, with a reason; only a person accepts, from the local viewer. An agent never starts
 `trazo serve` to accept, never posts to its `/api/` routes, and never presses Accept in a browser.
 
-The commands below run from the repo root against the sample:
+In a project that has Trazo installed, the command is `bunx trazo` (or `npx trazo`), and it finds
+the config on its own. The commands below are written for this repository's sample, from its root:
 
 ```bash
 alias trazo='node packages/cli/src/main.ts'
@@ -162,7 +163,7 @@ when the file is already there:
 
 When the file is not there as the step runs, the step fails: `The file \`…\` to upload is not there
 (<path>). A file kept outside the repo is made before the run: …`. On a phone each upload copies the
-file into the run folder (`media/`), so a 300 MB file adds 300 MB to every run that uploads it.
+file into the run folder (`media/`), until the run ends.
 
 `longPress: <selector>` holds an element: Maestro holds 3 s, the web 1 s, over the usual 500 ms
 long-press handler. For a handler that measures how long it was held (a recorder that starts on a

@@ -6,5 +6,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: './',
-  build: { outDir: 'dist', chunkSizeWarningLimit: 2000 },
+  // `license`: the bundled packages' licenses, as a file that goes out with them.
+  build: { outDir: 'dist', chunkSizeWarningLimit: 2000, license: { fileName: 'licenses.md' } },
 })
