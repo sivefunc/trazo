@@ -143,6 +143,10 @@ function fakeStore(throwOn?: number) {
       puts.push(bytes)
       return 'f'.repeat(64)
     },
+    putImage: async (png: Uint8Array) => {
+      puts.push(png)
+      return 'f'.repeat(64)
+    },
     createRun: (r) => void runs.set(r.id, {}),
     addCommit() {},
     addFlowRun(_run, f) {

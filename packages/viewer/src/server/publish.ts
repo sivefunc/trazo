@@ -4,18 +4,18 @@
 // no element trees, no logs, no database. Where the folder is hosted is not Trazo's business.
 
 import {
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Config } from '@trazo/format'
-import { objectPath } from '@trazo/store'
+import { imagePath, toWebp } from '@trazo/store'
 import { buildModel, storeDirOf } from '../model/build.ts'
 import type { Model } from '../model/types.ts'
 import { appDir, thumbnail } from './serve.ts'
@@ -39,7 +39,7 @@ export interface Published {
 /** Marks a folder as written by `publish`, so the next export may replace it. */
 const MARK = '.trazo-export'
 
-/** The screenshots the model names: every one gets a thumbnail; `full` ones also the PNG. */
+/** The screenshots the model names: every one gets a thumbnail; `full` ones also the whole image. */
 export function imagesOf(model: Model): { thumbs: Set<string>; full: Set<string> } {
   const full = new Set<string>()
   for (const c of model.captures) full.add(c.image)
@@ -115,20 +115,19 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   mkdirSync(join(out, 'objects'), { recursive: true })
   mkdirSync(join(out, 'thumbs'), { recursive: true })
   let images = 0
-  for (const hash of full) {
-    const src = objectPath(dir, hash, 'png')
-    if (!existsSync(src)) {
-      log(`missing screenshot ${hash}; skipped`)
-      continue
-    }
-    copyFileSync(src, join(out, 'objects', `${hash}.png`))
-    bytes += statSync(src).size
+  await pool([...full], 4, async (hash) => {
+    const src = imagePath(dir, hash)
+    if (!existsSync(src)) return log(`missing screenshot ${hash}; skipped`)
+    // The export has one format, so the page knows every address: a PNG from before is converted.
+    const webp = src.endsWith('.png') ? await toWebp(readFileSync(src)) : readFileSync(src)
+    writeFileSync(join(out, 'objects', `${hash}.webp`), webp)
+    bytes += webp.length
     images++
-  }
+  })
   log(`Making ${thumbs.size} thumbnails…`)
   let made = 0
   await pool([...thumbs], 4, async (hash) => {
-    if (!existsSync(objectPath(dir, hash, 'png'))) return
+    if (!existsSync(imagePath(dir, hash))) return
     const webp = await thumbnail(dir, hash, true)
     writeFileSync(join(out, 'thumbs', `${hash}.webp`), webp)
     bytes += webp.length

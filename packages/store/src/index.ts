@@ -3,9 +3,11 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { imagePath, putImage } from './images.ts'
 import { objectPath, putObject } from './objects.ts'
 import { flowRunState, type RunState, runState } from './state.ts'
 
+export { imagePath, toWebp } from './images.ts'
 export { objectPath } from './objects.ts'
 export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 
@@ -189,8 +191,18 @@ export class Store {
     return putObject(this.dir, bytes, ext)
   }
 
+  /** Keeps a screenshot (a PNG) as lossless WebP; returns its name, the PNG's SHA-256. */
+  putImage(png: Uint8Array): Promise<string> {
+    return putImage(this.dir, png)
+  }
+
   path(hash: string, ext: string): string {
     return objectPath(this.dir, hash, ext)
+  }
+
+  /** A screenshot's or highlight image's file: WebP, or PNG from before. */
+  imagePath(hash: string): string {
+    return imagePath(this.dir, hash)
   }
 
   /** `pid`: the process that runs it (the runner passes its own), so readers can tell it died. */
@@ -473,9 +485,9 @@ export class Store {
       .all(target, screen, profile ?? null, profile ?? null) as unknown as LabelRow[]
   }
 
-  /** An object's bytes by hash: screenshots are `png`, element trees `json`. */
+  /** An object's bytes by hash: screenshots are `webp` (`png` from before), element trees `json`. */
   read(hash: string): Uint8Array {
-    for (const ext of ['png', 'json']) {
+    for (const ext of ['webp', 'png', 'json']) {
       const path = objectPath(this.dir, hash, ext)
       if (existsSync(path)) return readFileSync(path)
     }

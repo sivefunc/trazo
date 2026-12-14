@@ -52,9 +52,9 @@ export async function screensCommand(args: ScreensArgs): Promise<number> {
         run: accepted ? null : (latest?.run ?? null),
         ...(accepted ? { acceptedAt: accepted.at } : {}),
         image: accepted
-          ? store.path(accepted.image, 'png')
+          ? store.imagePath(accepted.image)
           : latest?.image
-            ? store.path(latest.image, 'png')
+            ? store.imagePath(latest.image)
             : null,
         elements,
       })

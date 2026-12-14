@@ -9,6 +9,10 @@ import type { Provider, Session } from '@trazo/provider-api'
 import { run } from '@trazo/runner'
 import { openStore } from '@trazo/store'
 
+/** A 1 × 1 PNG: the store reads a screenshot to keep it as WebP. */
+const WHITE_PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'
+
 const dir = process.env.TRAZO_INTERRUPT_DIR
 if (dir) {
   const config = loadConfig(join(dir, 'flows.config.yaml'))
@@ -32,7 +36,7 @@ if (dir) {
       return { ok: true, ms: 1 }
     },
     async screenshot() {
-      return new Uint8Array([1, 2, 3])
+      return Buffer.from(WHITE_PIXEL, 'base64')
     },
     async tree() {
       return { role: 'group', text: screen, children: [] }

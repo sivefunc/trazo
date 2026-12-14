@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
+import sharp from 'sharp'
+import { webpOf } from '../src/images.ts'
 import { openStore, processAlive, runState } from '../src/index.ts'
 import { parseEtime } from '../src/state.ts'
 
@@ -28,6 +31,44 @@ test('the same bytes give one file and one hash', () => {
   assert.equal(objects[0], store.path(one, 'json'))
   assert.equal(readFileSync(store.path(one, 'json'), 'utf8'), '{"role":"group","children":[]}\n')
   assert.notEqual(store.put(new TextEncoder().encode('other'), 'json'), one)
+  store.close()
+})
+
+// A few colors, and a see-through pixel whose own color an encoder may drop.
+const raw = Buffer.from([255, 0, 0, 255, 0, 255, 0, 255, 1, 2, 3, 0, 250, 251, 252, 255])
+const image = { raw: { width: 2, height: 2, channels: 4 as const } }
+const p3Png = async () =>
+  new Uint8Array(await sharp(raw, image).withIccProfile('p3').png().toBuffer())
+const plainPng = async () => new Uint8Array(await sharp(raw, image).png().toBuffer())
+
+test('a screenshot is kept as WebP with the same pixels, named by the PNG it came as', async () => {
+  const store = openStore(join(dir, 'webp'))
+  const bytes = await plainPng()
+  const hash = await store.putImage(bytes)
+  assert.equal(hash, createHash('sha256').update(bytes).digest('hex'))
+  assert.equal(store.imagePath(hash), store.path(hash, 'webp'))
+  assert.deepEqual(await sharp(store.read(hash)).raw().toBuffer(), raw)
+  assert.ok(await webpOf(bytes))
+  store.close()
+})
+
+test('a PNG from before WebP is read as it is, and the same screenshot is not kept twice', async () => {
+  const store = openStore(join(dir, 'png'))
+  const bytes = await plainPng()
+  const hash = store.put(bytes, 'png')
+  assert.equal(store.imagePath(hash), store.path(hash, 'png'))
+  assert.equal(await store.putImage(bytes), hash)
+  assert.equal(existsSync(store.path(hash, 'webp')), false)
+  assert.deepEqual(store.read(hash), Buffer.from(bytes))
+  store.close()
+})
+
+test('a PNG with a color profile stays a PNG: WebP would change its colors', async () => {
+  const store = openStore(join(dir, 'icc'))
+  const bytes = await p3Png()
+  const hash = await store.putImage(bytes)
+  assert.equal(store.imagePath(hash), store.path(hash, 'png'))
+  assert.equal(await webpOf(bytes), undefined)
   store.close()
 })
 

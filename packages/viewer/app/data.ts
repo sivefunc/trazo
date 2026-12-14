@@ -300,7 +300,7 @@ export function ageAt(n: string, run: number, prof: ProfKey): number | undefined
   return c ? runsAgo(M, c.run, runId(run)) : undefined
 }
 export const thumbUrl = (hash: string): string => `thumbs/${hash}.webp`
-export const imageUrl = (hash: string): string => `objects/${hash}.png`
+export const imageUrl = (hash: string): string => `objects/${hash}.webp`
 /** The screenshot size of a profile, in pixels. */
 export function sizeOf(n: string, prof: ProfKey): [number, number] {
   return PROFILES[profFor(n, prof)]?.size ?? [390, 844]

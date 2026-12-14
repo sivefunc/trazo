@@ -73,7 +73,7 @@ async function summary(a: Shot, b: Shot, input: ChangesInput): Promise<Summary> 
     moved: d.pixels.moved.length,
     sizeChanged: d.pixels.sizeChanged,
   }
-  if (!empty(s) && input.cache) s.highlight = putFile(input.dir, d.pixels.highlight, 'png')
+  if (!empty(s) && input.cache) s.highlight = putFile(input.dir, d.pixels.highlight, 'webp')
   if (input.cache) putFile(input.dir, new TextEncoder().encode(JSON.stringify(s)), 'diff.json', key)
   return s
 }

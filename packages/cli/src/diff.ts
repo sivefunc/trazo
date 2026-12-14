@@ -76,7 +76,7 @@ type NotReached = { kind: 'not-reached'; by: 'a' | 'b'; c: ScreenCapture }
  */
 function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCapture) => string) {
   const paths = (c: ScreenCapture) => ({
-    image: store.path(c.image, 'png'),
+    image: store.imagePath(c.image),
     tree: store.path(c.tree, 'json'),
     masks: c.masks, // image pixels; the pixel diff ignores them
     ...(statusOf(c) === 'ok' ? {} : { status: statusOf(c) }),
@@ -113,7 +113,7 @@ function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCaptu
         tree,
         a: paths(it.a),
         b: paths(it.b),
-        highlight: store.path(store.put(pixels.highlight, 'png'), 'png'),
+        highlight: store.path(store.put(pixels.highlight, 'webp'), 'webp'),
       }
     }
     case 'added':

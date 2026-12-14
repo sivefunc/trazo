@@ -8,9 +8,9 @@ import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { isBaseline, isPhone, pickLandmarks, scaleOf, toTreeUnits } from '@trazo/diff'
-import { pngWidth } from '@trazo/diff/masks'
+import { imageSize } from '@trazo/diff/masks'
 import type { Config, Selector } from '@trazo/format'
-import { BUSY_MS, objectPath, openStore, runState } from '@trazo/store'
+import { BUSY_MS, imagePath, objectPath, openStore, runState } from '@trazo/store'
 import sharp from 'sharp'
 import { type Built, build, readDecisionsFrom, storeDirOf } from '../model/build.ts'
 import { putFile } from '../model/objects.ts'
@@ -59,7 +59,7 @@ export async function thumbnail(dir: string, hash: string, cache: boolean): Prom
   const cached = objectPath(dir, hash, `w${THUMB_WIDTH}.webp`)
   if (existsSync(cached)) return readFileSync(cached)
   const bytes = new Uint8Array(
-    await sharp(readFileSync(objectPath(dir, hash, 'png')))
+    await sharp(readFileSync(imagePath(dir, hash)))
       .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer(),
@@ -155,7 +155,7 @@ function landmarksOf(
     const row = store
       .steps(c.run)
       .find((s) => s.runFlow === c.flow && s.index === c.step && s.image === c.image)
-    const scale = scaleOf(tree, pngWidth(store.read(c.image)))
+    const scale = scaleOf(tree, imageSize(store.read(c.image))?.[0] ?? 0)
     const masks = row?.masks.length && scale ? toTreeUnits(row.masks, scale) : []
     const { target } = split(c.screen)
     const ok = (x: Capture) => x.result === 'ok' && x.status === undefined && x.tree
@@ -412,16 +412,18 @@ export async function serve(opts: ServeOptions): Promise<Served> {
         await fresh()
         return send(res, 200, modelJson, TYPES['.json'] as string)
       }
-      const obj = /^\/objects\/([0-9a-f]{64})\.(png|json)$/.exec(path)
+      const obj = /^\/objects\/([0-9a-f]{64})\.(webp|json)$/.exec(path)
       if (obj) {
-        const file = objectPath(dir, obj[1] as string, obj[2] as string)
+        // A screenshot from before WebP is sent as the PNG it is, under the same address.
+        const hash = obj[1] as string
+        const file = obj[2] === 'webp' ? imagePath(dir, hash) : objectPath(dir, hash, 'json')
         if (!existsSync(file)) throw new HttpError(404, 'No such object.')
-        return send(res, 200, readFileSync(file), TYPES[`.${obj[2]}`] as string)
+        return send(res, 200, readFileSync(file), TYPES[extname(file)] as string)
       }
       const thumb = /^\/thumbs\/([0-9a-f]{64})\.webp$/.exec(path)
       if (thumb) {
         const hash = thumb[1] as string
-        if (!HASH.test(hash) || !existsSync(objectPath(dir, hash, 'png')))
+        if (!HASH.test(hash) || !existsSync(imagePath(dir, hash)))
           throw new HttpError(404, 'No such screenshot.')
         return send(res, 200, await thumbnail(dir, hash, true), TYPES['.webp'] as string)
       }

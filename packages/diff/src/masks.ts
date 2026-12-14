@@ -10,10 +10,21 @@ import type { Rect } from './regions.ts'
 
 export type MaskSpec = MaskItem
 
-/** The width in a PNG's header; 0 when the bytes are not a PNG. */
-export function pngWidth(png: Uint8Array): number {
-  if (png.length < 24 || png[0] !== 0x89 || png[1] !== 0x50) return 0
-  return new DataView(png.buffer, png.byteOffset, png.length).getUint32(16)
+/**
+ * Width and height from the header of a PNG or a lossless WebP, the store's two image formats;
+ * undefined for anything else.
+ */
+export function imageSize(image: Uint8Array): [number, number] | undefined {
+  if (image.length < 25) return undefined
+  const v = new DataView(image.buffer, image.byteOffset, image.length)
+  // PNG: its signature, then the IHDR chunk.
+  if (v.getUint32(0) === 0x89504e47) return [v.getUint32(16), v.getUint32(20)]
+  // WebP: RIFF, a size, WEBP, then the VP8L chunk: a 0x2f, and 14 bits of width - 1 and height - 1.
+  if (v.getUint32(0) === 0x52494646 && v.getUint32(12) === 0x5650384c && v.getUint8(20) === 0x2f) {
+    const bits = v.getUint32(21, true)
+    return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1]
+  }
+  return undefined
 }
 
 /** The first node, depth first, that has bounds. */

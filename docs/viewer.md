@@ -88,7 +88,7 @@ The folder holds:
 - the built app (`index.html`, `assets/`)
 - `model.json`, built with `readOnly: true`
 - `thumbs/<hash>.webp`, a thumbnail of every screenshot the model names
-- `objects/<hash>.png`, the full screenshots and the highlight images the screen page shows
+- `objects/<hash>.webp`, the full screenshots and the highlight images the screen page shows
 - `.trazo-export`, which marks the folder as an export
 
 `model.json` holds what the app shows, made safer to share in two ways:
@@ -102,8 +102,8 @@ The folder holds:
 The first line of an error can still name a command or a URL path; read it before sharing an
 export with people outside the project.
 
-Nothing else leaves the store: no element trees, logs, replays or database. For the sample (20
-runs) the folder is about 40 MB.
+Nothing else leaves the store: no element trees, logs, replays or database. For the sample (96
+runs) the folder is about 34 MB.
 
 `--out` must be a new folder, an empty one, or an earlier export, which is replaced. Any other
 folder, and a folder that holds the store, is refused before anything is built.

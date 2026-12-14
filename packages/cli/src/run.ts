@@ -161,7 +161,7 @@ export async function runCommand(args: RunArgs): Promise<number> {
           ...f,
           steps: f.steps.map((s) => ({
             ...s,
-            ...(s.image ? { image: store.path(s.image, 'png') } : {}),
+            ...(s.image ? { image: store.imagePath(s.image) } : {}),
             ...(s.tree ? { tree: store.path(s.tree, 'json') } : {}),
           })),
         })),

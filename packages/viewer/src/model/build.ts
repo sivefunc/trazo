@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { type Config, loadFlows } from '@trazo/format'
-import { BUSY_MS, flowRunState, objectPath, runState } from '@trazo/store'
+import { imageSize } from '@trazo/diff/masks'
+import { BUSY_MS, flowRunState, imagePath, objectPath, runState } from '@trazo/store'
 import { computeChanges, type Shot, sinceAccepted } from './changes.ts'
 import { repoLogs } from './commits.ts'
 import { expoRouterRoutes, pathUnder, routeMatches } from './coverage.ts'
@@ -351,7 +352,7 @@ async function fromDb(
     })),
     profiles: [...profiles].map(([key, platform]) => {
       const first = captures.find((c) => c.profile === key)
-      const size = first ? pngSize(dir, first.image) : undefined
+      const size = first ? sizeOf(dir, first.image) : undefined
       return { key, platform, label: profileLabel(key), ...(size ? { size } : {}) }
     }),
     runs,
@@ -484,24 +485,22 @@ export function readDecisionsFrom(storeDir: string): Pick<Model, 'labels' | 'acc
   }
 }
 
-/** An object's bytes: screenshots are `png`, element trees `json`. */
+/** An object's bytes: a screenshot's or an element tree's. */
 export function readObject(dir: string, hash: string): Uint8Array {
-  for (const ext of ['png', 'json']) {
+  for (const path of [imagePath(dir, hash), objectPath(dir, hash, 'json')]) {
     try {
-      return readFileSync(objectPath(dir, hash, ext))
+      return readFileSync(path)
     } catch {
-      // try the next extension
+      // try the next one
     }
   }
   throw new Error(`The object ${hash} is not in the store.`)
 }
 
-/** A PNG's width and height from its header; undefined when unreadable. */
-function pngSize(dir: string, hash: string): [number, number] | undefined {
+/** A screenshot's width and height; undefined when unreadable. */
+function sizeOf(dir: string, hash: string): [number, number] | undefined {
   try {
-    const b = readFileSync(objectPath(dir, hash, 'png')).subarray(0, 24)
-    if (b[0] !== 0x89 || b[1] !== 0x50) return undefined
-    return [b.readUInt32BE(16), b.readUInt32BE(20)]
+    return imageSize(readFileSync(imagePath(dir, hash)))
   } catch {
     return undefined
   }

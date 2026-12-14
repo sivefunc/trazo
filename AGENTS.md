@@ -269,7 +269,10 @@ Runs and servers (spec 6.4):
 
 Disk:
 
-- The store keeps each screenshot once (`objects/`, by content). Each upload's fresh copy goes in
+- The store keeps each screenshot once (`objects/`), as lossless WebP named by the SHA-256 of the PNG
+  it was taken as. Read one through `imagePath` or `read`, never by building a `.webp` path: a store
+  from before WebP has PNGs under the same names. `packages/store/scripts/png-to-webp.ts` converts them.
+- Each upload's fresh copy goes in
   `<store>/runs/<run>/media/` and is deleted when the phone session ends (a replay file points at
   the original). A run killed with `kill -9` leaves its copies: delete them by hand.
 
