@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { test } from 'node:test'
 import { imageSize } from '@trazo/diff/masks'
-import { publish } from '../src/server/publish.ts'
+import { openStore } from '@trazo/store'
+import sharp from 'sharp'
+import type { Model } from '../src/model/types.ts'
+import { imagesOf, publish } from '../src/server/publish.ts'
 import { makeSample } from './fixture.ts'
 
 test('publish refuses an export folder that holds the store, before writing anything', async () => {
@@ -19,23 +22,45 @@ test('publish refuses an export folder that holds the store, before writing anyt
   }
 })
 
-// Silent if wrong: the page asks for `objects/<hash>.webp`, so an image left out or left as a PNG
-// from before is a hole in the published viewer that no build reports.
-test('publish writes every image as WebP, also the ones the store has as PNG', async () => {
+// Silent if wrong: the page asks for `objects/<hash>.webp`, or `.png` for the ones the model names,
+// so an image left out or under another name is a hole in the published viewer that no build reports.
+test('publish writes every image the model names: WebP, and PNG where WebP cannot hold it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'trazo-publish-'))
   try {
     const { config } = await makeSample(dir)
+    // A capture of a very tall viewport, over WebP's 16383 px.
+    const store = openStore(join(dir, '.trazo'))
+    const tall = { create: { width: 400, height: 17000, channels: 3 as const, background: '#fff' } }
+    const image = await store.putImage(new Uint8Array(await sharp(tall).png().toBuffer()))
+    const [a] = store.captures('mobile', 'a')
+    const id = 'run-4'
+    const started = '2026-12-04T10:00:00.000Z'
+    store.createRun({ id, started, machine: 'test', platform: 'web' })
+    const step = { flow: 'two', index: 1, target: 'mobile', platform: 'web', profile: 'web-390' }
+    store.addStep(store.addFlowRun(id, { name: 'two', hash: 'h' }), {
+      ...step,
+      screen: 'tall',
+      image,
+      tree: a?.tree as string,
+      result: 'ok',
+      ms: 1,
+    })
+    store.close()
+
     const out = join(dir, 'site')
     const done = await publish({ config, out }).catch((e: Error) => e)
     // Without a built app (a fresh checkout) there is nothing to publish.
     if (done instanceof Error) return assert.match(done.message, /not built/)
-    const files = readdirSync(join(out, 'objects'))
-    assert.equal(files.length, done.images)
+    const model = JSON.parse(readFileSync(join(out, 'model.json'), 'utf8')) as Model
+    assert.deepEqual(model.png, [image])
+    const files = readdirSync(join(out, 'objects')).sort()
+    const asked = [...imagesOf(model).full].map((h) => `${h}.${h === image ? 'png' : 'webp'}`)
+    assert.deepEqual(files, asked.sort())
     for (const f of files) {
-      assert.match(f, /^[0-9a-f]{64}\.webp$/)
       const bytes = readFileSync(join(out, 'objects', f))
-      assert.equal(bytes.toString('latin1', 8, 12), 'WEBP')
-      assert.deepEqual(imageSize(bytes), [60, 120])
+      const { format } = await sharp(bytes).metadata()
+      assert.equal(`.${format}`, extname(f))
+      assert.deepEqual(imageSize(bytes), format === 'png' ? [400, 17000] : [60, 120])
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })

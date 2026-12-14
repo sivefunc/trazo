@@ -14,7 +14,9 @@ if (!dir || !existsSync(join(dir, 'store.sqlite'))) {
   process.exit(2)
 }
 const objects = join(dir, 'objects')
-const hashes = readdirSync(objects).flatMap((d) =>
+// A store no run has written to yet has no objects folder.
+const folders = existsSync(objects) ? readdirSync(objects) : []
+const hashes = folders.flatMap((d) =>
   readdirSync(join(objects, d))
     .filter((f) => /^[0-9a-f]{62}\.png$/.test(f))
     .map((f) => d + f.slice(0, -4)),

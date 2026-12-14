@@ -7,7 +7,7 @@ import { imagePath, putImage } from './images.ts'
 import { objectPath, putObject } from './objects.ts'
 import { flowRunState, type RunState, runState } from './state.ts'
 
-export { imagePath, toWebp } from './images.ts'
+export { imagePath, putImage, webpOf } from './images.ts'
 export { objectPath } from './objects.ts'
 export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 
@@ -191,7 +191,7 @@ export class Store {
     return putObject(this.dir, bytes, ext)
   }
 
-  /** Keeps a screenshot (a PNG) as lossless WebP; returns its name, the PNG's SHA-256. */
+  /** Keeps an image (a PNG) as lossless WebP; returns its name, the PNG's SHA-256. */
   putImage(png: Uint8Array): Promise<string> {
     return putImage(this.dir, png)
   }

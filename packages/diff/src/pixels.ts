@@ -14,7 +14,7 @@ export interface PixelDiff {
   changedRatio: number // changed pixels / pixels compared
   changed: Rect[] // regions that changed in place
   moved: Moved[] // regions found again nearby (spec 6.6)
-  highlight: Uint8Array // lossless WebP: B dimmed, changed boxes in red, moved arrows in blue
+  highlight: Uint8Array // PNG: B dimmed, changed boxes in red, moved arrows in blue
 }
 
 const MASK_COLOR = [255, 0, 255, 255] as const
@@ -25,11 +25,8 @@ interface Raw {
   height: number
 }
 
-async function decode(image: Uint8Array): Promise<Raw> {
-  const { data, info } = await sharp(image)
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true })
+async function decode(png: Uint8Array): Promise<Raw> {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   return {
     data: new Uint8Array(data.buffer, data.byteOffset, data.length),
     width: info.width,
@@ -142,9 +139,9 @@ async function highlight(
     )
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><marker id="head" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="#3d8bff"/></marker></defs>${parts.join('')}</svg>`
-  const webp = await sharp(b, { raw: { width: w, height: h, channels: 4 } })
+  const png = await sharp(b, { raw: { width: w, height: h, channels: 4 } })
     .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
-    .webp({ lossless: true })
+    .png()
     .toBuffer()
-  return new Uint8Array(webp.buffer, webp.byteOffset, webp.length)
+  return new Uint8Array(png.buffer, png.byteOffset, png.length)
 }

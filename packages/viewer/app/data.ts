@@ -102,6 +102,8 @@ export let CHANGES: Change[] = []
 export let CATEGORIES: Category[] = []
 export let FLOWS: Flow[] = []
 export let TARGETS: { name: string; kind: 'app' | 'site' | 'backend' }[] = []
+/** the images a published viewer has as PNG */
+let PNG = new Set<string>()
 /** `screen|profile|image` of every accepted capture */
 let ACCEPTED = new Set<string>()
 /** `screen|profile|image|run` of every acceptance; `*` for a row that does not name its run */
@@ -128,6 +130,7 @@ function iconOf(plat: Plat, size: [number, number], site: boolean): Profile['ico
 
 export function setModel(model: Model): void {
   M = model
+  PNG = new Set(model.png)
   TARGETS = model.targets.map((t) => ({ name: t.name, kind: t.kind }))
   const kindOf = new Map(model.targets.map((t) => [t.name, t.kind]))
   const appProfiles = [...new Set(model.runs.flatMap((r) => (r.profile ? [r.profile] : [])))]
@@ -300,7 +303,8 @@ export function ageAt(n: string, run: number, prof: ProfKey): number | undefined
   return c ? runsAgo(M, c.run, runId(run)) : undefined
 }
 export const thumbUrl = (hash: string): string => `thumbs/${hash}.webp`
-export const imageUrl = (hash: string): string => `objects/${hash}.webp`
+export const imageUrl = (hash: string): string =>
+  `objects/${hash}.${PNG.has(hash) ? 'png' : 'webp'}`
 /** The screenshot size of a profile, in pixels. */
 export function sizeOf(n: string, prof: ProfKey): [number, number] {
   return PROFILES[profFor(n, prof)]?.size ?? [390, 844]

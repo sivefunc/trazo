@@ -88,7 +88,8 @@ The folder holds:
 - the built app (`index.html`, `assets/`)
 - `model.json`, built with `readOnly: true`
 - `thumbs/<hash>.webp`, a thumbnail of every screenshot the model names
-- `objects/<hash>.webp`, the full screenshots and the highlight images the screen page shows
+- `objects/<hash>.webp`, the full screenshots and the highlight images the screen page shows (`.png` for
+  one that WebP cannot hold or would change)
 - `.trazo-export`, which marks the folder as an export
 
 `model.json` holds what the app shows, made safer to share in two ways:

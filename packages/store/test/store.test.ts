@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
+import { crc32 } from 'node:zlib'
 import sharp from 'sharp'
 import { webpOf } from '../src/images.ts'
 import { openStore, processAlive, runState } from '../src/index.ts'
@@ -63,12 +64,29 @@ test('a PNG from before WebP is read as it is, and the same screenshot is not ke
   store.close()
 })
 
-test('a PNG with a color profile stays a PNG: WebP would change its colors', async () => {
-  const store = openStore(join(dir, 'icc'))
-  const bytes = await p3Png()
-  const hash = await store.putImage(bytes)
-  assert.equal(store.imagePath(hash), store.path(hash, 'png'))
-  assert.equal(await webpOf(bytes), undefined)
+/** The PNG with a text chunk right after its header (8 bytes of signature, 25 of IHDR). */
+const withText = (png: Uint8Array, text: string) => {
+  const body = Buffer.from(`tEXt${text}`, 'latin1')
+  const chunk = Buffer.alloc(body.length + 8)
+  chunk.writeUInt32BE(body.length - 4)
+  body.copy(chunk, 4)
+  chunk.writeUInt32BE(crc32(body), body.length + 4)
+  return new Uint8Array(Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]))
+}
+
+test('a PNG that WebP would change, or cannot hold, stays a PNG', async () => {
+  const store = openStore(join(dir, 'kept'))
+  const tall = { create: { width: 2, height: 16384, channels: 3 as const, background: '#fff' } }
+  for (const [why, bytes] of [
+    ['a color profile', await p3Png()],
+    ['a color profile after a text that says IDAT', withText(await p3Png(), 'Comment\0IDAT')],
+    ['a side over 16383 px', new Uint8Array(await sharp(tall).png().toBuffer())],
+  ] as const) {
+    const hash = await store.putImage(bytes)
+    assert.equal(store.imagePath(hash), store.path(hash, 'png'), why)
+    assert.deepEqual(store.read(hash), Buffer.from(bytes), why)
+    assert.equal(await webpOf(bytes), undefined, why)
+  }
   store.close()
 })
 

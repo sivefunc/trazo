@@ -74,7 +74,11 @@ type NotReached = { kind: 'not-reached'; by: 'a' | 'b'; c: ScreenCapture }
  * it when it is not `ok`, and a `loading`, `error` or `not-found` capture is not diffed as a
  * design change: a changed pair with one is reported as `status`, what it is.
  */
-function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCapture) => string) {
+async function item(
+  it: FlowItem | NotReached,
+  store: Store,
+  statusOf: (c: ScreenCapture) => string,
+) {
   const paths = (c: ScreenCapture) => ({
     image: store.imagePath(c.image),
     tree: store.path(c.tree, 'json'),
@@ -113,7 +117,7 @@ function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCaptu
         tree,
         a: paths(it.a),
         b: paths(it.b),
-        highlight: store.path(store.put(pixels.highlight, 'webp'), 'webp'),
+        highlight: store.imagePath(await store.putImage(pixels.highlight)),
       }
     }
     case 'added':
@@ -150,7 +154,7 @@ function item(it: FlowItem | NotReached, store: Store, statusOf: (c: ScreenCaptu
   }
 }
 
-type Item = ReturnType<typeof item>
+type Item = Awaited<ReturnType<typeof item>>
 
 function touches(it: FlowItem | NotReached, screen: string): boolean {
   if (it.kind === 'not-reached') return name(it.c) === screen
@@ -277,7 +281,9 @@ export async function diffCommand(args: DiffArgs): Promise<number> {
           profile,
           a: side(fa, sa),
           b: side(fb, sb),
-          items: items.map((it) => item(it, store, (c) => statuses.get(c) ?? 'ok')),
+          items: await Promise.all(
+            items.map((it) => item(it, store, (c) => statuses.get(c) ?? 'ok')),
+          ),
         })
       }
     }

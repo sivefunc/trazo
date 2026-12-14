@@ -15,7 +15,7 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Config } from '@trazo/format'
-import { imagePath, toWebp } from '@trazo/store'
+import { imagePath, webpOf } from '@trazo/store'
 import { buildModel, storeDirOf } from '../model/build.ts'
 import type { Model } from '../model/types.ts'
 import { appDir, thumbnail } from './serve.ts'
@@ -106,24 +106,30 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   const model = await buildModel({ config, storeDir: dir, readOnly: true })
   prepare(out)
   cpSync(appDir, out, { recursive: true })
-  const modelJson = JSON.stringify(model)
-  writeFileSync(join(out, 'model.json'), modelJson)
   writeFileSync(join(out, MARK), 'Written by `trazo publish`; the next export replaces it.\n')
-  let bytes = Buffer.byteLength(modelJson)
+  let bytes = 0
 
   const { thumbs, full } = imagesOf(model)
   mkdirSync(join(out, 'objects'), { recursive: true })
   mkdirSync(join(out, 'thumbs'), { recursive: true })
   let images = 0
+  const png: string[] = []
   await pool([...full], 4, async (hash) => {
     const src = imagePath(dir, hash)
     if (!existsSync(src)) return log(`missing screenshot ${hash}; skipped`)
-    // The export has one format, so the page knows every address: a PNG from before is converted.
-    const webp = src.endsWith('.png') ? await toWebp(readFileSync(src)) : readFileSync(src)
-    writeFileSync(join(out, 'objects', `${hash}.webp`), webp)
-    bytes += webp.length
+    // A PNG from before WebP is converted; one that must stay a PNG is named in the model, so the
+    // page knows its address.
+    const kept = readFileSync(src)
+    const webp = src.endsWith('.png') ? await webpOf(kept) : kept
+    if (!webp) png.push(hash)
+    const image = webp ?? kept
+    writeFileSync(join(out, 'objects', `${hash}.${webp ? 'webp' : 'png'}`), image)
+    bytes += image.length
     images++
   })
+  const modelJson = JSON.stringify(png.length > 0 ? { ...model, png } : model)
+  writeFileSync(join(out, 'model.json'), modelJson)
+  bytes += Buffer.byteLength(modelJson)
   log(`Making ${thumbs.size} thumbnails…`)
   let made = 0
   await pool([...thumbs], 4, async (hash) => {
