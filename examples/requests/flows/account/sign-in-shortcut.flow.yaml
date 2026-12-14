@@ -1,0 +1,39 @@
+# `shortcut: sign-in`: under `--speed fast`, each `use: sign-in` runs these steps instead. It ends on
+# the same screen. The web starts with the session already in the page's storage (`localStorage:`);
+# a phone opens the app's link for tests (mobile/app/test/sign-in.tsx).
+name: sign-in-shortcut
+title: Registered person starts already logged in
+description: The session comes from the API, with no login screens, and the person lands on home.
+shortcut: sign-in
+needs: [personName, personPin]
+steps:
+  - on: api
+    note: Logs the person in without the login screens, to learn their id.
+    call:
+      method: POST
+      path: /login
+      body: { name: '${personName}', pin: '${personPin}' }
+    save:
+      personId: { json: id }
+
+  - on: mobile
+    only: [web]
+    screen: home
+    route: /home
+    localStorage: { person: '{"personId":${personId},"name":"${personName}"}' }
+    open: /home
+    landmarks: [{ id: home-greeting }, { id: home-new-request }]
+
+  # A link opened while the app is still starting can be lost, so the first screen comes first.
+  - on: mobile
+    only: [ios, android]
+    screen: welcome
+    route: /
+    landmarks: ['Are you already registered?', { id: welcome-login }]
+
+  - on: mobile
+    only: [ios, android]
+    screen: home
+    route: /home
+    open: /test/sign-in?personId=${personId}&name=${personName}
+    landmarks: [{ id: home-greeting }, { id: home-new-request }]

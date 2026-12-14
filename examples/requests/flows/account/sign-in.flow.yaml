@@ -1,0 +1,28 @@
+# Other flows use it whole (`use: sign-in`) after they make the person: it reads `personName` and
+# `personPin`, which that flow saves (`needs:`), so it never runs alone. With a speed profile that
+# takes shortcuts (`trazo run … --speed fast`), `sign-in-shortcut` stands in for it.
+name: sign-in
+title: Registered person logs in with their name and PIN
+description: From the welcome screen, a registered person logs in and lands on home.
+needs: [personName, personPin]
+steps:
+  - on: mobile
+    screen: welcome
+    route: /
+    landmarks: ['Are you already registered?', { id: welcome-login }]
+
+  - on: mobile
+    screen: login
+    route: /login
+    do:
+      - tap: { id: welcome-login }
+    landmarks: ['Welcome back', { id: login-name }, { id: login-pin }]
+
+  - on: mobile
+    screen: home
+    route: /home
+    do:
+      - type: { into: { id: login-name }, text: '${personName}' }
+      - type: { into: { id: login-pin }, text: '${personPin}' }
+      - tap: { id: login-submit }
+    landmarks: [{ id: home-greeting }, { id: home-new-request }]

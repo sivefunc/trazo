@@ -3,8 +3,9 @@
 import { getDocumentAsync } from 'expo-document-picker'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 import { getRequest, sendAnswers } from '../../../src/api'
+import { useFileDrop } from '../../../src/drop'
 import { Button, Field, Screen, Title } from '../../../src/ui'
 
 export default function NeedsInfo() {
@@ -21,6 +22,8 @@ export default function NeedsInfo() {
     const picked = result.assets?.[0]
     if (!result.canceled && picked) setAttached(picked.mimeType ?? 'a file')
   }
+
+  const dropHere = useFileDrop((file) => setAttached(file.type || 'a file'))
 
   useFocusEffect(
     useCallback(() => {
@@ -61,7 +64,9 @@ export default function NeedsInfo() {
         />
       ))}
       {attached ? <Text testID="needs-info-document">Attached: {attached}</Text> : null}
-      <Button testID="needs-info-attach" label="Attach a document" onPress={attach} />
+      <View ref={dropHere}>
+        <Button testID="needs-info-attach" label="Attach a document" onPress={attach} />
+      </View>
       {error ? <Text>{error}</Text> : null}
       <Button testID="needs-info-send" label="Send" onPress={send} />
     </Screen>

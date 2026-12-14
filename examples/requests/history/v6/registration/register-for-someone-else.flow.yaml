@@ -7,6 +7,7 @@ steps:
   # v5: renamed from `your-details`, same field.
   - on: mobile
     screen: about-you
+    replaces: [your-details] # renamed on purpose: said here, not guessed by the diff
     do:
       - tap: { id: for-whom-other }
     landmarks: ['About you', { id: your-name }]

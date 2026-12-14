@@ -3,8 +3,10 @@ title: Staff ask the person for more information
 description: A staff member logs in, takes a new request, asks two questions in the modal, and sees them in the chat.
 steps:
   - on: api
+    note: Empties the sample's data.
     call: { method: POST, path: /test/reset }
   - on: api
+    note: Makes Ana with three requests, one New, one Needs info and one Closed.
     call: { method: POST, path: /test/seed, body: { preset: ana-with-requests } }
 
   - on: backoffice

@@ -8,6 +8,7 @@ steps:
     route: /home # phones record no URL: this says which route the screen is
     expect:
       - text: { of: { id: home-empty }, equals: No requests yet }
+      - status: empty-state # the config says which elements mean it
 
   - on: mobile
     screen: my-requests

@@ -7,12 +7,18 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { backoffice } from '../../backoffice/routes.ts'
 import { partner } from '../../partner/routes.ts'
-import { testHook } from './hooks.ts'
+import { lastPush, testHook } from './hooks.ts'
 import { esc, page, type Reply, type SiteRequest } from './html.ts'
 import { answer, chooseOffice, createRequest, label, MoveError, rate } from './statuses.ts'
-import { addPerson, type Category, officeName, type Request, now, store } from './store.ts'
-
-type ApiReply = { status: number; json?: unknown }
+import {
+  type ApiReply,
+  addPerson,
+  type Category,
+  officeName,
+  type Request,
+  now,
+  store,
+} from './store.ts'
 
 const categories: Category[] = ['repair', 'paperwork', 'health', 'other']
 const MIN_DETAILS = 20
@@ -40,8 +46,9 @@ export function api(
   }
   if (method === 'GET' && path === '/api/test/version-reads')
     return { status: 200, json: { reads: store.versionReads } }
+  if (method === 'GET' && path === '/api/test/notification') return lastPush(query)
   if (path.startsWith('/api/test/')) {
-    return method === 'POST' ? { status: testHook(path, body) } : { status: 405 }
+    return method === 'POST' ? testHook(path, body) : { status: 405 }
   }
   if (store.networkDown) return { status: 503, json: { error: 'network down (test hook)' } }
 

@@ -5,8 +5,10 @@ description: Ana is already registered (seed). A wrong PIN shows an error; the r
 environments: [other-api]
 steps:
   - on: api
+    note: Empties the sample's data.
     call: { method: POST, path: /test/reset }
   - on: api
+    note: Makes Ana, a person who already registered.
     call: { method: POST, path: /test/seed, body: { preset: ana } }
 
   - on: mobile

@@ -65,7 +65,9 @@ export default function Request() {
             onPress={() => router.push(`/requests/${id}/chat`)}
           />
         </>
-      ) : null}
+      ) : (
+        <Text testID="request-loading">Loading…</Text>
+      )}
     </Screen>
   )
 }

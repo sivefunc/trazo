@@ -83,6 +83,7 @@ function Line({ message: m, n }: { message: Message; n: number }) {
   return (
     <Text
       testID={`chat-message-${n}`}
+      selectable={false} // in a browser, a drag that selects the text would end the swipe
       style={m.from === 'system' ? styles.system : m.from === 'person' ? styles.mine : null}
     >
       {m.from === 'system' ? m.text : `${senders[m.from]}: ${m.text}`} · {when(m.at)}

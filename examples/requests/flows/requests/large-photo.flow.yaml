@@ -1,0 +1,19 @@
+# A file too large to commit is made outside the repo, by a command in a backend step (`run:`), and
+# `upload` names it there. `cacheDir` is a value of the environment (`values:` in the config).
+name: large-photo
+title: Person adds a 12-megapixel photo
+description: Ana starts a request and adds a photo as large as a phone's camera takes; the app counts it.
+from: case-not-approved@new-photos
+steps:
+  - on: api
+    note: Makes the large photo outside the repo, once per machine.
+    run: node mobile/fixtures/make-large-photo.mts ${cacheDir}/photo-12mp.png
+
+  - on: mobile
+    screen: new-photos
+    do:
+      - upload: { into: { id: photos-add }, file: '${cacheDir}/photo-12mp.png' }
+    expect:
+      - text: { of: { id: photos-count }, equals: 1 of 3 }
+        timeout: 30000
+    landmarks: ['Add photos', { id: photos-continue }]

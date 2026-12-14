@@ -48,8 +48,24 @@ export type Request = {
   updatedAt: string
 }
 
+/**
+ * A push notification the API would have sent to the person's phone. It is kept here instead: a
+ * test has no push service. `payload` is the APNs body, as text. A queue "sends" it a second after
+ * the change, as a real backend does, so `readyAt` is the machine's time, not the test clock's.
+ */
+export type Push = {
+  requestId: number
+  status: Status
+  title: string
+  payload: string
+  readyAt: number
+}
+
 /** A login of the back office (staff) or of the partner site (one per office). */
 export type Account = { name: string; pin: string }
+
+/** What an API call answers, without HTTP. */
+export type ApiReply = { status: number; json?: unknown }
 
 /** One `GET /api/version`: which version it answered, to which client (the app's platform). */
 export type VersionRead = { n: number; version: number; client: string }
@@ -90,6 +106,7 @@ export const store = {
   nextRequestId: FIRST_ID,
   people: new Map<number, Person>(),
   requests: new Map<number, Request>(),
+  pushes: [] as Push[],
   staff: [] as Account[],
   /** Partner logins; the name is the office id. */
   partners: [] as Account[],
@@ -108,6 +125,7 @@ export function reset(): void {
   store.nextRequestId = FIRST_ID
   store.people.clear()
   store.requests.clear()
+  store.pushes = []
   store.sessions.clear()
   store.staff = [{ name: 'staff', pin: '2468' }]
   store.partners = [{ name: 'north', pin: '1357' }]

@@ -3,6 +3,7 @@
 
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { NotificationTaps } from '../src/notifications'
 import { SessionProvider } from '../src/session'
 import { LargeTextProvider } from '../src/text'
 import { VersionProvider } from '../src/version'
@@ -20,7 +21,11 @@ export default function Layout() {
               name="home"
               options={{ headerBackVisible: false, gestureEnabled: false }}
             />
+            {/* Since iOS 26 a swipe right anywhere on a page goes back. Here it marks a message as
+                read, so only a swipe from the edge goes back. */}
+            <Stack.Screen name="requests/[id]/chat" options={{ fullScreenGestureEnabled: false }} />
           </Stack>
+          <NotificationTaps />
         </LargeTextProvider>
       </SessionProvider>
     </VersionProvider>

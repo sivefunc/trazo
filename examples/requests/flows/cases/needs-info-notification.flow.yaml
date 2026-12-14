@@ -1,0 +1,107 @@
+# The app, the back office and a notification in one flow, on phones only (a browser gets none).
+# Trazo delivers the notification itself: on the iOS simulator with `simctl push`; on Android the app
+# posts it from a link for tests (`notificationLink` in the config, mobile/app/test/notify.tsx).
+name: needs-info-notification
+title: Staff ask for details and the person opens the request from the notification
+description: Ana waits for an answer. Staff ask her for two details, her phone gets a notification, and tapping it opens the request, with the app in the background and with the app closed.
+steps:
+  - on: api
+    only: [ios, android]
+    note: Empties the sample's data.
+    call: { method: POST, path: /test/reset }
+  - on: api
+    only: [ios, android]
+    note: Makes Ana, a person who already registered.
+    call: { method: POST, path: /test/seed, body: { preset: ana } }
+    save:
+      personId: { json: id }
+      personName: { json: name }
+      personPin: { json: pin }
+  - on: api
+    only: [ios, android]
+    note: Sends a request in her name, for staff to answer.
+    call:
+      method: POST
+      path: /requests
+      body:
+        personId: '${personId}'
+        category: repair
+        details: The kitchen window does not close
+        photos: []
+    save:
+      requestId: { json: id }
+
+  - use: sign-in
+    only: [ios, android]
+
+  - on: mobile
+    only: [ios, android]
+    screen: profile
+    route: /profile
+    do:
+      - tap: { id: home-profile }
+    landmarks: ['Profile', { id: profile-notifications }]
+
+  # The iOS simulator cannot be given this permission beforehand, so the system asks, as on a new
+  # phone. Trazo gives it on Android.
+  - on: mobile
+    only: [ios]
+    screen: profile-notifications-on
+    route: /profile
+    do:
+      - tap: { id: profile-notifications }
+      - tap: Allow
+    landmarks: [Notifications are on]
+  - on: mobile
+    only: [android]
+    screen: profile-notifications-on
+    route: /profile
+    do:
+      - tap: { id: profile-notifications }
+    landmarks: [Notifications are on]
+
+  - use: staff-asks-info
+    only: [ios, android]
+
+  - on: api
+    only: [ios, android]
+    note: Reads the notification the API would have sent to the phone. Its queue sends it a moment later.
+    call:
+      method: GET
+      path: /test/notification?requestId=${requestId}&status=needs-info
+      wait: 10000 # asks again while the answer is "not sent yet" (404)
+    save:
+      notice: { json: payload }
+      noticeTitle: { json: title }
+
+  - on: mobile
+    only: [ios, android]
+    screen: request-from-notification
+    route: /requests/[id]
+    do:
+      - notify: { payload: '${notice}', app: background }
+      - tapNotification: '${noticeTitle}'
+    expect:
+      - text: { of: { id: request-status }, equals: Needs info }
+    landmarks: ['Request #${requestId}', { id: request-next }]
+
+  # Back on the profile first: arriving at the request again proves the second tap opened it.
+  - on: mobile
+    only: [ios, android]
+    screen: profile-notifications-on
+    route: /profile
+    do:
+      - back
+    landmarks: [Notifications are on]
+
+  - on: mobile
+    only: [ios, android]
+    screen: request-from-notification
+    route: /requests/[id]
+    do:
+      - notify: { payload: '${notice}', app: closed }
+      - tapNotification: '${noticeTitle}'
+    expect:
+      - text: { of: { id: request-status }, equals: Needs info }
+        timeout: 30000 # a cold start takes longer than a screen change
+    landmarks: ['Request #${requestId}', { id: request-next }]

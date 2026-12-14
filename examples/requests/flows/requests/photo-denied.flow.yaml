@@ -1,12 +1,14 @@
-# `permissions:` gives the app, at this flow's start, what a person can refuse. Only this flow's
-# start: the next flow starts with every permission again. iOS only: Android 13 and later and the
-# web give the photo picker without a permission, so there the app never sees a "no".
+# `permissions:` gives the app, at this flow's start, what a person can refuse: `deny` is a "no" given
+# before, `unset` a phone where the app never asked, so the system asks. Only this flow's start: the
+# next flow starts with every permission again.
 name: photo-denied
-title: Person with photos turned off sees how to turn them on
-description: Ana starts a request with the app's photo permission off; "Add photo" says how to turn it on and adds nothing.
+title: Person who refuses the photos and the camera sees how to turn them on
+description: Ana starts a request with the app's photo permission off; "Add photo" says how to turn it on and adds nothing. She then taps "Take a photo", the phone asks for the camera, and she says no.
 from: new-request@new-photos
-permissions: { photos: deny }
+permissions: { photos: deny, camera: unset }
 steps:
+  # iOS only: Android 13 and later and the web give the photo picker without a permission, so there
+  # the app never sees a "no".
   - on: mobile
     only: [ios]
     screen: new-photos-denied
@@ -15,3 +17,19 @@ steps:
     expect:
       - text: { of: { id: photos-count }, equals: 0 of 3 }
     landmarks: [{ id: photos-denied }, { id: photos-add }]
+
+  - on: mobile
+    only: [ios]
+    screen: new-photos-camera-denied
+    do:
+      - tap: { id: photos-camera }
+      - tap: Don’t Allow
+    landmarks: [{ id: camera-denied }, { id: photos-camera }]
+
+  - on: mobile
+    only: [android]
+    screen: new-photos-camera-denied
+    do:
+      - tap: { id: photos-camera }
+      - tap: { id: com.android.permissioncontroller:id/permission_deny_button }
+    landmarks: [{ id: camera-denied }, { id: photos-camera }]

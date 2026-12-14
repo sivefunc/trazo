@@ -11,43 +11,56 @@ import {
   markAttended,
   rate,
 } from './statuses.ts'
-import { addPerson, reset, store } from './store.ts'
+import { type ApiReply, addPerson, type Person, reset, store } from './store.ts'
 
-/** Answers an HTTP status code: 204 when done, 409 when seeding would add a second Ana. */
-export function testHook(path: string, body: Record<string, unknown>): number {
+/** 204 when done; `seed` answers the person it made, and 409 when it would add a second Ana. */
+export function testHook(path: string, body: Record<string, unknown>): ApiReply {
   if (path === '/api/test/reset') {
     reset()
-    return 204
+    return { status: 204 }
   }
   if (path === '/api/test/seed') {
-    if (body.preset !== 'ana' && body.preset !== 'ana-with-requests') return 400
+    if (body.preset !== 'ana' && body.preset !== 'ana-with-requests') return { status: 400 }
     // Seeding twice without a reset would add a second Ana, and logging in would pick either.
-    if ([...store.people.values()].some((p) => p.name === 'Ana')) return 409
-    seedAna(body.preset === 'ana-with-requests')
-    return 204
+    if ([...store.people.values()].some((p) => p.name === 'Ana')) return { status: 409 }
+    const { id, name, pin } = seedAna(body.preset === 'ana-with-requests')
+    return { status: 200, json: { id, name, pin } }
   }
   if (path === '/api/test/clock') {
     const at = new Date(String(body.at))
-    if (Number.isNaN(at.getTime())) return 400
+    if (Number.isNaN(at.getTime())) return { status: 400 }
     store.clock = at.toISOString()
-    return 204
+    return { status: 204 }
   }
   if (path === '/api/test/version') {
     const v = body.version
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 8) return 400
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 8) return { status: 400 }
     store.version = v
-    return 204
+    return { status: 204 }
   }
   if (path === '/api/test/network') {
-    if (typeof body.down !== 'boolean') return 400
+    if (typeof body.down !== 'boolean') return { status: 400 }
     store.networkDown = body.down
-    return 204
+    return { status: 204 }
   }
-  return 404
+  return { status: 404 }
+}
+
+/**
+ * The notification sent when the request got to `status`: its title, and its payload as text. 404
+ * until the queue has sent it, so a flow asks with `wait:`.
+ */
+export function lastPush(query: URLSearchParams): ApiReply {
+  const push = store.pushes
+    .filter((p) => p.requestId === Number(query.get('requestId')))
+    .filter((p) => p.status === query.get('status'))
+    .at(-1)
+  if (!push || push.readyAt > Date.now()) return { status: 404, json: { error: 'not sent yet' } }
+  return { status: 200, json: { title: push.title, payload: push.payload } }
 }
 
 /** Person "Ana" / PIN 1234; with requests, also one New, one Needs info and one Closed. */
-function seedAna(withRequests: boolean): void {
+function seedAna(withRequests: boolean): Person {
   const ana = addPerson({
     forWhom: 'me',
     name: 'Ana',
@@ -56,7 +69,7 @@ function seedAna(withRequests: boolean): void {
     email: 'ana@example.org',
     pin: '1234',
   })
-  if (!withRequests) return
+  if (!withRequests) return ana
 
   createRequest(ana.id, 'repair', 'The kitchen window does not close', [])
 
@@ -70,4 +83,5 @@ function seedAna(withRequests: boolean): void {
   chooseOffice(closed, 'north')
   markAttended(closed)
   rate(closed, 5)
+  return ana
 }

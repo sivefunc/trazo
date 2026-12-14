@@ -64,6 +64,23 @@ export function move(request: Request, to: Status, by: Actor): void {
   }
   request.status = to
   record(request, label(to))
+  if (by !== 'person') notifyPerson(request)
+}
+
+/** Tells the person's phone about a change someone else made. Tapping it opens the request. */
+function notifyPerson(request: Request): void {
+  const title = `Request #${request.id}: ${label(request.status)}`
+  store.pushes.push({
+    requestId: request.id,
+    status: request.status,
+    title,
+    payload: JSON.stringify({
+      aps: { alert: { title, body: 'Open it to see what is next.' } },
+      // expo-notifications reads a push's data from its `body` key.
+      body: { url: `/requests/${request.id}` },
+    }),
+    readyAt: Date.now() + 1000,
+  })
 }
 
 // The actions below are the only way the API, the sites and the seeds change a request.

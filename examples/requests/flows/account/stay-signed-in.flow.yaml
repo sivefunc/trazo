@@ -1,0 +1,54 @@
+# `restart: true` ends the app and starts it again with its data kept, as a person who swipes it away
+# and opens it later. `link: { path, app: closed }` opens a link with the app closed: the link starts it.
+name: stay-signed-in
+title: Person closes the app and is still logged in when it opens again
+description: Ana logs in and closes the app. It opens again on home. Closed once more, a link to her request opens it on that request.
+steps:
+  - on: api
+    note: Empties the sample's data.
+    # It answers in milliseconds: 5 s without an answer means the API is stuck, not slow.
+    call: { method: POST, path: /test/reset, timeout: 5000 }
+  - on: api
+    note: Makes Ana, a person who already registered.
+    call: { method: POST, path: /test/seed, body: { preset: ana } }
+    save:
+      personId: { json: id }
+      personName: { json: name }
+      personPin: { json: pin }
+  - on: api
+    note: Sends a request in her name, for the link to open.
+    call:
+      method: POST
+      path: /requests
+      body:
+        personId: '${personId}'
+        category: repair
+        details: The kitchen window does not close
+        photos: []
+    save:
+      requestId: { json: id }
+
+  - use: sign-in
+    shortcuts: never # what a real login leaves on the device is what this flow tests
+
+  - on: mobile
+    screen: home
+    route: /home
+    do:
+      - restart: true
+    expect:
+      - text: { of: { id: home-greeting }, equals: 'Hi, Ana' }
+      - notVisible: { id: welcome-login }
+    landmarks: [{ id: home-greeting }, { id: 'home-request-${requestId}' }]
+
+  - on: mobile
+    screen: request-from-link
+    route: /requests/[id]
+    do:
+      - link: { path: '/requests/${requestId}', app: closed }
+    expect:
+      # A cold start takes longer than a screen change.
+      - visible: { id: request-status }
+        timeout: 30000
+      - status: ok # not the "Loading…" the screen shows first
+    landmarks: ['Request #${requestId}', { id: request-chat }]

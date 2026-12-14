@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { api } from '../src/server.ts'
+import { assign } from '../src/statuses.ts'
+import { store } from '../src/store.ts'
 
 const post = (path: string, body: Record<string, unknown> = {}) =>
   api('POST', path, new URLSearchParams(), body)
@@ -8,7 +10,7 @@ const post = (path: string, body: Record<string, unknown> = {}) =>
 function ana(withRequests = false): number {
   assert.equal(post('/api/test/reset').status, 204)
   const preset = withRequests ? 'ana-with-requests' : 'ana'
-  assert.equal(post('/api/test/seed', { preset }).status, 204)
+  assert.equal(post('/api/test/seed', { preset }).status, 200)
   const login = post('/api/login', { name: 'Ana', pin: '1234' })
   return (login.json as { id: number }).id
 }
@@ -50,5 +52,32 @@ test('seeding Ana twice without a reset is refused', () => {
   ana()
   assert.equal(post('/api/test/seed', { preset: 'ana' }).status, 409)
   assert.equal(post('/api/test/reset').status, 204)
-  assert.equal(post('/api/test/seed', { preset: 'ana' }).status, 204)
+  assert.equal(post('/api/test/seed', { preset: 'ana' }).status, 200)
+})
+
+test('a change made by staff leaves a notification, a moment later', async () => {
+  const personId = ana()
+  const sent = post('/api/requests', {
+    personId,
+    category: 'repair',
+    details: 'The kitchen window does not close',
+  }).json as { id: number }
+  const request = store.requests.get(sent.id)
+  assert.ok(request)
+  const read = (status: string) =>
+    api(
+      'GET',
+      '/api/test/notification',
+      new URLSearchParams({ requestId: String(sent.id), status }),
+      {},
+    )
+  assert.equal(read('new').status, 404) // the person's own change: no notification
+  assign(request)
+  assert.equal(read('in-review').status, 404) // not sent yet
+  await new Promise((r) => setTimeout(r, 1100))
+  const push = read('in-review')
+  assert.equal(push.status, 200)
+  const { title, payload } = push.json as { title: string; payload: string }
+  assert.equal(title, `Request #${sent.id}: In review`)
+  assert.equal(JSON.parse(payload).body.url, `/requests/${sent.id}`)
 })

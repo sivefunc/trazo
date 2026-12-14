@@ -5,6 +5,7 @@ from: login@home
 steps:
   # After the reset, Ana from the `ana` seed is person 1001.
   - on: api
+    note: Sends a request in her name, without the app.
     call:
       method: POST
       path: /requests

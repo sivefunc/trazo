@@ -2,17 +2,31 @@
 name: offline
 title: Person loses connection while checking a request
 description: Ana opens a request, the network drops, home shows the offline banner, and the list works again once the network is back.
-from: login@home
 steps:
-  # After the reset, Ana from the `ana` seed is person 1001.
   - on: api
+    note: Empties the sample's data.
+    call: { method: POST, path: /test/reset }
+  - on: api
+    note: Makes Ana, a person who already registered.
+    call: { method: POST, path: /test/seed, body: { preset: ana } }
+    save:
+      personId: { json: id }
+      personName: { json: name }
+      personPin: { json: pin }
+  - on: api
+    note: Sends a request in her name, without the app.
     call:
       method: POST
       path: /requests
       body:
-        { personId: 1001, category: repair, details: The kitchen window does not close, photos: [] }
+        personId: '${personId}'
+        category: repair
+        details: The kitchen window does not close
+        photos: []
     save:
       requestId: { json: id }
+
+  - use: sign-in # under `--speed fast`, its shortcut
 
   - on: mobile
     screen: my-requests
@@ -27,6 +41,7 @@ steps:
     landmarks: ['Request #${requestId}', { id: request-status }, { id: request-chat }]
 
   - on: api
+    note: Drops the network, so every call of the app fails.
     call: { method: POST, path: /test/network, body: { down: true } }
 
   - on: mobile
@@ -39,6 +54,7 @@ steps:
     landmarks: [{ id: home-greeting }, 'You are offline']
 
   - on: api
+    note: Brings the network back.
     call: { method: POST, path: /test/network, body: { down: false } }
 
   - on: mobile

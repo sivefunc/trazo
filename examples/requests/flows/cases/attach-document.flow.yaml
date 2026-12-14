@@ -3,8 +3,8 @@
 # iPhone; on Android it pushes a file that is not a photo to the device's Download folder. Both are
 # removed when the run ends. The web sets the file input, as for a photo.
 name: attach-document
-title: Person attaches a PDF to their answers
-description: Ana, asked for more information, attaches a PDF from the Files picker; the screen says a PDF is attached.
+title: Person attaches a document to their answers
+description: Ana, asked for more information, attaches a PDF from the Files picker; the screen says a PDF is attached. On a computer she also drags a picture onto the button.
 from: case-happy-path@needs-info
 steps:
   - on: mobile
@@ -15,3 +15,12 @@ steps:
     expect:
       - text: { of: { id: needs-info-document }, equals: 'Attached: application/pdf' }
     landmarks: ['We need two more details', { id: needs-info-document }]
+
+  # `drop` drags a file from the computer's disk onto an element. A phone has no disk to drag from.
+  - on: mobile
+    only: [web]
+    screen: needs-info-document
+    do:
+      - drop: { on: { id: needs-info-attach }, file: mobile/fixtures/id-card.png }
+    expect:
+      - text: { of: { id: needs-info-document }, equals: 'Attached: image/png' }

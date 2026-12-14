@@ -6,7 +6,9 @@
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build:ios": "export LANG=en_US.UTF-8 && expo prebuild -p ios && xcodebuild -workspace ios/TrazoExample.xcworkspace -scheme TrazoExample -configuration Release -sdk iphonesimulator -derivedDataPath ios/DerivedData -quiet",
+    "build:android": "expo prebuild -p android && cd android && ./gradlew assembleRelease -q"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",
@@ -16,7 +18,9 @@
     "expo-document-picker": "~58.0.5",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
+    "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.34",
+    "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",

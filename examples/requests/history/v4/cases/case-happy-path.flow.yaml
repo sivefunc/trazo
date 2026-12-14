@@ -121,6 +121,7 @@ steps:
     do:
       - type: { into: { id: needs-info-answer-1 }, text: Since last week }
       - type: { into: { id: needs-info-answer-2 }, text: Nobody is at risk }
+      - tap: We need two more details # off the field: closes the keyboard, which covers Send
       - tap: { id: needs-info-send }
     expect:
       - text: { of: { id: request-status }, equals: In review }
@@ -166,6 +167,7 @@ steps:
 
   # 6. The test clock moves to the appointment day.
   - on: api
+    note: Moves the test clock to the day of the appointment.
     call: { method: POST, path: /test/clock, body: { at: '2026-03-04T15:00:00Z' } }
 
   # 7. The partner office sees it today and marks it attended.

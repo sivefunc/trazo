@@ -4,6 +4,7 @@ title: Person registers and uploads their ID photo
 description: A new person goes through the intro, registers for themselves with a photo of their ID, and lands on an empty home.
 steps:
   - on: api
+    note: Empties the sample's data.
     call: { method: POST, path: /test/reset }
 
   - on: mobile

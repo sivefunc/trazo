@@ -1,0 +1,31 @@
+# A piece for other flows (`use: staff-asks-info`): what staff do while the person waits. The
+# request is the one the flow that uses it sent (`needs:`).
+name: staff-asks-info
+title: Staff take a request and ask the person two questions
+description: A staff member logs in, takes the request and asks for two details; the request says "Needs info".
+needs: [requestId]
+steps:
+  - on: backoffice
+    screen: inbox?tab=new
+    do:
+      - type: { into: { id: bo-login-name }, text: '${staffName}' }
+      - type: { into: { id: bo-login-pin }, text: '${staffPin}' }
+      - click: { id: bo-login-submit }
+    landmarks: [{ id: 'inbox-row-${requestId}' }]
+
+  - on: backoffice
+    screen: requests/:id?modal=ask-info
+    open: '/requests/${requestId}'
+    do:
+      - click: { id: bo-assign }
+      - click: { id: bo-ask-info }
+    landmarks: [{ id: ask-question-1 }, { id: ask-send }]
+
+  - on: backoffice
+    screen: requests/:id
+    do:
+      - click: { id: ask-question-1 }
+      - click: { id: ask-question-2 }
+      - click: { id: ask-send }
+    expect:
+      - text: { of: { id: bo-status }, equals: Needs info }

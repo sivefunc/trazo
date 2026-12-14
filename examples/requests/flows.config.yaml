@@ -1,4 +1,4 @@
-# The sample's targets, servers and repos. Flows are in flows/<category>/<name>.flow.yaml.
+# The sample's targets, servers, environments and repos. Flows are in flows/<category>/<name>.flow.yaml.
 flows: flows
 store: .trazo
 repos: { sample: ../.. }
@@ -10,11 +10,26 @@ servers:
     # the run instead of being used.
     ready: { url: http://127.0.0.1:4010/api/health, status: 200, contains: '"ok":true' }
   - name: web
-    # The app's web build, served from its export. Exporting takes a while.
-    command: cd mobile && bunx expo export -p web && bunx expo serve --port 8081
+    # The app's web build. Exporting takes a while.
+    command: cd mobile && bunx expo export -p web && node serve-web.ts 8081
     ready: http://127.0.0.1:8081
     timeout: 300000
     platforms: [web] # phone runs use the native app
+
+# A run is as a person would do it (`full`, built in). `--speed fast` takes `sign-in-shortcut` for
+# every `use: sign-in`, turns the device's animations off and waits less after a tap; `first-in-full`
+# logs in through the screens once per run.
+speed:
+  default: full
+  profiles:
+    fast: { shortcuts: always, animations: off, settle: quick }
+    first-in-full: { shortcuts: once, animations: off, settle: quick }
+
+# Android runs on an emulator only, never on a phone plugged into the computer.
+devices: { physical: refuse }
+
+# A web run never leaves this machine: a request to any other host is cut, and run.log says so.
+network: { allow: [127.0.0.1, localhost] }
 
 targets:
   mobile:
@@ -23,10 +38,18 @@ targets:
     android: dev.trazo.example
     scheme: trazoexample
     web: http://127.0.0.1:8081
+    # Installed when a phone session starts. `bun run build:ios` and `bun run build:android`, in
+    # mobile/, make them.
+    build:
+      ios: mobile/ios/DerivedData/Build/Products/Release-iphonesimulator/TrazoExample.app
+      android: mobile/android/app/build/outputs/apk/release/app-release.apk
+    # On Android `notify` opens this link, and the app posts the notification itself.
+    notificationLink: /test/notify?payload={payload}
     # The viewer draws the routes in this folder that no step reached as gray placeholders.
     screens: { expoRouter: mobile/app }
-    # A capture that shows one of these is `empty-state` (a badge in the viewer), not `ok`.
+    # What a capture shows when one of these is on it (a badge in the viewer); else it is `ok`.
     statuses:
+      loading: [{ id: request-loading }]
       empty-state: [{ id: home-empty }, { id: requests-empty }]
   backoffice:
     kind: site
@@ -34,21 +57,57 @@ targets:
     # Each page opened with an id is also opened once per run with an id that cannot exist: when
     # both look the same, the capture is `not-found`.
     deepLinkGuard: true
+    statuses:
+      error: [Not allowed, Server error]
+      auth-wall: [{ id: bo-login-submit }] # the login page, where a page was expected
   partner:
     kind: site
     url: http://127.0.0.1:4010/partner
+    viewport: { width: 1024, height: 768 } # a tablet on the office's desk
   api:
     kind: backend
     url: http://127.0.0.1:4010/api
 
 # A run uses `local` unless `--env` names another, and each environment keeps its own store
-# (.trazo/local, .trazo/other-api). `other-api` shows the shape: the same app against an API on
-# another port, with no server started. Nothing serves 4011; a flow runs there only when it lists
-# `other-api` in `environments:` (account/login does).
+# (.trazo/local, .trazo/branch). A flow runs on another one only when it lists it in `environments:`.
+# `values:` are known to every flow as `${name}`.
 environments:
   local:
     default: true
+    values: &local
+      staffName: staff
+      staffPin: '2468'
+      cacheDir: ~/.cache/trazo-example # files too large to commit, made when a flow needs them
+
+  # A branch's own build and store, so its screens are never compared with the main branch's.
+  # `allFlows`: every flow runs here without listing it.
+  branch:
+    allFlows: true
+    values: *local
+    targets:
+      mobile:
+        build:
+          ios: ~/.cache/trazo-example/branch/TrazoExample.app
+          android: ~/.cache/trazo-example/branch/app-release.apk
+
+  # The same app against an API on another port, with no server started. Nothing serves 4011;
+  # `account/login` lists it.
   other-api:
     servers: []
     targets:
       api: { url: http://127.0.0.1:4011/api }
+
+  # The shape of a deployed site: example.org serves nothing. `protected`: it runs only when a
+  # person names it, never an agent, and no flow lists it. A value `fromEnv` is a secret: logs show
+  # `<secret TRAZO_EXAMPLE_STAFF_PIN>`.
+  production:
+    protected: true
+    servers: []
+    network: { allow: [app.example.org, staff.example.org] }
+    values:
+      staffName: staff
+      staffPin: { fromEnv: TRAZO_EXAMPLE_STAFF_PIN }
+    targets:
+      mobile: { web: https://app.example.org, openTimeout: 60000 } # a slow link
+      backoffice: { url: https://staff.example.org/backoffice, openTimeout: 60000 }
+      api: { url: https://app.example.org/api }

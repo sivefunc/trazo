@@ -1,7 +1,7 @@
 // my-requests: refreshes on focus and every 3 seconds, so a change made in the back office shows
 // up while the screen is open. Holding a row opens its menu (`longPress` in a flow).
 import { Redirect, router, useFocusEffect } from 'expo-router'
-import { Fragment, useCallback, useState } from 'react'
+import { Fragment, useCallback, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { categoryNames, listRequests, type RequestSummary } from '../../src/api'
 import { useSession } from '../../src/session'
@@ -19,6 +19,7 @@ export default function MyRequests() {
   const [requests, setRequests] = useState<RequestSummary[] | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [menu, setMenu] = useState<number | null>(null) // the row whose menu is open
+  const [archived, setArchived] = useState<number[]>([]) // hidden from the list until it is left
 
   useFocusEffect(
     useCallback(() => {
@@ -33,7 +34,9 @@ export default function MyRequests() {
   if (!person) return <Redirect href="/" />
 
   const shown = (requests ?? []).filter(
-    (r) => filter === 'all' || (filter === 'closed') === (r.status === 'closed'),
+    (r) =>
+      !archived.includes(r.id) &&
+      (filter === 'all' || (filter === 'closed') === (r.status === 'closed')),
   )
 
   return (
@@ -81,12 +84,37 @@ export default function MyRequests() {
                   router.push(`/requests/${r.id}/chat`)
                 }}
               />
+              <HoldButton
+                testID="request-menu-archive"
+                label="Hold to archive"
+                onHeld={() => setArchived((a) => [...a, r.id])}
+              />
               <Button testID="request-menu-close" label="Close" onPress={() => setMenu(null)} />
             </View>
           ) : null}
         </Fragment>
       ))}
     </Screen>
+  )
+}
+
+/** Acts when it was held for 2 seconds and let go: a tap by mistake does nothing. */
+function HoldButton(props: { testID: string; label: string; onHeld: () => void }) {
+  const since = useRef(0)
+  return (
+    <Pressable
+      testID={props.testID}
+      accessibilityRole="button"
+      style={styles.hold}
+      onPressIn={() => {
+        since.current = Date.now()
+      }}
+      onPressOut={() => {
+        if (Date.now() - since.current >= 2000) props.onHeld()
+      }}
+    >
+      <Text>{props.label}</Text>
+    </Pressable>
   )
 }
 
@@ -101,5 +129,6 @@ const styles = StyleSheet.create({
   },
   rowButton: { flex: 1, padding: 14 },
   status: { padding: 14, fontWeight: '600' },
-  menu: { flexDirection: 'row', gap: 8 },
+  menu: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  hold: { borderWidth: 1, borderColor: '#bbb', borderRadius: 8, padding: 14 },
 })

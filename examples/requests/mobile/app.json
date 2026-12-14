@@ -32,12 +32,15 @@
         "expo-image-picker",
         {
           "photosPermission": "Photos you pick are added to your request.",
-          "cameraPermission": false,
+          "cameraPermission": "Photos you take are added to your request.",
           "microphonePermission": false
         }
       ],
+      "expo-notifications",
+      "expo-sqlite",
       "./plugins/ios-min-target.js",
-      "./plugins/android-cleartext.js"
+      "./plugins/android-cleartext.js",
+      "./plugins/link-when-closed.js"
     ]
   }
 }

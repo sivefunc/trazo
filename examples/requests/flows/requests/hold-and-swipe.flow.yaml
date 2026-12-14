@@ -2,9 +2,11 @@
 # `swipe: { on, direction }` starts on the element's center and ends at 90 % (right) or 10 % (left)
 # of the screen's width, as Maestro does: the staff's message is left-aligned and full width, so a
 # swipe right from its center moves well past the app's 64 points.
+# `longPress: { on, hold }` holds for that many ms, for a button that measures it. Web only: on a
+# simulator or an emulator no held press reaches the app as one held and let go.
 name: hold-and-swipe
 title: Person opens a request's menu by holding it and marks a message read with a swipe
-description: Ana holds her request in My requests, opens its messages from the menu, and swipes the staff's question to the right to mark it read.
+description: Ana holds her request in My requests, opens its messages from the menu, and swipes the staff's question to the right to mark it read. On the web she then holds "Hold to archive" until the request leaves the list.
 from: case-happy-path@my-requests
 steps:
   - on: mobile
@@ -27,3 +29,14 @@ steps:
     expect:
       - visible: { id: chat-read-4 }
     mask: [{ id: chat-updated }]
+
+  - on: mobile
+    only: [web]
+    screen: my-requests-archived
+    do:
+      - back
+      - longPress: { id: 'request-row-${requestId}' }
+      - longPress: { on: { id: request-menu-archive }, hold: 2500 } # the button wants 2 s
+    expect:
+      - notVisible: { id: 'request-row-${requestId}' }
+    landmarks: ['My requests', { id: requests-empty }]

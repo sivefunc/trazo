@@ -1,6 +1,8 @@
 // profile
 import { Redirect, router } from 'expo-router'
+import { useState } from 'react'
 import { StyleSheet, Switch, Text, View } from 'react-native'
+import { hasNotifications, turnOnNotifications } from '../src/notifications'
 import { useSession } from '../src/session'
 import { useLargeText } from '../src/text'
 import { Button, Screen, Title } from '../src/ui'
@@ -8,6 +10,7 @@ import { Button, Screen, Title } from '../src/ui'
 export default function Profile() {
   const { person, setPerson } = useSession()
   const { large, setLarge } = useLargeText()
+  const [notifications, setNotifications] = useState<string | null>(null)
 
   if (!person) return <Redirect href="/" />
 
@@ -36,6 +39,16 @@ export default function Profile() {
         <Text>Language</Text>
         <Text testID="profile-language">English</Text>
       </View>
+      {hasNotifications ? (
+        <Button
+          testID="profile-notifications"
+          label="Turn on notifications"
+          onPress={async () => setNotifications((await turnOnNotifications()) ? 'on' : 'off')}
+        />
+      ) : null}
+      {notifications ? (
+        <Text testID="profile-notifications-state">Notifications are {notifications}</Text>
+      ) : null}
       <Button testID="profile-logout" label="Log out" onPress={logOut} />
     </Screen>
   )

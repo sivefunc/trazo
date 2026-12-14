@@ -117,12 +117,18 @@ export function flowsFor(version: number): string {
   return dir
 }
 
-/** Every flow name in a flows folder, in file order. */
-function flowNames(dir: string): string[] {
+/**
+ * Every flow in a flows folder that runs on the platform on its own, in file order: not a piece of
+ * other flows (`needs:`), nor, on the web, one that sets a phone's text size (`fontScale:`).
+ */
+export function flowNames(dir: string, platform: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.flow.yaml'))
     .sort()
-    .map((f) => /^name:\s*(\S+)/m.exec(readFileSync(join(dir, f), 'utf8'))?.[1] ?? '')
+    .map((f) => readFileSync(join(dir, f), 'utf8'))
+    .filter((text) => !/^needs:/m.test(text))
+    .filter((text) => platform !== 'web' || !/^fontScale:/m.test(text))
+    .map((text) => /^name:\s*(\S+)/m.exec(text)?.[1] ?? '')
     .filter(Boolean)
 }
 
@@ -208,7 +214,7 @@ async function main(): Promise<number> {
   let failed = false
   for (const version of versions(values.versions)) {
     const dir = flowsFor(version)
-    const flows = values.flow?.length ? values.flow : flowNames(dir)
+    const flows = values.flow?.length ? values.flow : flowNames(dir, platform)
     // On an API that is already up, the version is set here and the reads are counted from now.
     const up = await apiUp()
     if (up) await setVersion(version)
