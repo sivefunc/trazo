@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import sharp from 'sharp'
-import { diffFlow, type FlowItem, type ScreenCapture } from '../src/index.ts'
+import { diffFlow, type FlowItem, matchFlow, type ScreenCapture } from '../src/index.ts'
 
 // Every screen shares one small image; what tells screens apart here is their texts.
 const objects = new Map<string, Uint8Array>()
@@ -64,6 +64,21 @@ test('insertions and deletions in the middle', async () => {
     'added settings',
     'same bye→bye',
   ])
+})
+
+// The viewer matches every pair of runs on each build: a screenshot read here costs it a pixel diff.
+test('matching a flow reads no screenshot', async () => {
+  const home = cap('home', ['Home', 'My requests'])
+  const old = cap('your-details', ['Your details', 'First name', 'Last name'])
+  const now = cap('about-you', ['About you', 'First name', 'Last name'])
+  const items = await matchFlow([home, old], [home, now], async (hash) => {
+    assert.notEqual(hash, 'img')
+    return load(hash)
+  })
+  assert.deepEqual(
+    items.map((it) => it.kind),
+    ['paired', 'renamed'],
+  )
 })
 
 test('a rename keeps most of the texts', async () => {

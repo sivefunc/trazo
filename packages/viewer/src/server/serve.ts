@@ -273,8 +273,8 @@ export async function serve(opts: ServeOptions): Promise<Served> {
   }
   /**
    * Writes through the store's own functions; the store is opened only for the write. Accept
-   * and label change only the decisions, so only those are applied again (a full build redoes
-   * the flow diffs and takes seconds; the comparisons with accepted captures are cached).
+   * and label change only the decisions, so only those are applied again (a full build reads
+   * every run and matches its flows; the comparisons with accepted captures are cached).
    */
   const write = async (f: (store: ReturnType<typeof openStore>) => void) => {
     const store = openStore(dir)

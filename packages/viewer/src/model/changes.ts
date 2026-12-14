@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { diffFlow, diffScreen, isBaseline, type Load, type ScreenCapture } from '@trazo/diff'
+import { diffScreen, isBaseline, type Load, matchFlow, type ScreenCapture } from '@trazo/diff'
 import { objectPath } from '@trazo/store'
 import { putFile } from './objects.ts'
 import type { Capture, ModelChange, Visit } from './types.ts'
@@ -356,7 +356,8 @@ export async function computeChanges(input: ChangesInput): Promise<ModelChange[]
     }
   }
 
-  // 3. Renamed, possible merge and split: the flow diff, only where screens both left and came.
+  // 3. Renamed, possible merge and split, only where screens both left and came. The screens in
+  // both runs were compared in 1, so this only matches: `diffFlow` would redo their pixel diffs.
   const drop = (screen: string, profile: string, to: string, kinds: string[]) => {
     for (const [id, c] of changes)
       if (c.screen === screen && c.profile === profile && c.to === to && kinds.includes(c.kind))
@@ -374,7 +375,7 @@ export async function computeChanges(input: ChangesInput): Promise<ModelChange[]
         back.set(c, s)
         return c
       })
-    const items = await diffFlow(caps(sa), caps(sb), input.load)
+    const items = await matchFlow(caps(sa), caps(sb), input.load)
     for (const it of items) {
       if (it.kind !== 'renamed' && it.kind !== 'possible-merge' && it.kind !== 'possible-split')
         continue
