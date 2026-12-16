@@ -36,6 +36,7 @@ interface RawConfig {
   devices?: { physical?: 'allow' | 'refuse' }
   network?: { allow: string[] }
   redact?: RedactRule[]
+  publishSince?: string
   speed?: { default?: string; profiles?: Record<string, Partial<Omit<SpeedProfile, 'name'>>> }
 }
 
@@ -307,6 +308,7 @@ export function loadConfig(file: string): Config {
   if (raw.devices?.physical) config.devices = { physical: raw.devices.physical }
   if (raw.network) config.network = { allow: [...new Set(raw.network.allow.map(hostOnly))] }
   if (raw.redact) config.redact = raw.redact
+  if (raw.publishSince !== undefined) config.publishSince = raw.publishSince
   if (raw.speed)
     config.speed = {
       default: wanted ?? FULL.name,
@@ -328,6 +330,7 @@ export function loadConfig(file: string): Config {
       if (e.servers) env.servers = e.servers
       if (e.network) env.network = { allow: [...new Set(e.network.allow.map(hostOnly))] }
       if (e.redact) env.redact = e.redact
+      if (e.publishSince !== undefined) env.publishSince = e.publishSince
       for (const [target, override] of Object.entries(e.targets ?? {})) {
         env.targets[target] = { ...override }
         if (override.build) env.targets[target].build = builds(override.build, dir)
@@ -383,6 +386,7 @@ export function selectEnvironment(config: Config, name: string | undefined): Sel
   if (env.network) applied.network = env.network
   // The same for `redact`: an environment that lists its own rules publishes with those only.
   if (env.redact) applied.redact = env.redact
+  if (env.publishSince !== undefined) applied.publishSince = env.publishSince
   const storeDir = resolve(config.dir, store)
   const selected: Selected = { config: applied, env: env.name, storeDir }
   // A store made before the config had environments sits at the root, where nothing reads it

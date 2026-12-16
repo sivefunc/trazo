@@ -13,6 +13,7 @@ const sample = join(import.meta.dirname, '../../../examples/requests')
 /** Keys the sample leaves out on purpose, and why. What hangs from one is left out with it. */
 const notShown: Record<string, string> = {
   'config: providers': 'each platform has one provider so far, and it is the default',
+  'config: publishSince': 'the sample cuts only its production exports, in that environment',
   'config: targets.*.resetKeychain': 'the sample keeps nothing in the keychain',
   'flow: permissions.calendar': 'the app asks only for photos and the camera',
   'flow: permissions.contacts': 'the app asks only for photos and the camera',

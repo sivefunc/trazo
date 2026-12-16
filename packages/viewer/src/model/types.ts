@@ -8,6 +8,8 @@ export interface Model {
   png?: string[]
   /** A published viewer whose export hid text with the config's `redact:` rules. */
   redacted?: boolean
+  /** An export cut with `publishSince` (or `--since`): runs before it are left out. */
+  since?: { at: string; run?: string }
   targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
   /** from the steps' profiles; `size`: the screenshots' size in pixels, from the first one */
   profiles: {

@@ -106,6 +106,30 @@ export with people outside the project.
 Nothing else leaves the store: no element trees, logs, replays or database. For the sample (96
 runs) the folder is about 34 MB.
 
+### Leaving older runs out
+
+Runs made before a project used made-up data can show what the export should not. `--since`
+starts the export at a run:
+
+```bash
+trazo publish --out ./viewer-site --since 20260105-101500-ab12   # that run and every later one
+trazo publish --out ./viewer-site --since 2026-01-05T10:00:00Z   # runs started at or after it
+```
+
+`publishSince:` in the config does the same for every export (at the top, or in an environment,
+whose value then replaces the top one), so a script cannot forget it; `--since` wins over it. A
+run id cuts at that run, in the order the store keeps runs (start time, then id), so earlier runs
+of the same day are left out too.
+
+Only the runs at or after the cut are read: their steps and captures, the changes between their
+captures, their commits and the commits between them, and coverage from their steps. Decisions
+that name an older run are left out: a label between runs before the cut, and an acceptance of a
+capture from one (the screen then reads as not accepted in the export; an acceptance from before
+runs were kept with it stays only when a kept capture has the same image). No screenshot, thumbnail,
+highlight or id of an older run is written. The viewer shows "Runs since <date>" next to
+"Read-only". A cut that is neither a run of the store nor a date-time, or that leaves no run, stops
+the export.
+
 ### Redacting text
 
 A screen can show what the people the folder goes to should not read: a dashboard's real figures,
@@ -154,7 +178,7 @@ under any path. `publish` does not upload: where the folder is hosted is the pro
 
 ### What is read-only when hosted
 
-The hosted viewer shows a "Read-only" chip (and "Redacted" when `redact:` rules hid text) and has no Accept, Undo or Label buttons; the keys
+The hosted viewer shows a "Read-only" chip (and "Redacted" when `redact:` rules hid text, "Runs since <date>" when the export was cut) and has no Accept, Undo or Label buttons; the keys
 for them do nothing. Everything else works as it does locally: the map and its time slider, the
 screen page and its four diff modes, the review list and its filters, the runs. Decisions made
 locally show up in the next export.

@@ -20,6 +20,36 @@ export interface BuildOptions {
   cache?: boolean
   /** Read the commits between recorded commits with `git log` (default true). */
   gitLog?: boolean
+  /**
+   * The first run the model keeps: a run id, or an ISO date-time (runs started at or after it).
+   * Older runs, their steps and captures, and the decisions that name them are left out (an export
+   * cut with `publishSince`).
+   */
+  since?: string
+}
+
+/**
+ * Where a `since` cut falls: the run it names (by id), else the time it reads as. Runs at or after
+ * it, in store order (started, then id), are kept. Throws with a plain sentence when it is neither.
+ */
+export function cutOf(
+  since: string,
+  runs: { id: string; started: string }[],
+): { at: string; run?: string; keeps: (r: { id: string; started: string }) => boolean } {
+  const named = runs.find((r) => r.id === since)
+  if (named)
+    return {
+      at: named.started,
+      run: named.id,
+      keeps: (r) => r.started > named.started || (r.started === named.started && r.id >= named.id),
+    }
+  const ms = /^\d{4}-\d{2}-\d{2}(T|$)/.test(since) ? Date.parse(since) : Number.NaN
+  if (Number.isNaN(ms))
+    throw new Error(
+      `\`${since}\` is neither a run of this store nor an ISO date-time such as 2026-01-05T10:00:00Z.`,
+    )
+  const at = new Date(ms).toISOString()
+  return { at, keeps: (r) => Date.parse(r.started) >= ms }
 }
 
 interface StepRaw {
@@ -134,7 +164,7 @@ async function fromDb(
   const runCols = new Set(
     (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name),
   )
-  const runRows = db
+  let runRows = db
     .prepare(
       `SELECT id, started, finished, platform, result, ${runCols.has('pid') ? 'pid' : 'NULL'} AS pid
        FROM runs ORDER BY started, id`,
@@ -147,23 +177,41 @@ async function fromDb(
     result: string | null
     pid: number | null
   }[]
+  // A `since` cut: only the runs at or after it are read at all (spec 6.9).
+  let cut: ReturnType<typeof cutOf> | undefined
+  if (opts.since !== undefined) {
+    const c = cutOf(opts.since, runRows)
+    cut = c
+    runRows = runRows.filter((r) => c.keeps(r))
+    if (runRows.length === 0)
+      throw new Error(`No run of this store is at or after \`${opts.since}\`.`)
+  }
+  const kept = new Set(runRows.map((r) => r.id))
+  const isKept = (run: string) => cut === undefined || kept.has(run)
   // No result: running while its process lives, else interrupted (a kill -9, a crash).
   const stateOf = new Map(runRows.map((r) => [r.id, runState(r)]))
-  const commitRows = db
-    .prepare(
-      'SELECT run, repo, commit_id AS "commit", branch, dirty FROM run_commits ORDER BY repo',
-    )
-    .all() as unknown as {
-    run: string
-    repo: string
-    commit: string
-    branch: string
-    dirty: number
-  }[]
-  const flowRunRows = db
-    .prepare('SELECT id, run, flow, result FROM flow_runs ORDER BY id')
-    .all() as unknown as { id: number; run: string; flow: string; result: string | null }[]
-  const steps = db
+  const commitRows = (
+    db
+      .prepare(
+        'SELECT run, repo, commit_id AS "commit", branch, dirty FROM run_commits ORDER BY repo',
+      )
+      .all() as unknown as {
+      run: string
+      repo: string
+      commit: string
+      branch: string
+      dirty: number
+    }[]
+  ).filter((c) => isKept(c.run))
+  const flowRunRows = (
+    db.prepare('SELECT id, run, flow, result FROM flow_runs ORDER BY id').all() as unknown as {
+      id: number
+      run: string
+      flow: string
+      result: string | null
+    }[]
+  ).filter((f) => isKept(f.run))
+  let steps = db
     .prepare(
       `SELECT f.run AS run, f.id AS flowRun, f.flow AS runFlow, s.idx, s.target, s.platform,
               s.profile, s.screen, s.image, s.tree, s.url, s.result, s.ms, s.error,
@@ -173,6 +221,7 @@ async function fromDb(
        ORDER BY r.started, r.id, f.id, s.idx`,
     )
     .all() as unknown as StepRaw[]
+  if (cut) steps = steps.filter((s) => isKept(s.run))
 
   // A published model is read by anyone the folder is shared with: see publicError and publicUrl.
   if (opts.readOnly)
@@ -306,7 +355,17 @@ async function fromDb(
     }
   })
 
-  const { labels, accepted } = readDecisions(db)
+  const decisions = readDecisions(db)
+  // A cut export names no older run: a label between runs it left out goes, and so does an
+  // acceptance from one (the screen then reads as not accepted). A row from before acceptances
+  // kept their run stays only when a kept capture has its image.
+  const keptImages = new Set(captures.map((c) => c.image))
+  const labels = cut
+    ? decisions.labels.filter((l) => isKept(l.from) && isKept(l.to))
+    : decisions.labels
+  const accepted = cut
+    ? decisions.accepted.filter((a) => (a.run ? isKept(a.run) : keptImages.has(a.image)))
+    : decisions.accepted
 
   const flowResult = new Map(flowRunRows.map((f) => [`${f.run}|${f.flow}`, f.result ?? undefined]))
   const input = {
@@ -345,6 +404,7 @@ async function fromDb(
   const model: Model = {
     readOnly: opts.readOnly,
     built: new Date().toISOString(),
+    ...(cut ? { since: { at: cut.at, ...(cut.run ? { run: cut.run } : {}) } } : {}),
     targets: Object.values(config.targets).map((t) => ({
       name: t.name,
       kind: t.kind,

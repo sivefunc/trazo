@@ -29,6 +29,8 @@ export interface PublishOptions {
   out: string
   /** The store folder; default: the config's. */
   storeDir?: string
+  /** The first run to export (a run id or an ISO date-time); default: the config's `publishSince`. */
+  since?: string
   log?: (line: string) => void
 }
 
@@ -39,6 +41,8 @@ export interface Published {
   bytes: number
   /** Screenshots painted over by the config's `redact:` rules; absent without rules that apply. */
   redacted?: number
+  /** Where the export starts (`publishSince` or `--since`); absent when it has every run. */
+  since?: { at: string; run?: string }
 }
 
 /** Marks a folder as written by `publish`, so the next export may replace it. */
@@ -108,7 +112,14 @@ export async function publish(opts: PublishOptions): Promise<Published> {
     throw new Error('The viewer is not built: run `bun run --cwd packages/viewer build`.')
 
   log('Building the model…')
-  const built = await buildModel({ config, storeDir: dir, readOnly: true })
+  const since = opts.since ?? config.publishSince
+  const built = await buildModel({
+    config,
+    storeDir: dir,
+    readOnly: true,
+    ...(since !== undefined ? { since } : {}),
+  })
+  if (built.since) log(`Runs from ${built.since.run ?? built.since.at} on.`)
   const hidden = config.redact?.length
     ? await redact(built, { dir, rules: config.redact, log })
     : undefined
@@ -161,5 +172,12 @@ export async function publish(opts: PublishOptions): Promise<Published> {
     bytes += webp.length
     made++
   })
-  return { out, thumbs: made, images, bytes, ...(hidden ? { redacted: hidden.painted } : {}) }
+  return {
+    out,
+    thumbs: made,
+    images,
+    bytes,
+    ...(hidden ? { redacted: hidden.painted } : {}),
+    ...(model.since ? { since: model.since } : {}),
+  }
 }

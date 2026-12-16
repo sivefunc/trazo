@@ -216,6 +216,7 @@ export interface EnvironmentConfig {
   servers?: string[] // names from the top `servers:`; undefined = all of them
   network?: { allow: string[] } // replaces the top `network:` for this environment's runs
   redact?: RedactRule[] // replaces the top `redact:` for this environment's exports
+  publishSince?: string // replaces the top `publishSince:` for this environment's exports
   values: Record<string, ValueSource>
   targets: Record<string, Partial<Omit<TargetConfig, 'name' | 'kind'>>> // overrides of existing targets
 }
@@ -261,6 +262,11 @@ export interface Config {
   network?: { allow: string[] }
   /** What `trazo publish` hides in the screenshots and the model; left out, nothing. */
   redact?: RedactRule[]
+  /**
+   * The first run `trazo publish` writes: a run id, or an ISO date-time (runs started at or after
+   * it). Older runs are left out of the export. Left out, every run.
+   */
+  publishSince?: string
   /** The config's `speed:`: its profiles (never `full`, which is built in) and the default. */
   speed?: { default: string; profiles: Record<string, SpeedProfile> }
 }

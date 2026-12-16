@@ -29,7 +29,7 @@ const usage = `Usage:
   trazo why <target/screen> [--profile p] [--env name] [--config path] [--json]
   trazo label <target/screen> intended|bug --reason "…" --runs <runA> <runB> [--by agent|person] [--profile p] [--env name] [--config path] [--json]
   trazo serve [--port 4300] [--env name] [--config path]
-  trazo publish --out <dir> [--env name] [--config path] [--json]
+  trazo publish --out <dir> [--since run|date-time] [--env name] [--config path] [--json]
   trazo shot <view> --out <file.png> [--width 1280] [--env name] [--config path] [--json]`
 
 const common = {
@@ -177,7 +177,7 @@ async function main(argv: string[]): Promise<number> {
     if (command === 'publish') {
       const { values } = parseArgs({
         args: rest,
-        options: { out: { type: 'string' }, ...withEnv },
+        options: { out: { type: 'string' }, since: { type: 'string' }, ...withEnv },
       })
       return await publishCommand({ ...given(values), json: values.json, cwd })
     }

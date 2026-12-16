@@ -363,6 +363,27 @@ test("`redact` rules: checked, and an environment's own list replaces the top on
   assert.match(messages(yaml.replace("text: 'secret", "txt: 'secret"))[0] ?? '', /text/)
 })
 
+test("`publishSince`: text, and an environment's own replaces the top one", () => {
+  const yaml = [
+    "publishSince: '2026-01-05T10:00:00Z'",
+    'targets:',
+    '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+    'environments:',
+    '  local: { default: true }',
+    '  live: { publishSince: 20260105-101500-ab12 }',
+    '',
+  ].join('\n')
+  const { config, diagnostics } = load(yaml)
+  assert.deepEqual(diagnostics, [])
+  assert.ok(config)
+  assert.equal(selectEnvironment(config, undefined).config.publishSince, '2026-01-05T10:00:00Z')
+  assert.equal(selectEnvironment(config, 'live').config.publishSince, '20260105-101500-ab12')
+  assert.match(
+    load(yaml.replace("'2026-01-05T10:00:00Z'", "''")).diagnostics[0]?.message ?? '',
+    /publishSince/,
+  )
+})
+
 test("a target's openTimeout: checked, and an environment can raise it", () => {
   const yaml = [
     'targets:',

@@ -408,6 +408,15 @@ export function App() {
               Redacted
             </Chip>
           )}
+          {M.since && (
+            <Chip
+              size="sm"
+              variant="soft"
+              title={`Runs before ${M.since.run ? `run ${M.since.run}` : new Date(M.since.at).toLocaleString()} are left out of this export`}
+            >
+              Runs since {new Date(M.since.at).toLocaleDateString()}
+            </Chip>
+          )}
           <div className="grow" />
           <div
             className={`cmp${ownRuns ? ' dim' : ''}`}

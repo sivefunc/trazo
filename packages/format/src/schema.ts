@@ -477,6 +477,14 @@ const redact = {
   },
 } as const
 
+/** `publishSince`: the first run an export keeps, by id or by ISO date-time. */
+const publishSince = {
+  description:
+    'a `publishSince` is a run id, such as `20260105-101500-ab12`, or an ISO date-time, such as `2026-01-05T10:00:00Z`',
+  type: 'string',
+  minLength: 1,
+} as const
+
 const environment = {
   type: 'object',
   properties: {
@@ -486,6 +494,7 @@ const environment = {
     servers: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
     network,
     redact,
+    publishSince,
     values: {
       type: 'object',
       propertyNames: {
@@ -536,6 +545,7 @@ export const configSchema = {
     },
     network,
     redact,
+    publishSince,
     speed: {
       type: 'object',
       properties: {

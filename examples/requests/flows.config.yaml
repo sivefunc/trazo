@@ -115,6 +115,8 @@ environments:
     redact:
       - { target: backoffice, screens: ['requests/:id'], text: '[\w.+-]+@[\w-]+(\.[\w-]+)+' }
       - { target: backoffice, screens: ['inbox?tab=new'], text: '\d' }
+    # Its exports start at this run (an id, or an ISO date-time): older ones are left out.
+    publishSince: 20260105-101500-ab12
     values:
       staffName: staff
       staffPin: { fromEnv: TRAZO_EXAMPLE_STAFF_PIN }
