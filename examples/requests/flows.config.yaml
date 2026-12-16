@@ -31,6 +31,13 @@ devices: { physical: refuse }
 # A web run never leaves this machine: a request to any other host is cut, and run.log says so.
 network: { allow: [127.0.0.1, localhost] }
 
+# `trazo publish` hides this text in what it writes (screenshots and model); the store keeps it. Here,
+# the e-mail addresses on a request's page in the back office.
+redact:
+  - target: backoffice
+    screens: ['requests/:id']
+    text: '[\w.+-]+@[\w-]+(\.[\w-]+)+'
+
 targets:
   mobile:
     kind: app
@@ -104,6 +111,10 @@ environments:
     protected: true
     servers: []
     network: { allow: [app.example.org, staff.example.org] }
+    # Its exports also hide every digit of the inbox (real figures); this list replaces the top one.
+    redact:
+      - { target: backoffice, screens: ['requests/:id'], text: '[\w.+-]+@[\w-]+(\.[\w-]+)+' }
+      - { target: backoffice, screens: ['inbox?tab=new'], text: '\d' }
     values:
       staffName: staff
       staffPin: { fromEnv: TRAZO_EXAMPLE_STAFF_PIN }

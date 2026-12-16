@@ -106,6 +106,46 @@ export with people outside the project.
 Nothing else leaves the store: no element trees, logs, replays or database. For the sample (96
 runs) the folder is about 34 MB.
 
+### Redacting text
+
+A screen can show what the people the folder goes to should not read: a dashboard's real figures,
+an account's balance. `redact:` in the config names that text, and `publish` hides it:
+
+```yaml
+redact:
+  - target: backoffice
+    screens: [dashboard] # left out: every screen of the target
+    text: '\d' # a regular expression: here, every digit
+```
+
+The key goes at the top of the config, or in an environment, whose list then replaces the top one
+for its exports (as `network:` does). There is no flag to turn it off: with rules in the config,
+every export applies them. The store keeps the originals, and `trazo serve` shows them as they are.
+
+For each screenshot of a named screen (captures, failed steps, accepted ones), `publish` looks in
+the capture's element tree for elements whose own text matches, and paints an opaque black box over
+the match:
+
+- On one line, only the matched characters: the line's drawing is split into words at its widest
+  gaps, and the characters are placed in their word in proportion, with a margin. When the drawn
+  words do not line up with the text, every reading that does is covered; when none does, the whole
+  element.
+- Text on several lines: the whole element.
+- A run of text without bounds of its own (on the web, text beside elements in one parent): placed
+  in its parent, between the elements with bounds around it; when that is unclear, the parent.
+- A screenshot with no element tree, or one whose units cannot be scaled to it: the whole
+  screenshot.
+
+The painted screenshots get new names (the SHA-256 of the file written), and their thumbnails
+are made from them; no original of a named screen is written to the folder. A change's highlight
+image on such a screen is drawn again from the painted screenshots. In `model.json` every match
+in the strings tied to those screens becomes `█` (one per character): the change sentences, step
+errors, URLs and notes, landmarks, label reasons and acceptance notes; their element tree names are
+left out. The viewer shows a "Redacted" chip next to "Read-only".
+
+Only text in the element tree is found. Text drawn as pixels the tree does not list (a chart
+drawn in SVG or on a canvas, a picture of a number) is not: look at the export before sharing it.
+
 `--out` must be a new folder, an empty one, or an earlier export, which is replaced. Any other
 folder, and a folder that holds the store, is refused before anything is built.
 
@@ -114,7 +154,7 @@ under any path. `publish` does not upload: where the folder is hosted is the pro
 
 ### What is read-only when hosted
 
-The hosted viewer shows a "Read-only" chip and has no Accept, Undo or Label buttons; the keys
+The hosted viewer shows a "Read-only" chip (and "Redacted" when `redact:` rules hid text) and has no Accept, Undo or Label buttons; the keys
 for them do nothing. Everything else works as it does locally: the map and its time slider, the
 screen page and its four diff modes, the review list and its filters, the runs. Decisions made
 locally show up in the next export.

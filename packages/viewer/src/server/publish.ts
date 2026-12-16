@@ -2,6 +2,8 @@
 // holds the built app, `model.json`, a thumbnail of every screenshot the model names, and the
 // full screenshots and highlight images the screen page shows. Nothing else leaves the store:
 // no element trees, no logs, no database. Where the folder is hosted is not Trazo's business.
+// With `redact:` rules in the config, the screens they name are published painted over
+// (redact.ts): their original screenshots are never written to the folder.
 
 import {
   copyFileSync,
@@ -18,7 +20,8 @@ import type { Config } from '@trazo/format'
 import { imagePath } from '@trazo/store'
 import { buildModel, storeDirOf } from '../model/build.ts'
 import type { Model } from '../model/types.ts'
-import { appDir, thumbnail } from './serve.ts'
+import { redact } from './redact.ts'
+import { appDir, thumbnail, thumbnailOf } from './serve.ts'
 
 export interface PublishOptions {
   config: Config
@@ -34,6 +37,8 @@ export interface Published {
   thumbs: number
   images: number
   bytes: number
+  /** Screenshots painted over by the config's `redact:` rules; absent without rules that apply. */
+  redacted?: number
 }
 
 /** Marks a folder as written by `publish`, so the next export may replace it. */
@@ -103,7 +108,14 @@ export async function publish(opts: PublishOptions): Promise<Published> {
     throw new Error('The viewer is not built: run `bun run --cwd packages/viewer build`.')
 
   log('Building the model…')
-  const model = await buildModel({ config, storeDir: dir, readOnly: true })
+  const built = await buildModel({ config, storeDir: dir, readOnly: true })
+  const hidden = config.redact?.length
+    ? await redact(built, { dir, rules: config.redact, log })
+    : undefined
+  const model = hidden?.model ?? built
+  // A redacted image: its painted bytes, which only this export has.
+  const own = hidden?.images ?? new Map()
+  if (hidden) log(`Redacted ${hidden.painted} screenshots.`)
   prepare(out)
   cpSync(appDir, out, { recursive: true })
   writeFileSync(join(out, MARK), 'Written by `trazo publish`; the next export replaces it.\n')
@@ -115,6 +127,14 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   let images = 0
   const png: string[] = []
   for (const hash of full) {
+    const mine = own.get(hash)
+    if (mine) {
+      if (mine.ext === 'png') png.push(hash)
+      writeFileSync(join(out, 'objects', `${hash}.${mine.ext}`), mine.bytes)
+      bytes += mine.bytes.length
+      images++
+      continue
+    }
     const src = imagePath(dir, hash)
     if (!existsSync(src)) {
       log(`missing screenshot ${hash}; skipped`)
@@ -133,11 +153,13 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   log(`Making ${thumbs.size} thumbnails…`)
   let made = 0
   await pool([...thumbs], 4, async (hash) => {
-    if (!existsSync(imagePath(dir, hash))) return
-    const webp = await thumbnail(dir, hash, true)
+    const mine = own.get(hash)
+    if (!mine && !existsSync(imagePath(dir, hash))) return
+    // A redacted image's thumbnail is made from it, and not kept in the store.
+    const webp = mine ? await thumbnailOf(mine.bytes) : await thumbnail(dir, hash, true)
     writeFileSync(join(out, 'thumbs', `${hash}.webp`), webp)
     bytes += webp.length
     made++
   })
-  return { out, thumbs: made, images, bytes }
+  return { out, thumbs: made, images, bytes, ...(hidden ? { redacted: hidden.painted } : {}) }
 }

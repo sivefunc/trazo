@@ -32,7 +32,7 @@ export async function publishCommand(args: PublishArgs): Promise<number> {
   if (args.json) printJson({ ok: true, ...done })
   else
     console.log(
-      `Wrote the read-only viewer to ${done.out}: ${done.images} screenshots, ${done.thumbs} thumbnails, ${(done.bytes / 1e6).toFixed(1)} MB.`,
+      `Wrote the read-only viewer to ${done.out}: ${done.images} screenshots, ${done.thumbs} thumbnails, ${(done.bytes / 1e6).toFixed(1)} MB.${done.redacted === undefined ? '' : ` ${done.redacted} screenshots redacted by the config's \`redact:\` rules.`}`,
     )
   return EXIT.ok
 }

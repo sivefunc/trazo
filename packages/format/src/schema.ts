@@ -458,6 +458,25 @@ const network = {
   additionalProperties: false,
 } as const
 
+/** `redact`: text `trazo publish` hides (at the top of the config, or per environment). */
+const redact = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      target: { type: 'string', minLength: 1 },
+      screens: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
+      text: {
+        description: 'a `text` is a regular expression, such as `\\d` for every digit',
+        type: 'string',
+        minLength: 1,
+      },
+    },
+    required: ['target', 'text'],
+    additionalProperties: false,
+  },
+} as const
+
 const environment = {
   type: 'object',
   properties: {
@@ -466,6 +485,7 @@ const environment = {
     allFlows: { type: 'boolean' },
     servers: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
     network,
+    redact,
     values: {
       type: 'object',
       propertyNames: {
@@ -515,6 +535,7 @@ export const configSchema = {
       additionalProperties: false,
     },
     network,
+    redact,
     speed: {
       type: 'object',
       properties: {

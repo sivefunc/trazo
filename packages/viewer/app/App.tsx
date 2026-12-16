@@ -399,6 +399,15 @@ export function App() {
           >
             {M.readOnly ? 'Read-only' : 'Local'}
           </Chip>
+          {M.redacted && (
+            <Chip
+              size="sm"
+              variant="soft"
+              title="Some text on some screens is hidden in this export: the black boxes and █ marks"
+            >
+              Redacted
+            </Chip>
+          )}
           <div className="grow" />
           <div
             className={`cmp${ownRuns ? ' dim' : ''}`}

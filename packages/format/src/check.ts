@@ -198,6 +198,7 @@ const listLabels: Record<string, string> = {
   only: 'platform',
   replaces: 'replaced screen',
   servers: 'server',
+  redact: 'redact rule',
 }
 const mapLabels: Record<string, string> = {
   targets: 'target',

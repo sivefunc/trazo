@@ -262,6 +262,33 @@
       "required": ["allow"],
       "additionalProperties": false
     },
+    "redact": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "screens": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "text": {
+            "description": "a `text` is a regular expression, such as `\\d` for every digit",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["target", "text"],
+        "additionalProperties": false
+      }
+    },
     "speed": {
       "type": "object",
       "properties": {
@@ -336,6 +363,33 @@
             },
             "required": ["allow"],
             "additionalProperties": false
+          },
+          "redact": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "screens": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "uniqueItems": true
+                },
+                "text": {
+                  "description": "a `text` is a regular expression, such as `\\d` for every digit",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["target", "text"],
+              "additionalProperties": false
+            }
           },
           "values": {
             "type": "object",

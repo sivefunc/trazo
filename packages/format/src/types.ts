@@ -195,6 +195,17 @@ export interface TargetConfig {
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */
 export type ValueSource = string | { fromEnv: string }
 
+/**
+ * Text `trazo publish` hides on a target's screens (spec 6.9): every match of `text`, a regular
+ * expression, in an element's text is painted over in the published screenshots and replaced with
+ * `█` in the published model. `screens` left out: every screen of the target.
+ */
+export interface RedactRule {
+  target: string
+  screens?: string[]
+  text: string
+}
+
 /** One environment of the config (spec 6.1): what it changes for a run. */
 export interface EnvironmentConfig {
   name: string
@@ -204,6 +215,7 @@ export interface EnvironmentConfig {
   allFlows: boolean
   servers?: string[] // names from the top `servers:`; undefined = all of them
   network?: { allow: string[] } // replaces the top `network:` for this environment's runs
+  redact?: RedactRule[] // replaces the top `redact:` for this environment's exports
   values: Record<string, ValueSource>
   targets: Record<string, Partial<Omit<TargetConfig, 'name' | 'kind'>>> // overrides of existing targets
 }
@@ -247,6 +259,8 @@ export interface Config {
   devices?: { physical: 'allow' | 'refuse' } // `refuse`: Android runs on an emulator only
   /** Web runs only: every request to a host not on `allow` is aborted. Hosts in lower case, no port. */
   network?: { allow: string[] }
+  /** What `trazo publish` hides in the screenshots and the model; left out, nothing. */
+  redact?: RedactRule[]
   /** The config's `speed:`: its profiles (never `full`, which is built in) and the default. */
   speed?: { default: string; profiles: Record<string, SpeedProfile> }
 }

@@ -329,6 +329,40 @@ test("an environment's `network` replaces the top list for its runs; the others 
   assert.match(bad.diagnostics[0]?.message ?? '', /a host is an exact name or IP/)
 })
 
+test("`redact` rules: checked, and an environment's own list replaces the top one", () => {
+  const yaml = [
+    "redact: [{ target: site, text: 'secret-\\d+' }]",
+    'targets:',
+    '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+    'environments:',
+    '  local: { default: true }',
+    '  live:',
+    "    redact: [{ target: site, screens: [panel, index], text: '\\d' }]",
+    '',
+  ].join('\n')
+  const { config, diagnostics } = load(yaml)
+  assert.deepEqual(diagnostics, [])
+  assert.ok(config)
+  assert.deepEqual(selectEnvironment(config, undefined).config.redact, [
+    { target: 'site', text: 'secret-\\d+' },
+  ])
+  assert.deepEqual(selectEnvironment(config, 'live').config.redact, [
+    { target: 'site', screens: ['panel', 'index'], text: '\\d' },
+  ])
+  const messages = (y: string) => load(y).diagnostics.map((d) => `${d.line} ${d.code} ${d.message}`)
+  assert.deepEqual(messages(yaml.replace('target: site, text', 'target: nope, text')), [
+    '1 redact-target There is no target named `nope` to redact.',
+  ])
+  assert.match(
+    messages(yaml.replace("'secret-\\d+'", "'(open'"))[0] ?? '',
+    /^1 redact-text `\(open` is not a regular expression/,
+  )
+  assert.deepEqual(messages(yaml.replace("'secret-\\d+'", "'x*'")), [
+    "1 redact-text `x*` matches empty text; a redact rule's `text` must match at least one character.",
+  ])
+  assert.match(messages(yaml.replace("text: 'secret", "txt: 'secret"))[0] ?? '', /text/)
+})
+
 test("a target's openTimeout: checked, and an environment can raise it", () => {
   const yaml = [
     'targets:',

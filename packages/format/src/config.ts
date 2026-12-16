@@ -7,6 +7,7 @@ import type {
   Diagnostic,
   EnvironmentConfig,
   Platform,
+  RedactRule,
   ServerConfig,
   SpeedProfile,
   TargetConfig,
@@ -34,6 +35,7 @@ interface RawConfig {
   environments?: Record<string, RawEnvironment>
   devices?: { physical?: 'allow' | 'refuse' }
   network?: { allow: string[] }
+  redact?: RedactRule[]
   speed?: { default?: string; profiles?: Record<string, Partial<Omit<SpeedProfile, 'name'>>> }
 }
 
@@ -232,6 +234,38 @@ export function loadConfig(file: string): Config {
       }
     }
   }
+  /** A redact rule names a target there is, and its `text` is a regular expression that matches something. */
+  const redactRules = (at: (string | number)[], rules: RedactRule[] | undefined) => {
+    for (const [i, rule] of (rules ?? []).entries()) {
+      if (!raw.targets[rule.target])
+        add(
+          [...at, i],
+          'target',
+          'redact-target',
+          `There is no target named \`${rule.target}\` to redact.`,
+        )
+      let re: RegExp | undefined
+      try {
+        re = new RegExp(rule.text)
+      } catch (e) {
+        add(
+          [...at, i],
+          'text',
+          'redact-text',
+          `\`${rule.text}\` is not a regular expression: ${(e as Error).message}.`,
+        )
+      }
+      if (re?.test(''))
+        add(
+          [...at, i],
+          'text',
+          'redact-text',
+          `\`${rule.text}\` matches empty text; a redact rule's \`text\` must match at least one character.`,
+        )
+    }
+  }
+  redactRules(['redact'], raw.redact)
+  for (const [name, e] of envs) redactRules(['environments', name, 'redact'], e.redact)
   const profiles = raw.speed?.profiles ?? {}
   if (FULL.name in profiles)
     add(
@@ -272,6 +306,7 @@ export function loadConfig(file: string): Config {
   if (raw.servers) config.servers = raw.servers
   if (raw.devices?.physical) config.devices = { physical: raw.devices.physical }
   if (raw.network) config.network = { allow: [...new Set(raw.network.allow.map(hostOnly))] }
+  if (raw.redact) config.redact = raw.redact
   if (raw.speed)
     config.speed = {
       default: wanted ?? FULL.name,
@@ -292,6 +327,7 @@ export function loadConfig(file: string): Config {
       }
       if (e.servers) env.servers = e.servers
       if (e.network) env.network = { allow: [...new Set(e.network.allow.map(hostOnly))] }
+      if (e.redact) env.redact = e.redact
       for (const [target, override] of Object.entries(e.targets ?? {})) {
         env.targets[target] = { ...override }
         if (override.build) env.targets[target].build = builds(override.build, dir)
@@ -345,6 +381,8 @@ export function selectEnvironment(config: Config, name: string | undefined): Sel
   // An environment that names its hosts replaces the top list: a production run reaches production's
   // hosts, and a local run still reaches only the Mac.
   if (env.network) applied.network = env.network
+  // The same for `redact`: an environment that lists its own rules publishes with those only.
+  if (env.redact) applied.redact = env.redact
   const storeDir = resolve(config.dir, store)
   const selected: Selected = { config: applied, env: env.name, storeDir }
   // A store made before the config had environments sits at the root, where nothing reads it

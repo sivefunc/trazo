@@ -36,6 +36,7 @@ export type {
   Platform,
   ProviderCaps,
   ReadyCheck,
+  RedactRule,
   ResolvedStep,
   SaveSource,
   ScreenExpect,

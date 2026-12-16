@@ -6,6 +6,8 @@ export interface Model {
   built: string // ISO time
   /** A published viewer's images that are PNG (`objects/<hash>.png`); every other one is WebP. */
   png?: string[]
+  /** A published viewer whose export hid text with the config's `redact:` rules. */
+  redacted?: boolean
   targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
   /** from the steps' profiles; `size`: the screenshots' size in pixels, from the first one */
   profiles: {

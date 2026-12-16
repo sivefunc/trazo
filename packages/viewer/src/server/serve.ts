@@ -54,16 +54,21 @@ const TYPES: Record<string, string> = {
 const HASH = /^[0-9a-f]{64}$/
 export const THUMB_WIDTH = 360
 
-/** A screenshot at 360 px wide as WebP, made once and kept next to the screenshot. */
-export async function thumbnail(dir: string, hash: string, cache: boolean): Promise<Uint8Array> {
-  const cached = objectPath(dir, hash, `w${THUMB_WIDTH}.webp`)
-  if (existsSync(cached)) return readFileSync(cached)
-  const bytes = new Uint8Array(
-    await sharp(readFileSync(imagePath(dir, hash)))
+/** An image's thumbnail: WebP, `THUMB_WIDTH` wide at most. */
+export async function thumbnailOf(image: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(
+    await sharp(image)
       .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer(),
   )
+}
+
+/** A screenshot at 360 px wide as WebP, made once and kept next to the screenshot. */
+export async function thumbnail(dir: string, hash: string, cache: boolean): Promise<Uint8Array> {
+  const cached = objectPath(dir, hash, `w${THUMB_WIDTH}.webp`)
+  if (existsSync(cached)) return readFileSync(cached)
+  const bytes = await thumbnailOf(readFileSync(imagePath(dir, hash)))
   if (cache) putFile(dir, bytes, `w${THUMB_WIDTH}.webp`, hash)
   return bytes
 }
