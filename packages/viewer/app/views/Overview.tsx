@@ -280,7 +280,7 @@ export function Overview() {
             <div className="ph">
               <h2 className="h2">What landed</h2>
               <span className="faint" style={{ fontSize: 12 }}>
-                {commits.length} commits · runs {from + 1}–{to}
+                {commits.length} commits · {runSpan(from, to)}
               </span>
             </div>
             <div style={{ padding: '6px 16px 12px' }}>
@@ -291,6 +291,13 @@ export function Overview() {
       </div>
     </div>
   )
+}
+
+/* The runs whose commits "What landed" lists: those after `from` up to `to`. One run (two neighbors, or a
+   store with a single run, where `from` is `to`) reads "run N", never "runs 2–1" or "runs 6–6". */
+function runSpan(from: number, to: number): string {
+  const first = Math.min(from + 1, to)
+  return first === to ? `run ${to}` : `runs ${first}–${to}`
 }
 
 /* A round step for an axis: 1, 2 or 5 times a power of ten, at least `raw`. */
