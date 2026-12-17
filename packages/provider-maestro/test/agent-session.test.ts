@@ -375,3 +375,42 @@ test('a link the helper never sees arrive: Maestro answers «Open in …?»', as
     await s.stop()
   }
 })
+
+test("a reset in place is confirmed by the reloaded app's hello, with no relaunch", async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const a = app(url, () =>
+    h('RCTView', {}, [0, 0, 400, 800], h('RCTText', { testID: 'x' }, [0, 0, 10, 10], t('x'))),
+  )
+  const p = phone(() => a.start())
+  const outside: string[] = []
+  const under = Object.assign(p.s, {
+    launchedOutside: async () => {
+      outside.push('launchedOutside')
+    },
+  })
+  const wiped: string[] = []
+  const logs: string[] = []
+  const s = new AgentSession(under, server, {
+    log: (l) => logs.push(l),
+    scheme: 'example',
+    resetLink: '/test/reset',
+    keychainReset: async () => {
+      wiped.push('keychain')
+    },
+    openLink: async (u) => {
+      if (u === 'example://test/reset') a.start() // the app's code starts again
+    },
+  })
+  try {
+    await s.relaunch()
+    await s.relaunch({ reset: true })
+    assert.deepEqual(p.calls, ['relaunch'], 'only the first start relaunches')
+    assert.deepEqual(outside, ['launchedOutside'])
+    assert.deepEqual(wiped, ['keychain'])
+    assert.ok(logs.some((l) => /^reset in place through the helper in \d+ ms$/.test(l)))
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})

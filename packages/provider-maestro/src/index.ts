@@ -225,6 +225,8 @@ export function maestroProvider(): Provider {
           device,
           appId,
           ...(target.scheme === undefined ? {} : { scheme: target.scheme }),
+          ...(target.resetLink === undefined ? {} : { resetLink: target.resetLink }),
+          keychain,
           log: opts.log,
           exec: out,
         })
@@ -563,6 +565,19 @@ export class PhoneSession implements Session {
     }
     this.screen = undefined
     return undefined
+  }
+
+  /**
+   * For a start the provider did not do itself (the helper's reset in place, speed spec 3.8): what a relaunch
+   * keeps besides starting the app, so the replay file, the profile and the keyboard state stay as with
+   * `relaunch`.
+   */
+  async launchedOutside(permissions: FlowPermissions = {}): Promise<void> {
+    this.typing = false
+    this.screen = undefined
+    this.profile = this.setup.profile
+    this.launches.push(permissions)
+    this.textSizes.push(undefined)
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {

@@ -4,7 +4,7 @@
 // the camera, notifications, the back key, screenshots) stays with the Maestro session underneath.
 // Turned on with TRAZO_DRIVE=agent while it is a trial; the app must start the helper in its test build.
 
-import type { Action, Expect, ResolvedStep, Selector } from '@trazo/format'
+import type { Action, Expect, FlowPermissions, ResolvedStep, Selector } from '@trazo/format'
 import type { ElementNode, Session, StepResult } from '@trazo/provider-api'
 import type { AgentCommand, AgentNode } from '@trazo/agent-react-native/protocol'
 import { AgentFailure, AgentServer } from './agent-server.ts'
@@ -78,8 +78,14 @@ function find(n: ElementNode, sel: Selector): ElementNode | undefined {
   return walk(n, (e) => e.text !== undefined && norm(e.text) === norm(text))
 }
 
+/** The Maestro session underneath, with the bookkeeping of a start it did not do. */
+type Under = Session & { launchedOutside?(permissions?: FlowPermissions): Promise<void> }
+
+/** How long after the reset link the reloaded app may take to say hello. */
+export const RESET_HELLO_MS = 10_000
+
 export class AgentSession implements Session {
-  private phone: Session
+  private phone: Under
   private agent: AgentServer
   private log: (line: string) => void
   /** The helper answered since the app last started; else everything goes to Maestro. */
@@ -90,18 +96,23 @@ export class AgentSession implements Session {
   /** Opens a link of the app through the device (`xcrun simctl openurl`, `adb shell am start`). */
   private openLink: ((url: string) => Promise<void>) | undefined
   private scheme: string | undefined
+  private resetLink: string | undefined
+  /** iOS `resetKeychain`: the whole simulator's keychain, before each flow. */
+  private keychainReset: (() => Promise<void>) | undefined
   /** The screens and modals of the last screen read, and of the last capture (`shapeOf`). */
   private lastShape: string | undefined
   private capturedShape: string | undefined
 
   constructor(
-    phone: Session,
+    phone: Under,
     agent: AgentServer,
     opts: {
       log: (line: string) => void
       stopReverse?: () => Promise<void>
       openLink?: (url: string) => Promise<void>
       scheme?: string
+      resetLink?: string
+      keychainReset?: () => Promise<void>
     },
   ) {
     this.phone = phone
@@ -110,6 +121,8 @@ export class AgentSession implements Session {
     this.stopReverse = opts.stopReverse
     this.openLink = opts.openLink
     this.scheme = opts.scheme
+    this.resetLink = opts.resetLink
+    this.keychainReset = opts.keychainReset
   }
 
   /** The helper's reads wait for a still screen: the runner reads once (speed spec 3.8). */
@@ -123,6 +136,31 @@ export class AgentSession implements Session {
 
   async relaunch(start?: Parameters<Session['relaunch']>[0]): Promise<void> {
     const before = this.agent.boot
+    // The reset in place (speed spec 3.7), confirmed by the reloaded app's hello: a new start of its code, which
+    // wipes what the app keeps before anything of it runs. No reading the screen for the reset page.
+    if (
+      start?.reset &&
+      this.live &&
+      this.openLink &&
+      this.scheme !== undefined &&
+      this.resetLink !== undefined &&
+      this.phone.launchedOutside
+    ) {
+      const t0 = Date.now()
+      if (this.keychainReset) await this.keychainReset()
+      await this.openLink(`${this.scheme}://${this.resetLink.replace(/^\//, '')}`)
+      const hello = await this.agent.helloAfter(before, RESET_HELLO_MS)
+      if (hello) {
+        await this.phone.launchedOutside({})
+        this.native = false
+        this.capturedShape = undefined
+        this.log(`reset in place through the helper in ${Date.now() - t0} ms`)
+        return
+      }
+      this.log(
+        `reset through the helper: no new start of the app within ${RESET_HELLO_MS / 1000} s; relaunching`,
+      )
+    }
     await this.phone.relaunch(start)
     // A relaunch and a reset both start the app's code again: its hello says the helper is there.
     const hello = await this.agent.helloAfter(before, HELLO_MS)
@@ -357,6 +395,8 @@ export async function withAgent(
     device: string
     appId: string
     scheme?: string
+    resetLink?: string
+    keychain?: boolean // iOS `resetKeychain`
     log: (line: string) => void
     exec: (cmd: string, args: string[]) => Promise<string>
     port?: number
@@ -388,5 +428,12 @@ export async function withAgent(
     ...(stopReverse ? { stopReverse } : {}),
     openLink,
     ...(opts.scheme === undefined ? {} : { scheme: opts.scheme }),
+    ...(opts.resetLink === undefined ? {} : { resetLink: opts.resetLink }),
+    ...(opts.keychain
+      ? {
+          keychainReset: async () =>
+            void (await exec('xcrun', ['simctl', 'keychain', device, 'reset'])),
+        }
+      : {}),
   })
 }

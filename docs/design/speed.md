@@ -356,6 +356,9 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
   Android), else it takes one; `open:` goes straight through the device with the app in front, the helper's
   screen confirming it arrived (Maestro looks for «Open in …?» only when it did not); every helper call and
   every capture wait is in the run log (`agent tree 12 ms`, `still 2 shots 640 ms`).
+- With the helper, `start: reset` is confirmed by the reloaded app's hello (a new start of its code, which wipes
+  what the app keeps before anything of it runs) instead of reading the screen for `trazo-reset`; no hello within
+  10 s: the relaunch, as before.
 - What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
   button's own handling), and typing into a field the app does not control leaves the field's native text empty.
 
