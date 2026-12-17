@@ -1,0 +1,233 @@
+// What the helper does for each command (protocol.ts). Everything it needs from the app's runtime comes
+// in `Env`, so the same code runs in tests with fake fibers and a fake clock.
+
+import {
+  build,
+  describe,
+  digest,
+  disabled,
+  type Fiber,
+  findItem,
+  hitTest,
+  inputPropsOf,
+  type Item,
+  pressHandlerOf,
+  type Rect,
+  within,
+} from './fiber.ts'
+import type { AgentCommand, AgentSelector, Busy } from './protocol.ts'
+
+export interface Env {
+  roots(): Fiber[]
+  window(): { width: number; height: number }
+  measure(stateNode: unknown): Rect | undefined
+  focus(stateNode: unknown): void
+  /** `InteractionManager` has handles: a JS-driven animation or transition is under way. */
+  interacting(): boolean
+  requests(): number
+  timers(): number
+  frame(): Promise<void>
+  now(): number
+  sleep(ms: number): Promise<void>
+}
+
+/** A command the helper cannot do; `native`: the device can (a gesture handler, a system view). */
+export class AgentError extends Error {
+  native: boolean
+  constructor(message: string, native = false) {
+    super(message)
+    this.native = native
+  }
+}
+
+/** Between two looks while waiting for an element. */
+export const LOOK_MS = 50
+
+/** The whole screen: every React root's tree, later roots drawn over earlier ones. */
+export function screen(env: Env): Item {
+  const window = env.window()
+  const roots = env.roots().map((r) => build(r, window, env.measure))
+  const top =
+    roots[0] ??
+    build(
+      {
+        tag: 3,
+        type: null,
+        memoizedProps: null,
+        stateNode: null,
+        child: null,
+        sibling: null,
+        return: null,
+      },
+      window,
+      env.measure,
+    )
+  for (const other of roots.slice(1)) {
+    for (const k of other.kids) {
+      k.parent = top
+      top.kids.push(k)
+      top.node.children.push(k.node)
+    }
+  }
+  return top
+}
+
+/** Undefined once the app is idle; else, after `ms`, what kept it busy. Two looks a frame apart at least. */
+export async function idle(env: Env, ms: number): Promise<Busy | undefined> {
+  const until = env.now() + ms
+  let before = digest(screen(env).node)
+  for (;;) {
+    await env.frame()
+    const now = digest(screen(env).node)
+    const busy: Busy = {
+      requests: env.requests(),
+      timers: env.timers(),
+      interactions: env.interacting(),
+      moving: now !== before,
+    }
+    before = now
+    if (!busy.requests && !busy.timers && !busy.interactions && !busy.moving) return undefined
+    if (env.now() >= until) return busy
+  }
+}
+
+const name = (s: AgentSelector) =>
+  typeof s === 'string'
+    ? `"${s}"`
+    : 'id' in s
+      ? `#${s.id}${s.text ? ` or "${s.text}"` : ''}`
+      : `"${s.text}"`
+
+/** Looks until the selector names an item on the screen that `ready` accepts; `ready` says why not. */
+async function look(
+  env: Env,
+  selector: AgentSelector,
+  ms: number,
+  ready: (item: Item, root: Item) => string | undefined,
+): Promise<{ item: Item; root: Item }> {
+  const until = env.now() + ms
+  let why = `${name(selector)} is not on the screen`
+  for (;;) {
+    const root = screen(env)
+    const item = findItem(root, selector, env.window())
+    if (item) {
+      const not = ready(item, root)
+      if (not === undefined) return { item, root }
+      why = not
+    }
+    if (env.now() >= until) throw new AgentError(`${why}.`)
+    await env.sleep(LOOK_MS)
+  }
+}
+
+const center = (item: Item) => {
+  const [x, y, w, h] = item.node.bounds
+  return { x: x + w / 2, y: y + h / 2 }
+}
+
+/** A press event as React Native's responder hands one to `onPress`. */
+function pressEvent(x: number, y: number, item: Item, at: number) {
+  const [bx, by] = item.node.bounds
+  const nativeEvent = {
+    pageX: x,
+    pageY: y,
+    locationX: x - bx,
+    locationY: y - by,
+    timestamp: at,
+    identifier: 0,
+    touches: [],
+    changedTouches: [],
+  }
+  return {
+    nativeEvent,
+    target: item.fiber.stateNode,
+    currentTarget: item.fiber.stateNode,
+    defaultPrevented: false,
+    isDefaultPrevented: () => false,
+    isPropagationStopped: () => false,
+    preventDefault: () => {},
+    stopPropagation: () => {},
+    persist: () => {},
+  }
+}
+
+/**
+ * Presses what a finger at the element's center would: the element must be on top there (a covered
+ * button fails, naming what covers it), and the press goes to the nearest `onPress` up from what the
+ * finger lands on. No `onPress` (a gesture handler, a native control): `native`, for the device.
+ */
+export async function tap(env: Env, selector: AgentSelector, ms: number): Promise<void> {
+  let handler: Record<string, unknown> | undefined
+  let at = { x: 0, y: 0 }
+  let landed: Item | undefined
+  await look(env, selector, ms, (item, root) => {
+    at = center(item)
+    const hit = hitTest(root, at.x, at.y)
+    if (!hit || !within(hit, item))
+      return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`
+    handler = pressHandlerOf(hit)
+    if (handler && disabled(handler)) return `${name(selector)} is disabled`
+    landed = hit
+    return undefined
+  })
+  if (!handler || !landed)
+    throw new AgentError(`${name(selector)} has no press handler the app's code can reach.`, true)
+  const e = pressEvent(at.x, at.y, landed, env.now())
+  const call = (k: string) => {
+    const f = handler?.[k]
+    if (typeof f === 'function') f(e)
+  }
+  call('onPressIn')
+  call('onPress')
+  call('onPressOut')
+}
+
+let eventCount = 1_000_000
+
+/**
+ * Leaves `text` in the field as a person typing it would: the field takes the focus (the keyboard
+ * comes up) and its change handler hears the new text, through the native field's own `onChange`
+ * when it has one, so React Native's text input keeps its value in step.
+ */
+export async function type(
+  env: Env,
+  selector: AgentSelector,
+  text: string,
+  ms: number,
+): Promise<void> {
+  let props: Record<string, unknown> | undefined
+  const { item } = await look(env, selector, ms, (item) => {
+    props = inputPropsOf(item)
+    if (!props) return `${name(selector)} is not a text field`
+    if (props.editable === false || disabled(props)) return `${name(selector)} does not take text`
+    return undefined
+  })
+  env.focus(item.fiber.stateNode)
+  const host = (typeof item.fiber.memoizedProps === 'object' && item.fiber.memoizedProps) as Record<
+    string,
+    unknown
+  >
+  eventCount += 1
+  const event = { nativeEvent: { text, eventCount, target: 0 } }
+  if (typeof host.onChange === 'function') host.onChange(event)
+  else if (typeof props?.onChangeText === 'function') props.onChangeText(text)
+  else if (typeof props?.onChange === 'function') props.onChange(event)
+}
+
+/** Runs one command; its value, or throws. */
+export async function run(env: Env, c: AgentCommand): Promise<unknown> {
+  switch (c.cmd) {
+    case 'ping':
+      return 'pong'
+    case 'tree': {
+      const busy = c.idleMs === undefined ? undefined : await idle(env, c.idleMs)
+      return { tree: screen(env).node, ...(busy ? { busy } : {}) }
+    }
+    case 'idle':
+      return { busy: (await idle(env, c.ms)) ?? null }
+    case 'tap':
+      return await tap(env, c.selector, c.ms)
+    case 'type':
+      return await type(env, c.selector, c.text, c.ms)
+  }
+}

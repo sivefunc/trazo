@@ -1,0 +1,23 @@
+{
+  "name": "@trazo/agent-react-native",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A helper for a React Native app's test build: it gives Trazo the screen's elements, taps and types, and says when the app is idle.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "peerDependenciesMeta": {
+    "react-native": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3"
+  }
+}

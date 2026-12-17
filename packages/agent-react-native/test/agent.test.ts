@@ -1,0 +1,312 @@
+// The helper's core on fake fibers and a fake clock: no phone. What a run would not show: a tap that
+// passes on a covered button, a screen of a stack that is not on top answering for the one that is,
+// and the helper's own requests keeping the app "busy" forever.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { AgentError, type Env, idle, run, screen, tap, type } from '../src/agent.ts'
+import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
+import { count } from '../src/idle.ts'
+
+type Box = [number, number, number, number]
+type Props = Record<string, unknown>
+
+/** A native view with its box. */
+const h = (type: string, props: Props, box: Box, ...children: Fiber[]): Fiber =>
+  link(
+    {
+      tag: HOST_COMPONENT,
+      type,
+      memoizedProps: props,
+      stateNode: { box },
+      child: null,
+      sibling: null,
+      return: null,
+    },
+    children,
+  )
+/** A component of the app's code (a `Pressable`, a screen). */
+const c = (props: Props, ...children: Fiber[]): Fiber =>
+  link(
+    {
+      tag: 0,
+      type: () => null,
+      memoizedProps: props,
+      stateNode: null,
+      child: null,
+      sibling: null,
+      return: null,
+    },
+    children,
+  )
+const t = (text: string): Fiber => ({
+  tag: HOST_TEXT,
+  type: null,
+  memoizedProps: text,
+  stateNode: null,
+  child: null,
+  sibling: null,
+  return: null,
+})
+
+function link(f: Fiber, children: Fiber[]): Fiber {
+  f.child = children[0] ?? null
+  children.forEach((k, i) => {
+    k.return = f
+    k.sibling = children[i + 1] ?? null
+  })
+  return f
+}
+
+function env(root: Fiber, over: Partial<Env> = {}): Env & { clock: () => number } {
+  let clock = 0
+  const e: Env = {
+    roots: () => [
+      link(
+        {
+          tag: 3,
+          type: null,
+          memoizedProps: null,
+          stateNode: null,
+          child: null,
+          sibling: null,
+          return: null,
+        },
+        [root],
+      ),
+    ],
+    window: () => ({ width: 400, height: 800 }),
+    measure: (s) => {
+      const box = (s as { box?: Box } | null)?.box
+      return box ? { x: box[0], y: box[1], width: box[2], height: box[3] } : undefined
+    },
+    focus: () => {},
+    interacting: () => false,
+    requests: () => 0,
+    timers: () => 0,
+    frame: async () => {
+      clock += 16
+    },
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms
+    },
+    ...over,
+  }
+  return Object.assign(e, { clock: () => clock })
+}
+
+const button = (id: string, onPress: () => void, box: Box, more: Props = {}) =>
+  c({ onPress, ...more }, h('RCTView', { testID: id }, box, h('RCTText', {}, box, t(id))))
+
+test('the tree keeps native views with their ids and texts, and leaves out what a person cannot see', () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RNSScreenStack',
+      {},
+      [0, 0, 400, 800],
+      h(
+        'RNSScreen',
+        { activityState: 0 },
+        [0, 0, 400, 800],
+        h('RCTText', { testID: 'old' }, [0, 0, 100, 20], t('Antes')),
+      ),
+      h(
+        'RNSScreen',
+        { activityState: 2 },
+        [0, 0, 400, 800],
+        h('RCTText', { testID: 'title' }, [0, 0, 100, 20], t('Hola '), t('Ana')),
+        h('RCTView', { testID: 'gone', style: [{ display: 'none' }] }, [0, 50, 10, 10]),
+        h('RCTView', { accessibilityLabel: 'Cerrar', testID: 'x' }, [380, 0, 20, 20]),
+      ),
+    ),
+  )
+  const tree = screen(env(root)).node
+  const ids: string[] = []
+  const walk = (n: typeof tree) => {
+    if (n.id) ids.push(`${n.id}:${n.text ?? ''}`)
+    n.children.forEach(walk)
+  }
+  walk(tree)
+  assert.deepEqual(ids, ['title:Hola Ana', 'x:Cerrar'])
+  assert.deepEqual(tree.bounds, [0, 0, 400, 800])
+})
+
+test('a tap presses the nearest onPress up from where the finger lands, with the press events in order', async () => {
+  const said: string[] = []
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    c(
+      {
+        onPressIn: () => said.push('in'),
+        onPress: () => said.push('press'),
+        onPressOut: () => said.push('out'),
+      },
+      h(
+        'RCTView',
+        { testID: 'seguir' },
+        [0, 700, 400, 60],
+        h('RCTText', {}, [150, 715, 100, 30], t('Seguir')),
+      ),
+    ),
+  )
+  await tap(env(root), { id: 'seguir' }, 1000)
+  assert.deepEqual(said, ['in', 'press', 'out'])
+  // By its text, too.
+  await tap(env(root), 'seguir', 1000)
+  assert.equal(said.filter((s) => s === 'press').length, 2)
+})
+
+test('a covered button fails, naming what covers it; a sheet that leaves in time lets the tap through', async () => {
+  let pressed = 0
+  const sheet = h('RCTView', { testID: 'hoja' }, [0, 400, 400, 400])
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('enviar', () => pressed++, [0, 700, 400, 60]),
+    sheet,
+  )
+  await assert.rejects(
+    tap(env(root), { id: 'enviar' }, 500),
+    /#enviar is covered at its center by #hoja/,
+  )
+  assert.equal(pressed, 0)
+  // `pointerEvents: box-none` lets touches through to what is under it.
+  const passThrough = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('enviar', () => pressed++, [0, 700, 400, 60]),
+    h('RCTView', { pointerEvents: 'box-none' }, [0, 0, 400, 800]),
+  )
+  await tap(env(passThrough), { id: 'enviar' }, 500)
+  assert.equal(pressed, 1)
+  // The sheet goes away while the tap waits for its button.
+  let looks = 0
+  const e = env(root)
+  const roots = e.roots
+  e.roots = () => {
+    looks++
+    if (looks >= 3) sheet.memoizedProps = { testID: 'hoja', style: { display: 'none' } }
+    return roots()
+  }
+  await tap(e, { id: 'enviar' }, 2000)
+  assert.equal(pressed, 2)
+})
+
+test('a disabled button fails after the wait; one with no onPress is left to the device', async () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('mandar', () => {}, [0, 0, 400, 60], { disabled: true }),
+    h('RCTView', { testID: 'gesto' }, [0, 100, 400, 60]),
+  )
+  const e = env(root)
+  await assert.rejects(tap(e, { id: 'mandar' }, 300), /#mandar is disabled/)
+  assert.ok(e.clock() >= 300)
+  const err = await tap(env(root), { id: 'gesto' }, 300).catch((x: unknown) => x)
+  assert.ok(err instanceof AgentError && err.native, 'no press handler: the device taps it')
+})
+
+test("type leaves the text through the native field's onChange, after focusing it", async () => {
+  const heard: unknown[] = []
+  let focused = 0
+  const input = h(
+    'RCTSinglelineTextInputView',
+    { testID: 'nombre', onChange: (e: unknown) => heard.push(e) },
+    [0, 0, 400, 50],
+  )
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    c({ onChangeText: () => heard.push('wrong') }, input),
+  )
+  await type(env(root, { focus: () => focused++ }), { id: 'nombre' }, 'Lucía Ensayo', 500)
+  assert.equal(focused, 1)
+  assert.equal(heard.length, 1)
+  assert.equal((heard[0] as { nativeEvent: { text: string } }).nativeEvent.text, 'Lucía Ensayo')
+  await assert.rejects(type(env(root), 'otro', 'x', 100), /"otro" is not on the screen/)
+})
+
+test('idle waits for requests, short timers and a still tree; after its time it says what kept it busy', async () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h('RCTText', { testID: 'a' }, [0, 0, 10, 10], t('x')),
+  )
+  let requests = 2
+  const e = env(root, { requests: () => requests })
+  const busy = await idle(e, 200)
+  assert.deepEqual(busy, { requests: 2, timers: 0, interactions: false, moving: false })
+  requests = 0
+  assert.equal(await idle(e, 200), undefined)
+  // A tree that moves on every frame is not idle.
+  let y = 0
+  const moving = env(root, { measure: () => ({ x: 0, y: y++, width: 10, height: 10 }) })
+  assert.equal((await idle(moving, 100))?.moving, true)
+  // `run` answers a tree with what kept the app busy.
+  const answer = (await run(env(root, { requests: () => 1 }), { cmd: 'tree', idleMs: 50 })) as {
+    busy?: { requests: number }
+  }
+  assert.equal(answer.busy?.requests, 1)
+})
+
+test("the app's requests count, also through a fetch set later; the helper's own do not", async () => {
+  let sent = 0
+  class XHR {
+    private listeners: (() => void)[] = []
+    addEventListener(_: string, f: () => void) {
+      this.listeners.push(f)
+    }
+    send() {
+      sent++
+      setImmediate(() => {
+        for (const f of this.listeners) f()
+      })
+    }
+  }
+  const g = {
+    fetch: async () => {
+      new XHR().send()
+      return { status: 200, json: async () => ({}), text: async () => '' }
+    },
+    setTimeout: globalThis.setTimeout as unknown as (f: () => void, ms?: number) => unknown,
+    clearTimeout: globalThis.clearTimeout as unknown as (id: unknown) => void,
+    XMLHttpRequest: XHR as unknown as {
+      prototype: { send: () => void; addEventListener: () => void }
+    },
+  }
+  const counters = count(g as never)
+  const pending = (g.fetch as () => Promise<unknown>)()
+  assert.ok(counters.requests() >= 1)
+  await pending
+  await new Promise((r) => setImmediate(r))
+  assert.equal(counters.requests(), 0)
+  // The app (Expo) sets its own fetch later: still counted.
+  g.fetch = async () => ({ status: 200, json: async () => ({}), text: async () => '' })
+  const later = (g.fetch as () => Promise<unknown>)()
+  assert.equal(counters.requests(), 1)
+  await later
+  assert.equal(counters.requests(), 0)
+  // The helper's own fetch: not counted, also through XMLHttpRequest.
+  const own = counters.fetch?.('http://127.0.0.1:1/agent/next')
+  assert.equal(counters.requests(), 0)
+  await own
+  assert.equal(sent, 2)
+  // Short timers count until they run or are cleared; long ones never.
+  const a = g.setTimeout(() => {}, 100)
+  const b = g.setTimeout(() => {}, 5000)
+  assert.equal(counters.timers(), 1)
+  g.clearTimeout(a)
+  g.clearTimeout(b)
+  assert.equal(counters.timers(), 0)
+})
