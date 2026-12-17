@@ -15,6 +15,8 @@ export const AGENT_PORT = 8735
 export const HELLO_MS = 20_000
 /** How long a screen read waits for the app to be idle before it answers anyway. */
 export const TREE_IDLE_MS = 3000
+/** How long a capture waits for two equal screenshots in a row. */
+export const STILL_SHOT_MS = 2000
 /** Maestro's own wait for an element to show, matched for taps and typing. */
 export const LOOK_MS = 7000
 
@@ -233,8 +235,18 @@ export class AgentSession implements Session {
     }
   }
 
-  screenshot(): Promise<Uint8Array> {
-    return this.phone.screenshot()
+  /**
+   * The device's screenshot once two in a row are the same, up to `STILL_SHOT_MS`: the helper sees what the
+   * app's code lays out, not what the native side animates (a screen sliding in was caught half way on Android).
+   */
+  async screenshot(): Promise<Uint8Array> {
+    let shot = await this.phone.screenshot()
+    const until = Date.now() + STILL_SHOT_MS
+    for (;;) {
+      const next = await this.phone.screenshot()
+      if (Buffer.from(next).equals(Buffer.from(shot)) || Date.now() >= until) return next
+      shot = next
+    }
   }
 
   async read(selector: Selector): Promise<string> {

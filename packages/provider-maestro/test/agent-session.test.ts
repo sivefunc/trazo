@@ -279,3 +279,15 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
   assert.match(logs.join('\n'), /did not say hello/)
   await s.stop()
 })
+
+test("a capture waits for two equal screenshots: what the native side animates is not in the helper's tree", async () => {
+  const shots = [[1], [2], [3], [3]].map((b) => new Uint8Array(b))
+  let taken = 0
+  const p = phone(() => {})
+  p.s.screenshot = async () => shots[Math.min(taken++, shots.length - 1)] as Uint8Array
+  const server = await AgentServer.open(0)
+  const s = new AgentSession(p.s, server, () => {})
+  assert.deepEqual([...(await s.screenshot())], [3])
+  assert.equal(taken, 4)
+  await s.stop()
+})
