@@ -203,6 +203,15 @@ export function leftFile(dir: string, platform: PhonePlatform, device: string): 
   return join(dir, 'devices', `${platform}-${device.replace(/[^A-Za-z0-9._-]/g, '_')}.json`)
 }
 
+/**
+ * The file that lists what a session put on a device (the `addMedia` photos and the Files picker's
+ * files) until its `stop` removes them, under `dir` (the store): `devices/<platform>-<device>.files.json`.
+ * A run cut before `stop` leaves it, and the next session on the device removes what it lists.
+ */
+export function filesFile(dir: string, platform: PhonePlatform, device: string): string {
+  return join(dir, 'devices', `${platform}-${device.replace(/[^A-Za-z0-9._-]/g, '_')}.files.json`)
+}
+
 /** Writes `saved` to `file` whole (a temp file, then a rename), so a cut run never leaves half of it. */
 function writeLeft(file: string, saved: Saved): void {
   mkdirSync(dirname(file), { recursive: true })

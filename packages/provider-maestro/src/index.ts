@@ -3,6 +3,7 @@
 // screenshot from the device itself.
 
 import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
@@ -45,6 +46,7 @@ import {
   adbShell,
   checkDevice,
   contentSizeFor,
+  filesFile,
   fontScaleCommand,
   install,
   iosStatusBarHolds,
@@ -165,6 +167,15 @@ export function maestroProvider(): Provider {
         const line = await putBackLeft(platform, device, left, saved)
         if (line !== undefined) opts.log(line)
       }
+      // So do the files a run that did not end left on the device: they would take the names this
+      // run's files need, and a numbered copy is not where a step looks for it (a cut run on 13-dic
+      // left two photos in Pictures; the next runs could not pick their own).
+      const files =
+        opts.stateDir === undefined ? undefined : filesFile(opts.stateDir, platform, device)
+      if (files !== undefined) {
+        const line = await removeLeftFiles(platform, device, files)
+        if (line !== undefined) opts.log(line)
+      }
       // The build the config names, installed before anything else touches the device.
       const build = target.build?.[platform]
       if (build) opts.log(await install(platform, opts.device, build))
@@ -197,6 +208,7 @@ export function maestroProvider(): Provider {
         log: opts.log,
         saved,
         ...(left === undefined ? {} : { left }),
+        ...(files === undefined ? {} : { files }),
         configDir: opts.configDir,
         runDir: opts.runDir,
         keychain,
@@ -216,6 +228,7 @@ export interface Setup {
   log: (line: string) => void
   saved: Saved // device settings before `prepare`
   left?: string // the file that also keeps `saved` while the device is changed (`leftFile`)
+  files?: string // the file that lists the files this session put on the device (`filesFile`)
   configDir: string // `upload` files are relative to it
   runDir: string // the fresh copies of uploaded files go in its `media/` folder
   keychain: boolean // iOS, `resetKeychain`: wipe the simulator's keychain before each flow
@@ -477,13 +490,16 @@ export class PhoneSession implements Session {
     }
     // Each photo the step adds stays in Pictures until `stop`, and each video in Movies, also when
     // the step fails after it.
-    if (this.setup.platform === 'android')
+    if (this.setup.platform === 'android') {
+      const before = this.onDevice.length
       for (const p of pieces)
         if (p.kind === 'run')
           for (const c of p.commands)
             if (typeof c === 'object' && Array.isArray(c.addMedia))
               for (const f of c.addMedia as string[])
                 this.onDevice.push({ folder: mediaFolder(basename(f)), name: basename(f) })
+      if (this.onDevice.length > before) this.keepFiles()
+    }
     // Every `run` call costs a fixed time besides its commands (on iOS about 1.3 s, Maestro's crash
     // check at the end of each flow), so the step's commands go in as few calls as give the same
     // result (speed spec 3.6). A call ends only where the provider must read the screen, wait on
@@ -752,7 +768,11 @@ export class PhoneSession implements Session {
       // returns once the activity is up. It was `monkey`, which on an API 36 emulator exited 251 after
       // launching, and right after `am kill` sometimes launched nothing at all (2026-12-12, 2 of 2).
       const activity =
-        (await shell(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${appId}`).catch(() => ''))
+        (
+          await shell(
+            `cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${appId}`,
+          ).catch(() => '')
+        )
           .trim()
           .split('\n')
           .pop()
@@ -1083,11 +1103,15 @@ export class PhoneSession implements Session {
         // clone where the disk can (APFS): a 300 MB file costs no time and no space.
         await copyFile(file, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE).catch(
           (e: NodeJS.ErrnoException) => {
-            if (e.code !== 'EEXIST') this.placed.push(to)
+            if (e.code !== 'EEXIST') {
+              this.placed.push(to)
+              this.keepFiles()
+            }
             throw e
           },
         )
         this.placed.push(to)
+        this.keepFiles()
         return undefined
       } catch (e) {
         return `the file could not be put in the simulator's On My iPhone: ${firstLine(e)}`
@@ -1103,6 +1127,7 @@ export class PhoneSession implements Session {
         )
       )
         this.onDevice.push({ folder: 'Download', name })
+      this.keepFiles()
       try {
         await adbPush(device, file, push)
       } catch (e) {
@@ -1170,6 +1195,30 @@ export class PhoneSession implements Session {
     }
   }
 
+  /**
+   * Writes the list of files this session has on the device to `setup.files` (a temp file, then a
+   * rename), or removes it when there are none. Written before each push, so a run cut halfway
+   * still names what it may have left.
+   */
+  private keepFiles(): void {
+    const file = this.setup.files
+    if (file === undefined) return
+    try {
+      if (this.onDevice.length === 0 && this.placed.length === 0) {
+        rmSync(file, { force: true })
+        return
+      }
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(
+        `${file}.tmp`,
+        `${JSON.stringify({ android: this.onDevice, ios: this.placed })}\n`,
+      )
+      renameSync(`${file}.tmp`, file)
+    } catch (e) {
+      this.setup.log(`${file} could not be written: ${firstLine(e)}`)
+    }
+  }
+
   async stop(): Promise<void> {
     // No new call from here on.
     const maestro = this.maestro
@@ -1188,18 +1237,26 @@ export class PhoneSession implements Session {
       (e: unknown) => this.setup.log(`media/ could not be removed: ${firstLine(e)}`),
     )
     // What the run put in the simulator's On My iPhone goes when the session ends.
+    const stayed: string[] = []
     for (const file of this.placed.splice(0))
-      await rm(file, { force: true }).catch((e: unknown) =>
-        this.setup.log(`${file} could not be removed from On My iPhone: ${firstLine(e)}`),
-      )
+      await rm(file, { force: true }).catch((e: unknown) => {
+        stayed.push(file)
+        this.setup.log(`${file} could not be removed from On My iPhone: ${firstLine(e)}`)
+      })
+    this.placed.push(...stayed)
     // So do the photos and files it put on the Android device, each with its media library row.
+    const kept: { folder: Folder; name: string }[] = []
     for (const { folder, name } of this.onDevice.splice(0)) {
       const command = removeCommand(folder, name)
       if (command === undefined) continue
-      await adbShell(device, command).catch((e: unknown) =>
-        this.setup.log(`${name} could not be removed from the device's ${folder}: ${firstLine(e)}`),
-      )
+      await adbShell(device, command).catch((e: unknown) => {
+        kept.push({ folder, name })
+        this.setup.log(`${name} could not be removed from the device's ${folder}: ${firstLine(e)}`)
+      })
     }
+    // What could not go stays listed, for the next session on the device to remove.
+    this.onDevice.push(...kept)
+    this.keepFiles()
     await stopDriver(this.setup.platform, this.setup.device)
       .then((pids) => {
         if (pids.length > 0)
@@ -1209,6 +1266,48 @@ export class PhoneSession implements Session {
         this.setup.log(`Maestro's driver could not be checked: ${firstLine(e)}`),
       )
   }
+}
+
+/**
+ * At a session's start: when `file` is there, a run that did not end left files on the device
+ * (`PhoneSession.keepFiles`). Each goes, with its media library row on Android, and the file goes
+ * when all did. Returns the run log's line, or undefined when there was no file.
+ */
+export async function removeLeftFiles(
+  platform: PhonePlatform,
+  device: string,
+  file: string,
+  shell: (device: string, command: string) => Promise<string> = adbShell,
+): Promise<string | undefined> {
+  let left: { android?: { folder: Folder; name: string }[]; ios?: string[] }
+  try {
+    left = JSON.parse(readFileSync(file, 'utf8')) as typeof left
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    rmSync(file, { force: true })
+    return `${file}, left by a run that did not end, could not be read; removed`
+  }
+  const names: string[] = []
+  const failed: string[] = []
+  if (platform === 'android')
+    for (const { folder, name } of left.android ?? []) {
+      const command = removeCommand(folder, name)
+      if (command === undefined) continue
+      await shell(device, command).then(
+        () => names.push(`${folder}/${name}`),
+        () => failed.push(`${folder}/${name}`),
+      )
+    }
+  else
+    for (const path of left.ios ?? [])
+      await rm(path, { force: true }).then(
+        () => names.push(basename(path)),
+        () => failed.push(basename(path)),
+      )
+  if (failed.length === 0) rmSync(file, { force: true })
+  return failed.length === 0
+    ? `a run that did not end left files on the device; removed ${names.join(', ') || 'none'}`
+    : `a run that did not end left files on the device; removed ${names.join(', ') || 'none'}, could not remove ${failed.join(', ')} (${file} keeps them)`
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
