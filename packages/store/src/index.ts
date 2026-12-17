@@ -3,11 +3,11 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { imagePath, putImage } from './images.ts'
+import { imagePath, keepImage, putImage } from './images.ts'
 import { objectPath, putObject } from './objects.ts'
 import { flowRunState, type RunState, runState } from './state.ts'
 
-export { imagePath, putImage } from './images.ts'
+export { imagePath, keepImage, putImage } from './images.ts'
 export { objectPath } from './objects.ts'
 export { flowRunState, processAlive, type RunState, runState } from './state.ts'
 
@@ -194,6 +194,24 @@ export class Store {
   /** Keeps an image (a PNG) as lossless WebP; returns its name, the PNG's SHA-256. */
   putImage(png: Uint8Array): Promise<string> {
     return putImage(this.dir, png)
+  }
+
+  /** WebP encodes still to write, one after another (`keepImage`). */
+  private encoding: Promise<void> = Promise.resolve()
+
+  /**
+   * Keeps a screenshot as its PNG at once and as WebP in the background; returns its name. A run
+   * calls `flushImages` before it ends, so its images are WebP when it is over.
+   */
+  keepImage(png: Uint8Array): string {
+    const { hash, done } = keepImage(this.dir, png)
+    if (done) this.encoding = this.encoding.then(done)
+    return hash
+  }
+
+  /** Waits for every WebP `keepImage` left to write. */
+  flushImages(): Promise<void> {
+    return this.encoding
   }
 
   path(hash: string, ext: string): string {

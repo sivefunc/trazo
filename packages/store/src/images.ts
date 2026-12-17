@@ -4,7 +4,7 @@
 // version wrote it, and a store from before WebP keeps its names (`<hash>.png` is still read).
 
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import sharp from 'sharp'
 import { objectPath, writeObject } from './objects.ts'
 
@@ -48,6 +48,32 @@ export async function putImage(dir: string, png: Uint8Array): Promise<string> {
   if (onlyPng(png)) writeObject(objectPath(dir, hash, 'png'), png)
   else writeObject(objectPath(dir, hash, 'webp'), await toWebp(png))
   return hash
+}
+
+/**
+ * Keeps a PNG at once and its WebP later, so a run's next step does not wait for the encoder
+ * (about 1 s for an iPhone screenshot). The PNG is on disk when this returns: a reader finds it
+ * through `imagePath`, and a run killed before `done` keeps it, as a store from before WebP does.
+ * `done` writes the WebP and then removes the PNG; if the encoder fails, the PNG stays.
+ */
+export function keepImage(
+  dir: string,
+  png: Uint8Array,
+): { hash: string; done?: () => Promise<void> } {
+  const hash = createHash('sha256').update(png).digest('hex')
+  if (existsSync(imagePath(dir, hash))) return { hash }
+  const path = objectPath(dir, hash, 'png')
+  writeObject(path, png)
+  if (onlyPng(png)) return { hash }
+  const done = async () => {
+    try {
+      writeObject(objectPath(dir, hash, 'webp'), await toWebp(png))
+      rmSync(path, { force: true })
+    } catch {
+      // The PNG stays: the same pixels, only bigger.
+    }
+  }
+  return { hash, done }
 }
 
 const pixels = (image: Uint8Array) =>

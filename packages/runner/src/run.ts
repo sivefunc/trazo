@@ -93,6 +93,12 @@ export interface StoreWriter {
   dir: string
   put(bytes: Uint8Array, ext: string): string // the object's hash
   putImage(png: Uint8Array): Promise<string> // a screenshot; its name
+  /**
+   * Optional, for speed: a screenshot's name at once, its file finished in the background
+   * (`@trazo/store` keeps the PNG at once and writes the WebP later). `flushImages` waits for them.
+   */
+  keepImage?(png: Uint8Array): string
+  flushImages?(): Promise<void>
   createRun(run: {
     id: string
     started: string
@@ -318,6 +324,13 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           : Promise.race([stopped, new Promise((r) => setTimeout(r, limit).unref())]))
       }
       await servers.stop()
+      // The screenshots' WebP still being written: the step rows already name them, and each is
+      // on disk as its PNG until then, so a cut here loses nothing.
+      const images = store.flushImages?.()
+      if (images)
+        await (limit === undefined
+          ? images
+          : Promise.race([images, new Promise((r) => setTimeout(r, limit).unref())]))
     })()
     return ending
   }
@@ -667,7 +680,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 reading = false
                 if (capture) {
                   const png = await session.screenshot()
-                  record.image = await store.putImage(png)
+                  record.image = store.keepImage ? store.keepImage(png) : await store.putImage(png)
                   // Masks are kept in image pixels, scaled from the tree's units.
                   if (filled.mask?.length)
                     record.masks = maskRects(tree, imageSize(png)?.[0] ?? 0, filled.mask)

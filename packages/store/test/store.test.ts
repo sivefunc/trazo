@@ -53,6 +53,28 @@ test('a screenshot is kept as WebP with the same pixels, named by the PNG it cam
   store.close()
 })
 
+test('keepImage: the PNG is there at once, the WebP once flushed, and the PNG then goes', async () => {
+  const store = openStore(join(dir, 'keep'))
+  const bytes = await plainPng()
+  const hash = store.keepImage(bytes)
+  assert.equal(hash, createHash('sha256').update(bytes).digest('hex'))
+  // Before the flush a reader gets the PNG, whole.
+  assert.equal(store.imagePath(hash), store.path(hash, 'png'))
+  assert.deepEqual(readFileSync(store.imagePath(hash)), Buffer.from(bytes))
+  // The same screenshot again while its WebP is pending is not written twice.
+  assert.equal(store.keepImage(new Uint8Array(bytes)), hash)
+  await store.flushImages()
+  assert.equal(store.imagePath(hash), store.path(hash, 'webp'))
+  assert.equal(existsSync(store.path(hash, 'png')), false)
+  assert.deepEqual(await sharp(store.read(hash)).raw().toBuffer(), raw)
+  // A PNG WebP would change stays one, with nothing left to flush.
+  const p3 = await p3Png()
+  const kept = store.keepImage(p3)
+  await store.flushImages()
+  assert.equal(store.imagePath(kept), store.path(kept, 'png'))
+  store.close()
+})
+
 test('a PNG from before WebP is read as it is, and the same screenshot is not kept twice', async () => {
   const store = openStore(join(dir, 'png'))
   const bytes = await plainPng()
