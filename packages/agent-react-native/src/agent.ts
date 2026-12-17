@@ -29,6 +29,8 @@ export interface Env {
   frame(): Promise<void>
   now(): number
   sleep(ms: number): Promise<void>
+  /** For `about`. */
+  about?(): Record<string, unknown>
 }
 
 /** A command the helper cannot do; `native`: the device can (a gesture handler, a system view). */
@@ -222,11 +224,16 @@ export async function type(
   else if (typeof props?.onChange === 'function') props.onChange(event)
 }
 
+const count = (n: { children: unknown[] }): number =>
+  1 + (n.children as { children: unknown[] }[]).reduce((s, c) => s + count(c), 0)
+
 /** Runs one command; its value, or throws. */
 export async function run(env: Env, c: AgentCommand): Promise<unknown> {
   switch (c.cmd) {
     case 'ping':
       return 'pong'
+    case 'about':
+      return { ...env.about?.(), window: env.window(), nodes: count(screen(env).node) }
     case 'tree': {
       const busy = c.idleMs === undefined ? undefined : await idle(env, c.idleMs)
       return { tree: screen(env).node, ...(busy ? { busy } : {}) }

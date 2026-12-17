@@ -45,6 +45,7 @@ export function installHook(g: Record<string, unknown>): void {
     isDisabled: false,
     renderers,
     inject: (renderer) => {
+      injected += 1
       next += 1
       renderers.set(next, renderer)
       return next
@@ -56,6 +57,24 @@ export function installHook(g: Record<string, unknown>): void {
   }
   g[key] = hook
 }
+
+/**
+ * A root found from inside it: a fiber of the app's tree (the wrapper `startTrazoAgent` puts around each
+ * root), walked up to the root. For when React Native's renderer loaded before the hook was there.
+ */
+export function rootOf(fiber: Fiber | null | undefined): void {
+  for (let f = fiber; f; f = f.return)
+    if (f.tag === 3 && f.stateNode && typeof f.stateNode === 'object') {
+      roots.add(f.stateNode as FiberRoot)
+      return
+    }
+}
+
+/** What the hook heard, for `about`. */
+export function heard(): { roots: number; renderers: number } {
+  return { roots: roots.size, renderers: injected }
+}
+let injected = 0
 
 /** The committed trees React holds now, in the order they were first mounted. */
 export function currentRoots(): Fiber[] {

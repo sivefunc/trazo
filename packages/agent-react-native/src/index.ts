@@ -10,7 +10,8 @@
 // opens the link to Trazo. Only imported, it does nothing: a build that never starts it is as before.
 
 import { AgentError, type Env, run } from './agent.ts'
-import { currentRoots, installHook } from './hook.ts'
+import { currentRoots, heard, installHook, rootOf } from './hook.ts'
+import type { Fiber } from './fiber.ts'
 import { count } from './idle.ts'
 import { serve } from './link.ts'
 import type { AgentCommand, AgentResult } from './protocol.ts'
@@ -20,6 +21,7 @@ export type { AgentCommand, AgentHello, AgentNode, AgentResult, Busy } from './p
 declare const require: (name: string) => unknown
 
 interface ReactNative {
+  AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
     isVisible(): boolean
     metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
@@ -44,6 +46,20 @@ export function startTrazoAgent(opts: { url: string }): void {
   const counters = count(g)
   const rn = require('react-native') as ReactNative
   const dom = rn.TurboModuleRegistry.get('NativeDOMCxx') as NativeDOM | null
+  // Each root of the app inside a component of the helper's, which finds its root from its own fiber: React
+  // tells the hook only if the hook was there before React Native's renderer loaded.
+  const React = require('react') as {
+    Component: new (props: { children?: unknown }) => { props: { children?: unknown } }
+  }
+  class TrazoRoot extends React.Component {
+    componentDidMount(): void {
+      rootOf((this as unknown as { _reactInternals?: Fiber })._reactInternals)
+    }
+    render(): unknown {
+      return this.props.children ?? null
+    }
+  }
+  rn.AppRegistry.setWrapperComponentProvider(() => TrazoRoot)
   const sleep = (ms: number) => new Promise<void>((r) => counters.setTimeout(r, ms))
   const env: Env = {
     roots: currentRoots,
@@ -72,6 +88,7 @@ export function startTrazoAgent(opts: { url: string }): void {
     frame: () => new Promise<void>((r) => requestAnimationFrame(() => r())),
     now: () => Date.now(),
     sleep,
+    about: () => ({ ...heard(), dom: dom !== null }),
   }
   const w = rn.Dimensions.get('window')
   const boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`

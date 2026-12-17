@@ -17,6 +17,8 @@ export type AgentSelector = string | { id: string; text?: string } | { text: str
 
 export type AgentCommand =
   | { cmd: 'ping' }
+  /** What the helper sees: React's renderers and roots, the measuring module. */
+  | { cmd: 'about' }
   /** The screen's tree; with `idleMs`, once the app is idle (or that long has passed). */
   | { cmd: 'tree'; idleMs?: number }
   /** Waits until the app is idle, up to `ms`. */
