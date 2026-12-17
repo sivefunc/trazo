@@ -185,19 +185,42 @@ export function findItem(
 const inside = ([x, y, w, h]: AgentNode['bounds'], px: number, py: number) =>
   px >= x && px < x + w && py >= y && py < y + h
 
+/** A React Native `Modal`: the system draws it in a window of its own, over everything else. */
+const isModal = (i: Item) => typeof i.fiber.type === 'string' && /ModalHostView/.test(i.fiber.type)
+
 /**
- * The item a finger at (px, py) lands on: the last drawn that holds the point, children over their
- * parent, later siblings (and higher `zIndex`) over earlier ones, with `pointerEvents` as React Native
- * reads it (`none`: neither it nor its children; `box-none`: only its children; `box-only`: only it).
+ * The item a finger at (px, py) lands on: open modals first (each in a window above the app that takes
+ * every touch on it, even where it is transparent; the last opened on top), then the last drawn that holds the point, children over their parent, later siblings
+ * (and higher `zIndex`) over earlier ones, with `pointerEvents` as React Native reads it (`none`:
+ * neither it nor its children; `box-none`: only its children; `box-only`: only it).
  */
 export function hitTest(item: Item, px: number, py: number): Item | undefined {
+  const modals: Item[] = []
+  const collect = (i: Item) => {
+    for (const k of i.kids) {
+      if (isModal(k)) modals.push(k)
+      collect(k)
+    }
+  }
+  collect(item)
+  for (let i = modals.length - 1; i >= 0; i--) {
+    const hit = hitIn(modals[i] as Item, px, py, true)
+    if (hit) return hit
+  }
+  return hitIn(item, px, py, false)
+}
+
+function hitIn(item: Item, px: number, py: number, inModal: boolean): Item | undefined {
   if (item.pointerEvents === 'none') return undefined
   if (item.pointerEvents !== 'box-only') {
     const kids = item.kids
       .map((k, i) => ({ k, i }))
       .sort((a, b) => a.k.zIndex - b.k.zIndex || a.i - b.i)
     for (let i = kids.length - 1; i >= 0; i--) {
-      const hit = hitTest(kids[i]?.k as Item, px, py)
+      const k = kids[i]?.k as Item
+      // A modal was looked at on its own, above the app.
+      if (!inModal && isModal(k)) continue
+      const hit = hitIn(k, px, py, inModal)
       if (hit) return hit
     }
   }

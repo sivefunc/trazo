@@ -361,3 +361,31 @@ test('type hands the field its own event count, so iOS takes the text', async ()
   await type(env(h('RCTView', {}, [0, 0, 400, 800], input)), { id: 'pin' }, '1234', 300)
   assert.equal((got as { nativeEvent: { eventCount: number } }).nativeEvent.eventCount, 7)
 })
+
+test('a row in a Modal is on top of the tab bar that comes later in the tree', async () => {
+  let pressed = 0
+  const modal = h(
+    'RCTModalHostView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTView',
+      { testID: 'hoja' },
+      [0, 400, 400, 400],
+      button('fila', () => pressed++, [0, 700, 400, 60]),
+    ),
+  )
+  const tabs = h('RCTView', { testID: 'pestanas' }, [0, 720, 400, 80])
+  const root = h('RCTView', {}, [0, 0, 400, 800], modal, tabs)
+  await tap(env(root), { id: 'fila' }, 300)
+  assert.equal(pressed, 1)
+  // And the screen under an open modal is covered by it.
+  const under = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('debajo', () => pressed++, [0, 100, 400, 60]),
+    modal,
+  )
+  await assert.rejects(tap(env(under), { id: 'debajo' }, 200), /covered/)
+})
