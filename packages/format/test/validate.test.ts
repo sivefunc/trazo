@@ -730,6 +730,24 @@ test('notify and tapNotification: phones only; Android needs the link; on iOS on
       configErrors("{ kind: site, url: 'http://127.0.0.1:1', notificationLink: '/n?p={payload}' }"),
       [['notification-link-kind', '`notificationLink:` is for app targets, and `t` is a site.']],
     )
+    // The reset link (speed 3.7) is a path of an app with a scheme.
+    assert.deepEqual(configErrors('{ kind: app, scheme: example, resetLink: /test/reset }'), [])
+    assert.deepEqual(configErrors('{ kind: app, resetLink: /test/reset }'), [
+      [
+        'reset-link-scheme',
+        'The reset link opens the app through its `scheme`, and `t` has none; add it.',
+      ],
+    ])
+    assert.deepEqual(configErrors('{ kind: app, scheme: example, resetLink: test/reset }'), [
+      [
+        'schema-pattern',
+        'Target `t`, `resetLink` is not valid: a `resetLink` is a path of the app, such as `/test/reset`.',
+      ],
+    ])
+    assert.deepEqual(
+      configErrors("{ kind: site, url: 'http://127.0.0.1:1', resetLink: /test/reset }"),
+      [['reset-link-kind', '`resetLink:` is for app targets, and `t` is a site.']],
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

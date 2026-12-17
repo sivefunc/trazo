@@ -46,6 +46,7 @@ export const FULL: SpeedProfile = {
   shortcuts: 'never',
   animations: 'on',
   settle: 'normal',
+  start: 'relaunch',
 }
 
 /**
@@ -158,7 +159,7 @@ export function loadConfig(file: string): Config {
       key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
     errors.push({ file: path, ...pos, severity: 'error', code, message })
   }
-  /** `build:`, `resetKeychain:`, `screens:` and `notificationLink:` are for app targets only. */
+  /** `build:`, `resetKeychain:`, `screens:`, `notificationLink:` and `resetLink:` are for app targets only. */
   const appOnly = (
     at: string[],
     name: string,
@@ -170,6 +171,7 @@ export function loadConfig(file: string): Config {
       resetKeychain: 'keychain-kind',
       screens: 'screens-kind',
       notificationLink: 'notification-link-kind',
+      resetLink: 'reset-link-kind',
     } as const
     for (const key of Object.keys(codes) as (keyof typeof codes)[])
       if (t[key] !== undefined && kind !== 'app')
@@ -180,7 +182,17 @@ export function loadConfig(file: string): Config {
           `\`${key}:\` is for app targets, and \`${name}\` is ${kind === 'site' ? 'a site' : 'a backend'}.`,
         )
   }
-  for (const [name, t] of Object.entries(raw.targets)) appOnly(['targets', name], name, t, t.kind)
+  for (const [name, t] of Object.entries(raw.targets)) {
+    appOnly(['targets', name], name, t, t.kind)
+    // The reset link opens through the scheme, as `open:` does on a phone.
+    if (t.kind === 'app' && t.resetLink !== undefined && t.scheme === undefined)
+      add(
+        ['targets', name],
+        'resetLink',
+        'reset-link-scheme',
+        `The reset link opens the app through its \`scheme\`, and \`${name}\` has none; add it.`,
+      )
+  }
   const envs = Object.entries(raw.environments ?? {})
   if (envs.length > 0) {
     const defaults = envs.filter(([, e]) => e.default === true)

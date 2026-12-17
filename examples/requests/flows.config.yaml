@@ -22,7 +22,7 @@ servers:
 speed:
   default: full
   profiles:
-    fast: { shortcuts: always, animations: off, settle: quick }
+    fast: { shortcuts: always, animations: off, settle: quick, start: reset }
     first-in-full: { shortcuts: once, animations: off, settle: quick }
 
 # Android runs on an emulator only, never on a phone plugged into the computer.
@@ -52,6 +52,8 @@ targets:
       android: mobile/android/app/build/outputs/apk/release/app-release.apk
     # On Android `notify` opens this link, and the app posts the notification itself.
     notificationLink: /test/notify?payload={payload}
+    # With `start: reset`, opened between flows that start alike in place of a relaunch.
+    resetLink: /test/reset
     # The viewer draws the routes in this folder that no step reached as gray placeholders.
     screens: { expoRouter: mobile/app }
     # What a capture shows when one of these is on it (a badge in the viewer); else it is `ok`.

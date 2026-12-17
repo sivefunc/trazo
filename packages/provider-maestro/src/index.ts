@@ -320,6 +320,16 @@ export const START_WAIT_MS = 5000
 export const LINK_AFTER_CLOSE_MS = 1500
 /** How often the device is asked meanwhile, in ms. */
 export const DEVICE_POLL_MS = 250
+/**
+ * `start: reset` (speed spec 3.7): how long after the reset link the app's `trazo-reset` element may take to
+ * show, and then to go once the app reloads, in ms. Not seen in time: the flow relaunches as before.
+ */
+export const RESET_SHOW_MS = 3000
+export const RESET_GONE_MS = 10000
+/** The element a test build shows while its `resetLink` runs (speed spec 3.7). */
+export const RESET_ID = 'trazo-reset'
+/** Between two reads of the screen while waiting for the reset: a read itself takes 0.1 to 0.3 s. */
+export const RESET_POLL_MS = 50
 
 /**
  * The notifications of `appId` that Android shows now: the `NotificationRecord` lines of
@@ -430,7 +440,26 @@ export class PhoneSession implements Session {
     return this.m.run(flowYaml(this.setup.appId, commands))
   }
 
-  async relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void> {
+  async relaunch(start?: {
+    permissions?: FlowPermissions
+    fontScale?: number
+    reset?: boolean
+  }): Promise<void> {
+    // The flow before passed and both start alike: the app wipes itself in place (speed spec 3.7).
+    if (start?.reset && this.setup.target.resetLink !== undefined && this.textScale === undefined) {
+      const began = this.now()
+      const why = await this.resetInPlace(this.setup.target.resetLink)
+      if (why === undefined) {
+        this.setup.log(`reset in place in ${this.now() - began} ms`)
+        this.typing = false // the app's code starts again, with no keyboard up
+        this.profile = this.setup.profile
+        // The replay file still starts the flow with a relaunch: the same start, with Maestro alone.
+        this.launches.push({})
+        this.textSizes.push(undefined)
+        return
+      }
+      this.setup.log(`reset in place did not happen (${why}); relaunching`)
+    }
     // `clearState` leaves the app's keychain items: an app that keeps its session there would
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
     if (this.setup.keychain) await resetKeychain(this.setup.device)
@@ -465,6 +494,46 @@ export class PhoneSession implements Session {
             platform === 'ios' ? contentSizeFor(scale).category : String(scale),
           ).join(' '),
     )
+  }
+
+  /**
+   * Opens the target's `resetLink` with the app in front, straight through the device (`xcrun simctl
+   * openurl`, `adb shell am start`): with the app in front iOS does not ask «Open in …?». Then reads the
+   * screen until the app's `trazo-reset` element has shown and gone, so the next screen read is the
+   * reloaded app's. Returns why not, or undefined.
+   */
+  private async resetInPlace(path: string): Promise<string | undefined> {
+    const { platform, device, appId, target } = this.setup
+    const link = `${target.scheme}://${path.replace(/^\//, '')}`
+    // As before a relaunch: the reset link wipes the app's own keychain items, this the whole simulator's.
+    if (this.setup.keychain) await resetKeychain(device)
+    try {
+      if (platform === 'ios') await this.exec('xcrun', ['simctl', 'openurl', device, link])
+      else
+        await this.exec('adb', [
+          '-s',
+          device,
+          'shell',
+          `am start -a android.intent.action.VIEW -d '${link}' ${appId}`,
+        ])
+    } catch (e) {
+      return `opening ${link}: ${firstLine(e)}`
+    }
+    const shows = async () => showsId(await this.m.inspect(), RESET_ID)
+    const seenBy = this.now() + RESET_SHOW_MS
+    while (!(await shows().catch(() => false))) {
+      if (this.now() >= seenBy)
+        return `\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s`
+      await this.sleep(RESET_POLL_MS)
+    }
+    const goneBy = this.now() + RESET_GONE_MS
+    while (await shows().catch(() => true)) {
+      if (this.now() >= goneBy)
+        return `\`${RESET_ID}\` was still on the screen after ${RESET_GONE_MS / 1000} s`
+      await this.sleep(RESET_POLL_MS)
+    }
+    this.screen = undefined
+    return undefined
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {

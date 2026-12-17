@@ -396,7 +396,13 @@ test('settle: quick still keeps two reads a pause apart when a read is instant (
     flows: ['f'],
     providers: fakeProvider({ 'f:2': 'loads' }),
     store,
-    speed: { name: 'fast', shortcuts: 'once', animations: 'off', settle: 'quick' },
+    speed: {
+      name: 'fast',
+      shortcuts: 'once',
+      animations: 'off',
+      settle: 'quick',
+      start: 'relaunch',
+    },
   })
   assert.equal(r.result, 'ok')
   const settled = JSON.parse(new TextDecoder().decode(puts.at(-1))) as ElementNode
@@ -743,6 +749,7 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
     shortcuts: 'once',
     animations: 'off',
     settle: 'quick',
+    start: 'relaunch',
   } as const
   const r = await run({
     ...quick,
@@ -767,7 +774,7 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   const log = readFileSync(join(r.runDir, 'run.log'), 'utf8')
   assert.match(
     log.split('\n')[0] ?? '',
-    /speed fast: shortcuts once, animations off, settle quick$/,
+    /speed fast: shortcuts once, animations off, settle quick, start relaunch$/,
   )
   assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
   assert.equal(
@@ -850,6 +857,51 @@ test('the permissions of a flow go to its own relaunch only; the next flow start
       'flow denied: permissions camera deny, location unset',
       'flow denied: permissions camera deny, location unset',
     ],
+  )
+})
+
+// Silent if wrong: a flow reset in place after one that failed, or after one that changed what the process
+// keeps (a permission, a text size), would start from that flow's leftovers.
+test('start: reset replaces the relaunch only after a passing flow, and only between flows that start alike', async () => {
+  const config = project(
+    {
+      a: [step('form')],
+      b: [step('form')],
+      denied: [step('form')],
+      c: [step('form')],
+      d: [step('form')],
+    },
+    { denied: 'permissions: { camera: deny }\n' },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['a', 'b', 'denied', 'c', 'd', 'a', 'b'],
+    providers: fakeProvider({ 'd:1': 'fail' }, calls),
+    store,
+    speed: { name: 'fast', shortcuts: 'never', animations: 'on', settle: 'normal', start: 'reset' },
+  })
+  assert.equal(r.result, 'failed')
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    [
+      'relaunch null', // a: the session's first flow
+      'relaunch {"reset":true}', // b after a
+      'relaunch {"permissions":{"camera":"deny"}}', // denied: a start of its own
+      'relaunch null', // c after denied
+      'relaunch {"reset":true}', // d after c
+      'relaunch null', // a after d, which failed
+      'relaunch {"reset":true}', // b after a
+    ],
+  )
+  // Without `start: reset` every flow relaunches, as before.
+  calls.length = 0
+  await run({ ...quick, config, flows: ['a', 'b'], providers: fakeProvider({}, calls), store })
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    ['relaunch null', 'relaunch null'],
   )
 })
 

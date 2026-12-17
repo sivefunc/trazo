@@ -273,7 +273,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if (opts.env !== undefined) log(`environment ${opts.env}`)
   const speed = opts.speed ?? FULL
   log(
-    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}`,
+    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}, start ${speed.start}`,
   )
   const quick = speed.settle === 'quick'
 
@@ -295,6 +295,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   const shortcuts = new Shortcuts(flows, platform, speed.shortcuts)
   // With `network.allow` the run always says what it blocked, also when nothing.
   if (config.network) result.blocked = { requests: 0, hosts: {} }
+
+  // Per app target, how the flow before that relaunched it started (`''`: as the provider's default) and
+  // whether it passed: with `start: reset`, a flow that starts alike after one that passed is reset in place
+  // (speed spec 3.7).
+  const lastStart = new Map<string, { start: string; ok: boolean }>()
 
   // Ending: the replay files, then every session and server, once, on any way out.
   let ending: Promise<void> | undefined
@@ -570,7 +575,19 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (!relaunched.has(target.name)) {
                 relaunched.add(target.name)
                 last.delete(target.name)
-                await session.relaunch(target.kind === 'app' ? start : undefined)
+                // Only a flow with no start of its own: a permission answered or a text size set by the flow
+                // before stays with the process, so a different start needs the relaunch.
+                const before = lastStart.get(target.name)
+                const reset =
+                  target.kind === 'app' &&
+                  speed.start === 'reset' &&
+                  start === undefined &&
+                  before?.start === '' &&
+                  before.ok
+                lastStart.set(target.name, { start: start ? JSON.stringify(start) : '', ok: false })
+                await session.relaunch(
+                  target.kind !== 'app' ? undefined : reset ? { reset: true } : start,
+                )
                 open.ran.push([])
               }
               // The replay file never sees a secret: the step as it ran, its secrets hidden.
@@ -758,6 +775,11 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       }
 
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
+      // The next flow may reset in place only the apps this one started and passed with.
+      for (const name of relaunched) {
+        const s = lastStart.get(name)
+        if (s) s.ok = !failed
+      }
       check()
       store.finishFlowRun(flowRunId, flowResult)
       flowRunNow = undefined

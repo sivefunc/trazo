@@ -397,6 +397,11 @@ const targetKeys = {
     additionalProperties: false,
   },
   deepLinkGuard: { type: 'boolean' },
+  resetLink: {
+    description: 'a `resetLink` is a path of the app, such as `/test/reset`',
+    type: 'string',
+    pattern: '^/',
+  },
   notificationLink: {
     description:
       'a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`',
@@ -566,6 +571,7 @@ export const configSchema = {
               shortcuts: { enum: ['once', 'always', 'never'] },
               animations: { enum: ['on', 'off'] },
               settle: { enum: ['normal', 'quick'] },
+              start: { enum: ['relaunch', 'reset'] },
             },
             additionalProperties: false,
           },

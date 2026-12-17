@@ -190,6 +190,12 @@ export interface TargetConfig {
    * the payload in base64url; the link opens through the target's `scheme`.
    */
   notificationLink?: string
+  /**
+   * App only, for `start: reset` (speed spec 3.7): a link of a test build of the app, such as
+   * `/test/reset`, that shows an element with the id `trazo-reset`, then wipes what the app keeps and
+   * reloads it, landing where a fresh start lands. Opened through the target's `scheme`.
+   */
+  resetLink?: string
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */
@@ -245,6 +251,7 @@ export interface SpeedProfile {
   shortcuts: 'once' | 'always' | 'never' // when a `use:` takes its flow's shortcut (3.2)
   animations: 'on' | 'off' // off: the device prep turns animations down (3.3)
   settle: 'normal' | 'quick' // quick: shorter waits after a tap (3.4)
+  start: 'relaunch' | 'reset' // reset: between flows that start alike, the app's `resetLink` (3.7)
 }
 
 export interface Config {

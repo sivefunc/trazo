@@ -292,6 +292,40 @@ setting: it holds for every run.
 - **What this can miss.** A field that shows another text once focused, or a screen that changes by itself
   within the second after the read. Erasing more than the field holds is harmless; fewer would leave text.
 
+### 3.7 Reset in place between flows
+
+Each flow starts with the app fresh: on a phone, Maestro's `launchApp` with `clearState`, which ends the process,
+wipes the app's data and starts it again (measured at a median of 4.4 s on an iOS simulator and 2.6 s on an
+Android emulator, one per flow). An app's test build can do the same from inside, without ending the process:
+
+```yaml
+speed:
+  profiles:
+    fast: { start: reset }   # relaunch (the default, and `full`) | reset
+targets:
+  mobile:
+    kind: app
+    scheme: example
+    resetLink: /test/reset   # app only; opened through the scheme
+```
+
+- The link's page shows an element with the id `trazo-reset`, then empties what the app keeps (its storage, its
+  databases and files, keychain items, notifications, caches) and reloads the app's code, landing where a fresh
+  start lands. The page must stay on the screen for about 0.7 s: Trazo reads the screen to see it. The reloaded
+  app goes to its first page, not to the link the process started with (`+native-intent` in an Expo Router app).
+- With `start: reset`, a flow is reset in place only when it and the flow before on the same app both start
+  as the provider's default (no `permissions:`, no `fontScale`) and the flow before passed. Anything else
+  relaunches: a permission answered or a text size set stays with the process, and a failed flow may have left
+  the app anywhere.
+- The Maestro provider opens the link straight through the device (`xcrun simctl openurl`, `adb shell am start`):
+  with the app in front, iOS does not ask «Open in …?». It waits up to 3 s for `trazo-reset` to show and 10 s for
+  it to go. When it does not show (the app was not in front, the link went nowhere), the flow relaunches as
+  before and the run log says why. `resetKeychain` still wipes the simulator's keychain first.
+- The replay file keeps a `launchApp` for each flow: run by hand with Maestro alone, it starts each flow as a
+  relaunch does.
+- What the reset leaves is the app's to prove: a round with `start: reset` must give the same captures as one
+  without. A capture that differs is a finding, as in 3.1.
+
 ## 4. What is measured before and after
 
 A round of all flows per platform, `full` and `fast`, same commits, same machine. Per platform: minutes, steps,

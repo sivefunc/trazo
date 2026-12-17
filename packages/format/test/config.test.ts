@@ -458,6 +458,7 @@ test('speed profiles: what a profile leaves out is as in `full`; the run picks o
     shortcuts: 'once',
     animations: 'off',
     settle: 'normal',
+    start: 'relaunch',
   })
   assert.deepEqual(speedProfile(config, 'full'), FULL)
   assert.throws(

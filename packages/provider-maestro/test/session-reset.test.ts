@@ -1,0 +1,105 @@
+// `start: reset` (speed spec 3.7) in a session with a fake Maestro, a fake `exec` and a fake clock. What a run
+// cannot show: a reset that was never seen must fall back to the relaunch, or the flow starts on the flow
+// before's app; and a reset that was seen must not relaunch too, or it saves nothing.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { TargetConfig } from '@trazo/format'
+import { parse } from 'yaml'
+import { PhoneSession, RESET_ID, RESET_SHOW_MS } from '../src/index.ts'
+import type { Maestro } from '../src/mcp.ts'
+import { DevicePrep } from '../src/prep.ts'
+
+/** `screens`: per read, whether the screen shows the reset element; the last one repeats. */
+function session(platform: 'ios' | 'android', screens: boolean[], resetLink?: string) {
+  const events: string[] = []
+  const logs: string[] = []
+  let clock = 0
+  let shown = 0
+  const maestro = {
+    async run(yaml: string) {
+      events.push(`maestro ${JSON.stringify(parse(yaml.split('---\n')[1] ?? ''))}`)
+    },
+    async inspect() {
+      clock += 150 // a read takes time
+      const marked = screens[Math.min(shown++, screens.length - 1)] ?? false
+      const elements = [{ a11y: 'Home' }, ...(marked ? [{ rid: RESET_ID }] : [])]
+      return JSON.stringify({ ui_schema: { platform }, elements })
+    },
+    async close() {},
+  } as unknown as Maestro
+  const exec = async (cmd: string, args: string[]) => {
+    events.push(`${cmd} ${args.join(' ')}`)
+    return ''
+  }
+  const target: TargetConfig = {
+    name: 'mobile',
+    kind: 'app',
+    [platform]: 'dev.example',
+    scheme: 'example',
+    ...(resetLink ? { resetLink } : {}),
+  }
+  const s = new PhoneSession(maestro, {
+    platform,
+    device: platform === 'ios' ? 'SIM-1' : 'EMU-1',
+    appId: 'dev.example',
+    target,
+    profile: `${platform}-x`,
+    log: (line) => logs.push(line),
+    saved: {},
+    configDir: '/tmp',
+    runDir: '/tmp',
+    keychain: false,
+    prep: new DevicePrep({ prepare: async () => {}, log: () => {}, now: () => 0 }),
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms
+    },
+    exec,
+  })
+  return { s, events, logs }
+}
+
+const launched = (events: string[]) => events.filter((e) => e.includes('launchApp')).length
+
+test('a reset that shows and goes replaces the relaunch, on both phones', async () => {
+  for (const platform of ['ios', 'android'] as const) {
+    const { s, events, logs } = session(platform, [false, true, true, false], '/test/reset')
+    await s.relaunch({ reset: true })
+    assert.equal(launched(events), 0, platform)
+    assert.deepEqual(
+      events,
+      [
+        platform === 'ios'
+          ? 'xcrun simctl openurl SIM-1 example://test/reset'
+          : "adb -s EMU-1 shell am start -a android.intent.action.VIEW -d 'example://test/reset' dev.example",
+      ],
+      platform,
+    )
+    assert.match(logs.join('\n'), /reset in place in \d+ ms/)
+  }
+})
+
+test('a reset never seen relaunches the app; so does a flow without a reset link or a reset asked', async () => {
+  const unseen = session('ios', [false], '/test/reset')
+  await unseen.s.relaunch({ reset: true })
+  assert.equal(launched(unseen.events), 1)
+  assert.match(
+    unseen.logs.join('\n'),
+    new RegExp(
+      `reset in place did not happen \\(\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s\\); relaunching`,
+    ),
+  )
+  // Shown but never gone: the app did not reload.
+  const stuck = session('android', [true], '/test/reset')
+  await stuck.s.relaunch({ reset: true })
+  assert.equal(launched(stuck.events), 1)
+  assert.match(stuck.logs.join('\n'), /was still on the screen after 10 s\); relaunching/)
+  const noLink = session('ios', [true, false])
+  await noLink.s.relaunch({ reset: true })
+  assert.deepEqual(noLink.events.length, launched(noLink.events))
+  const notAsked = session('ios', [true, false], '/test/reset')
+  await notAsked.s.relaunch()
+  assert.equal(notAsked.events.filter((e) => e.includes('openurl')).length, 0)
+  assert.equal(launched(notAsked.events), 1)
+})
