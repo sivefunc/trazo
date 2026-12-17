@@ -220,7 +220,14 @@ export function maestroProvider(): Provider {
       // A trial (speed spec 4): the helper inside the app's test build drives what it can.
       if (process.env.TRAZO_DRIVE !== 'agent') return phone
       try {
-        return await withAgent(phone, { platform, device, log: opts.log, exec: out })
+        return await withAgent(phone, {
+          platform,
+          device,
+          appId,
+          ...(target.scheme === undefined ? {} : { scheme: target.scheme }),
+          log: opts.log,
+          exec: out,
+        })
       } catch (e) {
         await phone.stop().catch(() => {})
         throw e

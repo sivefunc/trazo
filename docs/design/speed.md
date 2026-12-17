@@ -349,6 +349,13 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
   notifications, the back key and screenshots stay with Maestro. After such a native moment the screen is read
   through Maestro until the next action the helper does. After a relaunch or reset the helper's hello (a new id
   per start of the app's code) says it is there; without it the flow goes through Maestro alone.
+- Speed-ups measured on 17-dic (three flows, against Maestro with the same build: −17 % on the iPhone, −19 % on
+  Android), and after them: the session says `stillTree` while the helper drives, so the runner reads the screen
+  once instead of reading again to compare; a capture waits for two equal device screenshots only when a screen
+  or a modal came or went since the last capture (what the native side slides: a screen caught half way on
+  Android), else it takes one; `open:` goes straight through the device with the app in front, the helper's
+  screen confirming it arrived (Maestro looks for «Open in …?» only when it did not); every helper call and
+  every capture wait is in the run log (`agent tree 12 ms`, `still 2 shots 640 ms`).
 - What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
   button's own handling), and typing into a field the app does not control leaves the field's native text empty.
 

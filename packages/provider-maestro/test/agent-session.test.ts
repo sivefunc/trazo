@@ -153,7 +153,7 @@ function phone(onRelaunch: () => void) {
   return { s, calls }
 }
 
-const step = (over: Pick<ResolvedStep, 'do' | 'expect'>): ResolvedStep => ({
+const step = (over: Pick<ResolvedStep, 'do' | 'expect' | 'open'>): ResolvedStep => ({
   on: 'mobile',
   flow: 'f',
   index: 1,
@@ -185,7 +185,7 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
   const a = app(url, screen)
   const p = phone(() => a.start())
   const logs: string[] = []
-  const s = new AgentSession(p.s, server, (l) => logs.push(l))
+  const s = new AgentSession(p.s, server, { log: (l) => logs.push(l) })
   try {
     await s.relaunch()
     const r = await s.step(
@@ -268,7 +268,7 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
   const server = await AgentServer.open(0)
   const p = phone(() => {})
   const logs: string[] = []
-  const s = new AgentSession(p.s, server, (l) => logs.push(l))
+  const s = new AgentSession(p.s, server, { log: (l) => logs.push(l) })
   // Shorter than the real wait: the helper never calls.
   const helloAfter = server.helloAfter.bind(server)
   server.helloAfter = (not) => helloAfter(not, 200)
@@ -286,8 +286,92 @@ test("a capture waits for two equal screenshots: what the native side animates i
   const p = phone(() => {})
   p.s.screenshot = async () => shots[Math.min(taken++, shots.length - 1)] as Uint8Array
   const server = await AgentServer.open(0)
-  const s = new AgentSession(p.s, server, () => {})
+  const s = new AgentSession(p.s, server, { log: () => {} })
   assert.deepEqual([...(await s.screenshot())], [3])
   assert.equal(taken, 4)
   await s.stop()
+})
+
+test('a link goes through the device and the helper sees it arrive; captures of the same screens take one shot', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  let route = 'bienvenida'
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      h(
+        'RNSScreen',
+        { activityState: 2, testID: route },
+        [0, 0, 400, 800],
+        h('RCTText', { testID: `${route}-titulo` }, [0, 0, 400, 40], t(route)),
+      ),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  const opened: string[] = []
+  const logs: string[] = []
+  const s = new AgentSession(p.s, server, {
+    log: (l) => logs.push(l),
+    scheme: 'example',
+    openLink: async (u) => {
+      opened.push(u)
+      route = 'chat'
+    },
+  })
+  let shots = 0
+  p.s.screenshot = async () => {
+    shots++
+    return new Uint8Array([1])
+  }
+  try {
+    await s.relaunch()
+    assert.equal(s.stillTree, true)
+    const r = await s.step(step({ open: '/trazo/entrar?token=x' }), {})
+    assert.equal(r.ok, true, r.error)
+    assert.deepEqual(opened, ['example://trazo/entrar?token=x'])
+    assert.ok(!p.calls.some((c) => c.includes('open')), 'Maestro does not open the link')
+    // A new screen: the capture waits for two equal shots.
+    await s.tree()
+    await s.screenshot()
+    assert.equal(shots, 2)
+    // The same screens again: one shot.
+    await s.tree()
+    await s.screenshot()
+    assert.equal(shots, 3)
+    assert.ok(logs.some((l) => /^agent tree \d+ ms/.test(l)))
+    assert.ok(logs.some((l) => /^still 1 shot \d+ ms \(same screens\)/.test(l)))
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('a link the helper never sees arrive: Maestro answers «Open in …?»', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const a = app(url, () =>
+    h('RCTView', {}, [0, 0, 400, 800], h('RCTText', { testID: 'x' }, [0, 0, 10, 10], t('x'))),
+  )
+  const p = phone(() => a.start())
+  p.s.tree = async () => ({
+    role: 'alert',
+    bounds: [0, 0, 400, 800],
+    children: [{ role: 'button', text: 'Open', bounds: [200, 400, 100, 40], children: [] }],
+  })
+  const s = new AgentSession(p.s, server, {
+    log: () => {},
+    scheme: 'example',
+    openLink: async () => {},
+  })
+  try {
+    await s.relaunch()
+    const r = await s.step(step({ open: '/chats' }), {})
+    assert.equal(r.ok, true, r.error)
+    assert.equal(p.calls.at(-1), 'step [{"tap":"Open"}]')
+  } finally {
+    a.stop()
+    await s.stop()
+  }
 })

@@ -862,6 +862,8 @@ async function settle(
   log: (line: string) => void,
   quick = false,
 ): Promise<ElementNode> {
+  // The session's own read already waited for a still screen.
+  if (session.stillTree) return first
   const until = Date.now() + waitMs
   let tree = first
   let shape = JSON.stringify(tree)

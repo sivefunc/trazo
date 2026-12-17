@@ -15,6 +15,8 @@ export const AGENT_PORT = 8735
 export const HELLO_MS = 20_000
 /** How long a screen read waits for the app to be idle before it answers anyway. */
 export const TREE_IDLE_MS = 3000
+/** How long after a link the helper's screen may take to change before Maestro looks for «Open in …?». */
+export const LINK_MS = 2000
 /** How long a capture waits for two equal screenshots in a row. */
 export const STILL_SHOT_MS = 2000
 /** Maestro's own wait for an element to show, matched for taps and typing. */
@@ -31,6 +33,18 @@ function agentCan(a: Action): boolean {
   if ('type' in a) return !systemId(a.type.into)
   if ('wait' in a) return 'ms' in a.wait || !systemId(a.wait.for)
   return false
+}
+
+/** The screens and modals on the screen (react-native-screens, React Native `Modal`), where they are. */
+export function shapeOf(n: AgentNode): string {
+  const out: string[] = []
+  const walk = (x: AgentNode) => {
+    if (/Screen|Modal/.test(x.role))
+      out.push(`${x.role}#${x.id ?? ''}@${x.bounds.map(Math.round).join(',')}`)
+    for (const c of x.children) walk(c)
+  }
+  walk(n)
+  return out.join(' ')
 }
 
 function toElement(n: AgentNode): ElementNode {
@@ -73,17 +87,34 @@ export class AgentSession implements Session {
   /** The last step ended on something of the system (a picker, a dialog): read the screen through Maestro. */
   private native = false
   private stopReverse: (() => Promise<void>) | undefined
+  /** Opens a link of the app through the device (`xcrun simctl openurl`, `adb shell am start`). */
+  private openLink: ((url: string) => Promise<void>) | undefined
+  private scheme: string | undefined
+  /** The screens and modals of the last screen read, and of the last capture (`shapeOf`). */
+  private lastShape: string | undefined
+  private capturedShape: string | undefined
 
   constructor(
     phone: Session,
     agent: AgentServer,
-    log: (line: string) => void,
-    stopReverse?: () => Promise<void>,
+    opts: {
+      log: (line: string) => void
+      stopReverse?: () => Promise<void>
+      openLink?: (url: string) => Promise<void>
+      scheme?: string
+    },
   ) {
     this.phone = phone
     this.agent = agent
-    this.log = log
-    this.stopReverse = stopReverse
+    this.log = opts.log
+    this.stopReverse = opts.stopReverse
+    this.openLink = opts.openLink
+    this.scheme = opts.scheme
+  }
+
+  /** The helper's reads wait for a still screen: the runner reads once (speed spec 3.8). */
+  get stillTree(): boolean {
+    return this.live && !this.native
   }
 
   get profile(): string {
@@ -97,15 +128,20 @@ export class AgentSession implements Session {
     const hello = await this.agent.helloAfter(before, HELLO_MS)
     this.live = hello !== undefined
     this.native = false
+    this.capturedShape = undefined
     if (!this.live)
       this.log(
         `the app's helper did not say hello within ${HELLO_MS / 1000} s; this flow goes through Maestro alone`,
       )
   }
 
-  private send(c: AgentCommand, ms: number): Promise<unknown> {
+  private async send(c: AgentCommand, ms: number): Promise<unknown> {
+    const t0 = Date.now()
     // The command's own wait, and some for the trip.
-    return this.agent.send(c, ms + 5000)
+    const value = await this.agent.send(c, ms + 5000)
+    const busy = (value as { busy?: unknown } | undefined)?.busy
+    this.log(`agent ${c.cmd} ${Date.now() - t0} ms${busy ? ` busy ${JSON.stringify(busy)}` : ''}`)
+    return value
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
@@ -115,9 +151,8 @@ export class AgentSession implements Session {
       error === undefined
         ? { ok: true, ms: Date.now() - started }
         : { ok: false, error, ms: Date.now() - started }
-    // A link goes through the device, as before; the step's actions follow here.
     if (step.open !== undefined) {
-      const r = await this.phone.step({ ...step, do: [], expect: [] }, values)
+      const r = await this.open(step, values)
       if (!r.ok) return r
       this.native = false
     }
@@ -141,6 +176,35 @@ export class AgentSession implements Session {
       if (failed) return done(failed)
     }
     return done()
+  }
+
+  /**
+   * `open:` with the app in front, straight through the device: iOS asks no «Open in …?» then (speed spec 3.7),
+   * and Maestro's call plus its look for that question cost about 4 s on iOS. The helper's screen says the link
+   * arrived; when it does not change within `LINK_MS`, Maestro looks for the question and answers it.
+   */
+  private async open(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
+    const started = Date.now()
+    if (!this.openLink || this.scheme === undefined || step.open === undefined)
+      return this.phone.step({ ...step, do: [], expect: [] }, values)
+    const shape = async () =>
+      JSON.stringify(((await this.send({ cmd: 'tree' }, 2000)) as { tree: AgentNode }).tree)
+    const before = await shape()
+    await this.openLink(`${this.scheme}://${step.open.replace(/^\//, '')}`)
+    const until = Date.now() + LINK_MS
+    while (Date.now() < until) {
+      if ((await shape()) !== before) return { ok: true, ms: Date.now() - started }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    // The same screen: the link went to it, or iOS asked «Open in …?» because the app was not in front.
+    const t = await this.phone.tree()
+    const answer = ['Open', 'Abrir'].find((w) => find(t, w) !== undefined)
+    if (answer) {
+      const { open: _o, expect: _e, ...rest } = step
+      const r = await this.phone.step({ ...rest, do: [{ tap: answer }] }, values)
+      if (!r.ok) return r
+    }
+    return { ok: true, ms: Date.now() - started }
   }
 
   /** One action through the helper; undefined when done, else why not (`native`: the device can). */
@@ -226,6 +290,7 @@ export class AgentSession implements Session {
       const r = (await this.send({ cmd: 'tree', idleMs: TREE_IDLE_MS }, TREE_IDLE_MS)) as {
         tree: AgentNode
       }
+      this.lastShape = shapeOf(r.tree)
       return toElement(r.tree)
     } catch (e) {
       this.log(
@@ -240,11 +305,27 @@ export class AgentSession implements Session {
    * app's code lays out, not what the native side animates (a screen sliding in was caught half way on Android).
    */
   async screenshot(): Promise<Uint8Array> {
+    const t0 = Date.now()
+    // Only after a screen came or went (a push, a tab, a modal): that is what the native side slides. The same
+    // screens as at the last capture, read once the helper said nothing moved, have nothing to slide.
+    const same =
+      this.live &&
+      !this.native &&
+      this.lastShape !== undefined &&
+      this.lastShape === this.capturedShape
+    this.capturedShape = this.lastShape
     let shot = await this.phone.screenshot()
+    if (same) {
+      this.log(`still 1 shot ${Date.now() - t0} ms (same screens)`)
+      return shot
+    }
     const until = Date.now() + STILL_SHOT_MS
-    for (;;) {
+    for (let n = 2; ; n++) {
       const next = await this.phone.screenshot()
-      if (Buffer.from(next).equals(Buffer.from(shot)) || Date.now() >= until) return next
+      if (Buffer.from(next).equals(Buffer.from(shot)) || Date.now() >= until) {
+        this.log(`still ${n} shots ${Date.now() - t0} ms`)
+        return next
+      }
       shot = next
     }
   }
@@ -274,6 +355,8 @@ export async function withAgent(
   opts: {
     platform: 'ios' | 'android'
     device: string
+    appId: string
+    scheme?: string
     log: (line: string) => void
     exec: (cmd: string, args: string[]) => Promise<string>
     port?: number
@@ -289,5 +372,21 @@ export async function withAgent(
     }
   }
   opts.log(`the app's helper is driven on port ${port} (TRAZO_DRIVE=agent)`)
-  return new AgentSession(phone, agent, opts.log, stopReverse)
+  const { platform, device, appId, exec } = opts
+  const openLink = async (url: string) => {
+    if (platform === 'ios') await exec('xcrun', ['simctl', 'openurl', device, url])
+    else
+      await exec('adb', [
+        '-s',
+        device,
+        'shell',
+        `am start -a android.intent.action.VIEW -d '${url.replaceAll("'", "'\\''")}' ${appId}`,
+      ])
+  }
+  return new AgentSession(phone, agent, {
+    log: opts.log,
+    ...(stopReverse ? { stopReverse } : {}),
+    openLink,
+    ...(opts.scheme === undefined ? {} : { scheme: opts.scheme }),
+  })
 }

@@ -84,6 +84,11 @@ export interface Session {
   step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>
   screenshot(): Promise<Uint8Array> // PNG
   tree(): Promise<ElementNode>
+  /**
+   * True while `tree()` answers only once the screen is still (the app's own helper waits for it): the runner
+   * then takes the first read as settled instead of reading again to compare (speed spec 3.8).
+   */
+  readonly stillTree?: boolean
   /** For `save:`; '' when the element has no text. Throws when the element is not found. */
   read(selector: Selector): Promise<string>
   /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */
