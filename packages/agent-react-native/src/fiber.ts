@@ -145,33 +145,41 @@ export function onScreen(item: Item, window: { width: number; height: number }):
 }
 
 /**
- * The first item on the screen the selector names, depth first, by Trazo's rule: by id, then (for a
- * bare string or an id that names nothing) by its whole text, ignoring case and spacing.
+ * Every item on the screen the selector names, depth first, by Trazo's rule: by id, then (for a bare
+ * string or an id that names nothing) by its whole text, ignoring case and spacing. Several can match:
+ * a screen still mounted under the top one, a label repeated in a list. The caller picks.
  */
+export function findItems(
+  root: Item,
+  selector: AgentSelector,
+  window: { width: number; height: number },
+): Item[] {
+  const all = (test: (i: Item) => boolean): Item[] => {
+    const out: Item[] = []
+    const go = (i: Item) => {
+      if (i !== root && onScreen(i, window) && test(i)) out.push(i)
+      for (const k of i.kids) go(k)
+    }
+    go(root)
+    return out
+  }
+  const byText = (t: string) =>
+    all((i) => i.node.text !== undefined && norm(i.node.text) === norm(t))
+  if (typeof selector === 'string') return byText(selector)
+  if ('id' in selector) {
+    const byId = all((i) => i.node.id === selector.id)
+    if (byId.length > 0 || selector.text === undefined) return byId
+  }
+  return selector.text === undefined ? [] : byText(selector.text)
+}
+
+/** The first of `findItems`. */
 export function findItem(
   root: Item,
   selector: AgentSelector,
   window: { width: number; height: number },
 ): Item | undefined {
-  const first = (test: (i: Item) => boolean): Item | undefined => {
-    const go = (i: Item): Item | undefined => {
-      if (i !== root && onScreen(i, window) && test(i)) return i
-      for (const k of i.kids) {
-        const hit = go(k)
-        if (hit) return hit
-      }
-      return undefined
-    }
-    return go(root)
-  }
-  const byText = (t: string) =>
-    first((i) => i.node.text !== undefined && norm(i.node.text) === norm(t))
-  if (typeof selector === 'string') return byText(selector)
-  if ('id' in selector) {
-    const byId = first((i) => i.node.id === selector.id)
-    if (byId || selector.text === undefined) return byId
-  }
-  return selector.text === undefined ? undefined : byText(selector.text)
+  return findItems(root, selector, window)[0]
 }
 
 const inside = ([x, y, w, h]: AgentNode['bounds'], px: number, py: number) =>

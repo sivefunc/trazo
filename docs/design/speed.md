@@ -341,7 +341,7 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
   fails, naming what covers it; under the keyboard too), and the press goes to the nearest `onPress` up from
   there, as React Native's responder bubbles. No `onPress` (a gesture handler, a native control): the device taps
   it through Maestro. `type` focuses the field and hands the text to the native field's `onChange`.
-- `tree` answers once the app is idle (no request in flight, no timer under 1 s, no `InteractionManager` handle,
+- `tree` answers once the app is idle (no request in flight, no timer under 1 s (React Native 0.88 has no `InteractionManager` in release builds),
   the tree the same a frame apart), up to 3 s. Animations run by the native side are not seen; the screenshot is
   still the device's.
 - With `TRAZO_DRIVE=agent` the Maestro provider wraps its session: taps, typing, waits and expectations go to

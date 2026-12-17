@@ -84,7 +84,6 @@ function app(url: string, screen: () => Fiber) {
     },
     focus: () => {},
     keyboard: () => undefined,
-    interacting: () => false,
     requests: () => 0,
     timers: () => 0,
     frame: () => new Promise((r) => setTimeout(r, 1)),
@@ -230,17 +229,39 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
       p.calls.at(-1),
       'step [{"tap":{"id":"com.android.permissioncontroller:id/permission_deny_button"}}]',
     )
-    // An element the app does not have fails like Maestro, after the wait (short here).
-    const missing = await s.step(
-      step({ do: [{ wait: { for: { id: 'nunca' }, timeout: 300 } }] }),
-      {},
-    )
-    assert.equal(missing.ok, false)
-    assert.match(missing.error ?? '', /nunca/)
+    // An element the app's tree never shows: the device looks for it too (a native header, an alert).
+    await s.step(step({ do: [{ wait: { for: { id: 'nunca' }, timeout: 300 } }] }), {})
+    assert.equal(p.calls.at(-1), 'step [{"wait":{"for":{"id":"nunca"},"timeout":300}}]')
+    // After that native moment, the step's checks are Maestro's too.
+    await s.step(step({ do: [], expect: [{ visible: { id: 'algo-del-sistema' } }] }), {})
+    assert.equal(p.calls.at(-1), 'step []')
   } finally {
     a.stop()
     await s.stop()
   }
+})
+
+test('a new start of the app keeps the commands it was not handed yet', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const hello = (boot: string) =>
+    fetch(`${url}/agent/hello`, {
+      method: 'POST',
+      body: JSON.stringify({ boot, platform: 'ios', window: { width: 1, height: 1, scale: 1 } }),
+    })
+  await hello('old')
+  const answer = server.send({ cmd: 'ping' }, 5000)
+  // The app starts again before it asked for the command: the new start gets it.
+  await hello('new')
+  const next = await fetch(`${url}/agent/next?boot=new`)
+  const c = (await next.json()) as { id: number; cmd: string }
+  assert.equal(c.cmd, 'ping')
+  await fetch(`${url}/agent/result?boot=new`, {
+    method: 'POST',
+    body: JSON.stringify({ id: c.id, ok: true, value: 'pong' }),
+  })
+  assert.equal(await answer, 'pong')
+  await server.close()
 })
 
 test('a build without the helper: the flow goes through Maestro alone', async () => {

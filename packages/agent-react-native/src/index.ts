@@ -25,7 +25,6 @@ interface ReactNative {
     metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
   }
   Dimensions: { get(w: 'window'): { width: number; height: number; scale: number } }
-  InteractionManager: { runAfterInteractions(): { then(f: () => void): unknown } }
   Platform: { OS: string }
   TurboModuleRegistry: { get(name: string): unknown }
 }
@@ -45,14 +44,6 @@ export function startTrazoAgent(opts: { url: string }): void {
   const counters = count(g)
   const rn = require('react-native') as ReactNative
   const dom = rn.TurboModuleRegistry.get('NativeDOMCxx') as NativeDOM | null
-  // `InteractionManager` answers on the next tick when nothing holds it: a pending answer means busy.
-  let interacting = false
-  const watch = () => {
-    interacting = true
-    rn.InteractionManager.runAfterInteractions().then(() => {
-      interacting = false
-    })
-  }
   const sleep = (ms: number) => new Promise<void>((r) => counters.setTimeout(r, ms))
   const env: Env = {
     roots: currentRoots,
@@ -75,10 +66,6 @@ export function startTrazoAgent(opts: { url: string }): void {
     keyboard: () => {
       const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
       return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined
-    },
-    interacting: () => {
-      watch()
-      return interacting
     },
     requests: counters.requests,
     timers: counters.timers,

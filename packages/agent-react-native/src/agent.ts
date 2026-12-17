@@ -7,7 +7,7 @@ import {
   digest,
   disabled,
   type Fiber,
-  findItem,
+  findItems,
   hitTest,
   inputPropsOf,
   type Item,
@@ -24,8 +24,6 @@ export interface Env {
   focus(stateNode: unknown): void
   /** The keyboard's box while it is up: a finger there presses a key, not the app. */
   keyboard(): Rect | undefined
-  /** `InteractionManager` has handles: a JS-driven animation or transition is under way. */
-  interacting(): boolean
   requests(): number
   timers(): number
   frame(): Promise<void>
@@ -84,11 +82,10 @@ export async function idle(env: Env, ms: number): Promise<Busy | undefined> {
     const busy: Busy = {
       requests: env.requests(),
       timers: env.timers(),
-      interactions: env.interacting(),
       moving: now !== before,
     }
     before = now
-    if (!busy.requests && !busy.timers && !busy.interactions && !busy.moving) return undefined
+    if (!busy.requests && !busy.timers && !busy.moving) return undefined
     if (env.now() >= until) return busy
   }
 }
@@ -108,16 +105,21 @@ async function look(
   ready: (item: Item, root: Item) => string | undefined,
 ): Promise<{ item: Item; root: Item }> {
   const until = env.now() + ms
-  let why = `${name(selector)} is not on the screen`
+  let why: string | undefined
   for (;;) {
     const root = screen(env)
-    const item = findItem(root, selector, env.window())
-    if (item) {
+    // Each match in turn: one on a screen still mounted under the top one is covered, the top one's is not.
+    why = undefined
+    for (const item of findItems(root, selector, env.window())) {
       const not = ready(item, root)
       if (not === undefined) return { item, root }
-      why = not
+      why ??= not
     }
-    if (env.now() >= until) throw new AgentError(`${why}.`)
+    if (env.now() >= until)
+      // Not in the app's tree at all: a native view (a header, an alert, a system dialog) the device can reach.
+      throw why === undefined
+        ? new AgentError(`${name(selector)} is not on the screen.`, true)
+        : new AgentError(`${why}.`)
     await env.sleep(LOOK_MS)
   }
 }
@@ -187,8 +189,6 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
   call('onPressOut')
 }
 
-let eventCount = 1_000_000
-
 /**
  * Leaves `text` in the field as a person typing it would: the field takes the focus (the keyboard
  * comes up) and its change handler hears the new text, through the native field's own `onChange`
@@ -212,7 +212,10 @@ export async function type(
     string,
     unknown
   >
-  eventCount += 1
+  // The native field takes text from JS only when the count it sees is its own (iOS Fabric compares for
+  // equality): the event carries the count the field last reported, not a new one.
+  const count = host.mostRecentEventCount
+  const eventCount = typeof count === 'number' ? count : 0
   const event = { nativeEvent: { text, eventCount, target: 0 } }
   if (typeof host.onChange === 'function') host.onChange(event)
   else if (typeof props?.onChangeText === 'function') props.onChangeText(text)

@@ -31,6 +31,8 @@ export class AgentServer {
   private poll: ServerResponse | undefined
   private pollTimer: NodeJS.Timeout | undefined
   private waiting = new Map<number, Waiting>()
+  /** Commands handed to the app's code, not yet answered. */
+  private sent = new Set<number>()
   private next = 0
   readonly port: number
 
@@ -94,6 +96,7 @@ export class AgentServer {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id)
+        this.sent.delete(id)
         this.queue = this.queue.filter((c) => c.id !== id)
         reject(
           new AgentFailure(
@@ -124,6 +127,7 @@ export class AgentServer {
       this.queue.unshift(c)
       return
     }
+    this.sent.add(c.id)
     this.answerPoll(200, c)
   }
 
@@ -147,13 +151,16 @@ export class AgentServer {
     if (req.method === 'POST' && url.pathname === '/agent/hello') {
       const hello = JSON.parse(await body(req)) as AgentHello
       if (this.hello && this.hello.boot !== hello.boot) {
-        // The app's code started again: what the old start was asked will never be answered.
-        for (const [, w] of this.waiting) {
+        // The app's code started again: what the old start was handed will never be answered. What it was
+        // not handed yet stays queued for the new start.
+        for (const id of this.sent) {
+          const w = this.waiting.get(id)
+          if (!w) continue
           clearTimeout(w.timer)
           w.reject(new AgentFailure("The app's code started again before it answered."))
+          this.waiting.delete(id)
         }
-        this.waiting.clear()
-        this.queue = []
+        this.sent.clear()
         this.answerPoll(409)
       }
       this.hello = hello
@@ -183,6 +190,7 @@ export class AgentServer {
       const w = this.waiting.get(result.id)
       if (!w) return
       this.waiting.delete(result.id)
+      this.sent.delete(result.id)
       clearTimeout(w.timer)
       if (result.ok) w.resolve(result.value)
       else w.reject(new AgentFailure(result.error, result.native === true))

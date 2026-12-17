@@ -82,7 +82,6 @@ function env(root: Fiber, over: Partial<Env> = {}): Env & { clock: () => number 
     },
     focus: () => {},
     keyboard: () => undefined,
-    interacting: () => false,
     requests: () => 0,
     timers: () => 0,
     frame: async () => {
@@ -265,7 +264,7 @@ test('idle waits for requests, short timers and a still tree; after its time it 
   let requests = 2
   const e = env(root, { requests: () => requests })
   const busy = await idle(e, 200)
-  assert.deepEqual(busy, { requests: 2, timers: 0, interactions: false, moving: false })
+  assert.deepEqual(busy, { requests: 2, timers: 0, moving: false })
   requests = 0
   assert.equal(await idle(e, 200), undefined)
   // A tree that moves on every frame is not idle.
@@ -328,4 +327,37 @@ test("the app's requests count, also through a fetch set later; the helper's own
   g.clearTimeout(a)
   g.clearTimeout(b)
   assert.equal(counters.timers(), 0)
+})
+
+test('a label on the screen under the top one: the tap presses the one on top', async () => {
+  const said: string[] = []
+  const under = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('continuar', () => said.push('under'), [0, 700, 400, 60]),
+  )
+  const top = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('continuar', () => said.push('top'), [0, 600, 400, 60]),
+  )
+  const root = h('RCTView', {}, [0, 0, 400, 800], under, top)
+  await tap(env(root), { id: 'continuar' }, 300)
+  assert.deepEqual(said, ['top'])
+  // Nothing by that name in the app's tree: the device may have it (a native header, an alert).
+  const err = await tap(env(root), 'Permitir', 100).catch((e: unknown) => e)
+  assert.ok(err instanceof AgentError && err.native)
+})
+
+test('type hands the field its own event count, so iOS takes the text', async () => {
+  let got: unknown
+  const input = h(
+    'RCTSinglelineTextInputView',
+    { testID: 'pin', mostRecentEventCount: 7, onChange: (e: unknown) => (got = e) },
+    [0, 0, 400, 50],
+  )
+  await type(env(h('RCTView', {}, [0, 0, 400, 800], input)), { id: 'pin' }, '1234', 300)
+  assert.equal((got as { nativeEvent: { eventCount: number } }).nativeEvent.eventCount, 7)
 })

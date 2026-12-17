@@ -41,6 +41,5 @@ export type AgentResult =
 export interface Busy {
   requests: number // requests in flight
   timers: number // short timers pending (under a second)
-  interactions: boolean // `InteractionManager` has handles (a JS animation, a transition)
   moving: boolean // two tree reads a frame apart differ
 }

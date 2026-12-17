@@ -39,11 +39,18 @@ function toElement(n: AgentNode): ElementNode {
 }
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+/** The first element on the screen (some size, inside the window: the tree's root) that the selector names. */
 function find(n: ElementNode, sel: Selector): ElementNode | undefined {
   const text = typeof sel === 'string' ? sel : 'text' in sel ? sel.text : undefined
   const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
+  const [, , ww, wh] = n.bounds ?? [0, 0, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]
+  const seen = (e: ElementNode) => {
+    if (!e.bounds) return false
+    const [x, y, w, h] = e.bounds
+    return w > 0 && h > 0 && x < ww && y < wh && x + w > 0 && y + h > 0
+  }
   const walk = (x: ElementNode, test: (e: ElementNode) => boolean): ElementNode | undefined => {
-    if (test(x)) return x
+    if (x !== n && seen(x) && test(x)) return x
     for (const c of x.children) {
       const hit = walk(c, test)
       if (hit) return hit
@@ -128,7 +135,7 @@ export class AgentSession implements Session {
       this.native = true
     }
     for (const e of step.expect ?? []) {
-      const failed = await this.check(e)
+      const failed = await this.check(e, step, values)
       if (failed) return done(failed)
     }
     return done()
@@ -151,9 +158,11 @@ export class AgentSession implements Session {
         else {
           const { for: sel, timeout = LOOK_MS } = a.wait
           const shown = await this.until(timeout, (t) => find(t, sel) !== undefined)
+          // Never in the app's own tree: maybe a native view (an alert, a header); the device looks too.
           if (!shown)
             return new AgentFailure(
-              `${JSON.stringify(sel)} did not show within ${timeout / 1000} s.`,
+              `${JSON.stringify(sel)} did not show in the app's tree within ${timeout / 1000} s.`,
+              true,
             )
         }
       }
@@ -176,7 +185,17 @@ export class AgentSession implements Session {
     }
   }
 
-  private async check(e: Expect): Promise<string | undefined> {
+  private async check(
+    e: Expect,
+    step: ResolvedStep,
+    values: Record<string, string>,
+  ): Promise<string | undefined> {
+    // After a native moment the screen is the system's: Maestro checks it.
+    if (this.native) {
+      const { open: _open, ...rest } = step
+      const r = await this.phone.step({ ...rest, do: [], expect: [e] }, values)
+      return r.ok ? undefined : r.error
+    }
     const ms = ('timeout' in e ? e.timeout : undefined) ?? LOOK_MS
     if ('visible' in e)
       return (await this.until(ms, (t) => find(t, e.visible) !== undefined))
