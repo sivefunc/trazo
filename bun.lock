@@ -120,6 +120,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
+        "@trazo/agent-react-native": "workspace:*",
         "@trazo/format": "workspace:*",
         "@trazo/provider-api": "workspace:*",
         "sharp": "0.35.5",

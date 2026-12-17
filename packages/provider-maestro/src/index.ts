@@ -78,6 +78,7 @@ import {
 } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
+import { withAgent } from './agent-session.ts'
 import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
@@ -200,7 +201,7 @@ export function maestroProvider(): Provider {
         await restore(platform, device, saved, left).catch(() => {})
         throw e
       }
-      return new PhoneSession(maestro, {
+      const phone = new PhoneSession(maestro, {
         platform,
         device: opts.device,
         appId,
@@ -216,6 +217,14 @@ export function maestroProvider(): Provider {
         prep,
         quick: opts.speed?.settle === 'quick',
       })
+      // A trial (speed spec 4): the helper inside the app's test build drives what it can.
+      if (process.env.TRAZO_DRIVE !== 'agent') return phone
+      try {
+        return await withAgent(phone, { platform, device, log: opts.log, exec: out })
+      } catch (e) {
+        await phone.stop().catch(() => {})
+        throw e
+      }
     },
   }
 }

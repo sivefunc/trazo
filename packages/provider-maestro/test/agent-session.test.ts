@@ -1,0 +1,260 @@
+// The helper's link end to end on this computer: Trazo's server, the helper's own loop and commands
+// over fake fibers, and a fake Maestro session for what the helper leaves to the device. What a run
+// would not show: an action sent to the wrong side, a screen read from the app while a system view is
+// on top, a flow that waits forever for a helper the build does not have.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { type Env, run } from '../../agent-react-native/src/agent.ts'
+import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../../agent-react-native/src/fiber.ts'
+import { serve } from '../../agent-react-native/src/link.ts'
+import type { ResolvedStep } from '@trazo/format'
+import type { ElementNode, Session } from '@trazo/provider-api'
+import { AgentServer } from '../src/agent-server.ts'
+import { AgentSession } from '../src/agent-session.ts'
+
+type Box = [number, number, number, number]
+const link = (f: Fiber, kids: Fiber[]) => {
+  f.child = kids[0] ?? null
+  kids.forEach((k, i) => {
+    k.return = f
+    k.sibling = kids[i + 1] ?? null
+  })
+  return f
+}
+const h = (type: string, props: Record<string, unknown>, box: Box, ...kids: Fiber[]) =>
+  link(
+    {
+      tag: HOST_COMPONENT,
+      type,
+      memoizedProps: props,
+      stateNode: { box },
+      child: null,
+      sibling: null,
+      return: null,
+    },
+    kids,
+  )
+const c = (props: Record<string, unknown>, ...kids: Fiber[]) =>
+  link(
+    {
+      tag: 0,
+      type: () => null,
+      memoizedProps: props,
+      stateNode: null,
+      child: null,
+      sibling: null,
+      return: null,
+    },
+    kids,
+  )
+const t = (s: string): Fiber => ({
+  tag: HOST_TEXT,
+  type: null,
+  memoizedProps: s,
+  stateNode: null,
+  child: null,
+  sibling: null,
+  return: null,
+})
+
+/** A fake app: its screen, its helper's loop against `url`, and a way to start its code again. */
+function app(url: string, screen: () => Fiber) {
+  let stopped = false
+  let boots = 0
+  const env: Env = {
+    roots: () => [
+      link(
+        {
+          tag: 3,
+          type: null,
+          memoizedProps: null,
+          stateNode: null,
+          child: null,
+          sibling: null,
+          return: null,
+        },
+        [screen()],
+      ),
+    ],
+    window: () => ({ width: 400, height: 800 }),
+    measure: (s) => {
+      const b = (s as { box?: Box } | null)?.box
+      return b ? { x: b[0], y: b[1], width: b[2], height: b[3] } : undefined
+    },
+    focus: () => {},
+    keyboard: () => undefined,
+    interacting: () => false,
+    requests: () => 0,
+    timers: () => 0,
+    frame: () => new Promise((r) => setTimeout(r, 1)),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  }
+  const start = () => {
+    boots++
+    const mine = boots
+    void serve({
+      url,
+      hello: {
+        boot: `boot-${mine}`,
+        platform: 'ios',
+        window: { width: 400, height: 800, scale: 3 },
+      },
+      fetch: (u, init) => fetch(u, init as RequestInit),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      stop: () => stopped || boots !== mine,
+      handle: async (cmd) => {
+        try {
+          const value = await run(env, cmd)
+          return value === undefined ? { id: cmd.id, ok: true } : { id: cmd.id, ok: true, value }
+        } catch (e) {
+          const native = (e as { native?: boolean }).native === true
+          return {
+            id: cmd.id,
+            ok: false,
+            error: (e as Error).message,
+            ...(native ? { native } : {}),
+          }
+        }
+      },
+    })
+  }
+  return { start, stop: () => (stopped = true) }
+}
+
+/** A fake Maestro session: it records what reaches it; `onRelaunch` starts the app's code again. */
+function phone(onRelaunch: () => void) {
+  const calls: string[] = []
+  const s: Session = {
+    profile: 'ios-x',
+    async relaunch() {
+      calls.push('relaunch')
+      onRelaunch()
+    },
+    async step(step) {
+      calls.push(`step ${JSON.stringify(step.do ?? [])}${step.open ? ` open ${step.open}` : ''}`)
+      return { ok: true, ms: 1 }
+    },
+    async screenshot() {
+      return new Uint8Array()
+    },
+    async tree(): Promise<ElementNode> {
+      calls.push('tree')
+      return { role: 'system', id: 'picker', children: [] }
+    },
+    async read() {
+      return ''
+    },
+    replay: () => undefined,
+    async stop() {
+      calls.push('stop')
+    },
+  }
+  return { s, calls }
+}
+
+const step = (over: Pick<ResolvedStep, 'do' | 'expect'>): ResolvedStep => ({
+  on: 'mobile',
+  flow: 'f',
+  index: 1,
+  at: { file: 'f.flow.yaml', line: 1, col: 1 },
+  ...over,
+})
+
+test('app actions go to the helper, native ones to Maestro; the screen after a native moment comes from Maestro', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  let pressed = 0
+  let name = ''
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      c({ onPress: () => pressed++ }, h('RCTView', { testID: 'adjuntar' }, [0, 700, 100, 60])),
+      h(
+        'RCTSinglelineTextInputView',
+        {
+          testID: 'nombre',
+          onChange: (e: { nativeEvent: { text: string } }) => (name = e.nativeEvent.text),
+        },
+        [0, 100, 400, 50],
+      ),
+      h('RCTText', { testID: 'titulo' }, [0, 0, 400, 40], t('Chat')),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  const logs: string[] = []
+  const s = new AgentSession(p.s, server, (l) => logs.push(l))
+  try {
+    await s.relaunch()
+    const r = await s.step(
+      step({
+        do: [
+          { tap: { id: 'adjuntar' } },
+          { type: { into: { id: 'nombre' }, text: 'Lucía' } },
+          { upload: { into: { id: 'adjuntos-galeria' }, file: 'x.png' } },
+        ],
+      }),
+      {},
+    )
+    assert.deepEqual(r.ok, true, r.error)
+    assert.equal(pressed, 1)
+    assert.equal(name, 'Lucía')
+    assert.deepEqual(p.calls, [
+      'relaunch',
+      'step [{"upload":{"into":{"id":"adjuntos-galeria"},"file":"x.png"}}]',
+    ])
+    // The upload left a picker on top: Maestro reads the screen.
+    assert.equal((await s.tree()).id, 'picker')
+    // The next app action brings the reads back to the app.
+    const back = await s.step(
+      step({
+        do: [{ tap: 'Chat' }, { tap: { id: 'adjuntar' } }],
+        expect: [{ visible: { id: 'titulo' } }],
+      }),
+      {},
+    )
+    assert.equal(back.ok, true, back.error)
+    assert.equal(pressed, 2)
+    const tree = await s.tree()
+    assert.equal(tree.role, 'window')
+    assert.equal(p.calls.filter((c) => c === 'tree').length, 1)
+    // A system id goes to the device without asking the app.
+    await s.step(
+      step({ do: [{ tap: { id: 'com.android.permissioncontroller:id/permission_deny_button' } }] }),
+      {},
+    )
+    assert.equal(
+      p.calls.at(-1),
+      'step [{"tap":{"id":"com.android.permissioncontroller:id/permission_deny_button"}}]',
+    )
+    // An element the app does not have fails like Maestro, after the wait (short here).
+    const missing = await s.step(
+      step({ do: [{ wait: { for: { id: 'nunca' }, timeout: 300 } }] }),
+      {},
+    )
+    assert.equal(missing.ok, false)
+    assert.match(missing.error ?? '', /nunca/)
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('a build without the helper: the flow goes through Maestro alone', async () => {
+  const server = await AgentServer.open(0)
+  const p = phone(() => {})
+  const logs: string[] = []
+  const s = new AgentSession(p.s, server, (l) => logs.push(l))
+  // Shorter than the real wait: the helper never calls.
+  const helloAfter = server.helloAfter.bind(server)
+  server.helloAfter = (not) => helloAfter(not, 200)
+  await s.relaunch()
+  await s.step(step({ do: [{ tap: 'Seguir' }] }), {})
+  await s.tree()
+  assert.deepEqual(p.calls, ['relaunch', 'step [{"tap":"Seguir"}]', 'tree'])
+  assert.match(logs.join('\n'), /did not say hello/)
+  await s.stop()
+})

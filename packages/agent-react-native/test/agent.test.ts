@@ -81,6 +81,7 @@ function env(root: Fiber, over: Partial<Env> = {}): Env & { clock: () => number 
       return box ? { x: box[0], y: box[1], width: box[2], height: box[3] } : undefined
     },
     focus: () => {},
+    keyboard: () => undefined,
     interacting: () => false,
     requests: () => 0,
     timers: () => 0,
@@ -198,6 +199,24 @@ test('a covered button fails, naming what covers it; a sheet that leaves in time
   }
   await tap(e, { id: 'enviar' }, 2000)
   assert.equal(pressed, 2)
+})
+
+test('a button under the keyboard fails until the app moves it above', async () => {
+  let pressed = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('seguir', () => pressed++, [0, 700, 400, 60]),
+  )
+  const keyboard = { x: 0, y: 500, width: 400, height: 300 }
+  await assert.rejects(
+    tap(env(root, { keyboard: () => keyboard }), { id: 'seguir' }, 300),
+    /#seguir is under the keyboard/,
+  )
+  assert.equal(pressed, 0)
+  await tap(env(root), { id: 'seguir' }, 300)
+  assert.equal(pressed, 1)
 })
 
 test('a disabled button fails after the wait; one with no onPress is left to the device', async () => {

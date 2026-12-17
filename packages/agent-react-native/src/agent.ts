@@ -22,6 +22,8 @@ export interface Env {
   window(): { width: number; height: number }
   measure(stateNode: unknown): Rect | undefined
   focus(stateNode: unknown): void
+  /** The keyboard's box while it is up: a finger there presses a key, not the app. */
+  keyboard(): Rect | undefined
   /** `InteractionManager` has handles: a JS-driven animation or transition is under way. */
   interacting(): boolean
   requests(): number
@@ -162,6 +164,9 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
   let landed: Item | undefined
   await look(env, selector, ms, (item, root) => {
     at = center(item)
+    const k = env.keyboard()
+    if (k && at.x >= k.x && at.x < k.x + k.width && at.y >= k.y && at.y < k.y + k.height)
+      return `${name(selector)} is under the keyboard`
     const hit = hitTest(root, at.x, at.y)
     if (!hit || !within(hit, item))
       return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`

@@ -326,6 +326,32 @@ targets:
 - What the reset leaves is the app's to prove: a round with `start: reset` must give the same captures as one
   without. A capture that differs is a finding, as in 3.1.
 
+### 3.8 Trial: a helper inside the app (`TRAZO_DRIVE=agent`)
+
+Maestro drives the app from outside: to know that a tap landed it compares screenshots, and to find a button it
+reads the whole accessibility tree. The app's own code knows both at once. A trial, not yet a config key:
+
+- `@trazo/agent-react-native` goes in a React Native app's test build only. The app's entry calls
+  `startTrazoAgent({ url: 'http://127.0.0.1:8735' })` before its first import; a build that only imports it is
+  unchanged. It reads React's committed tree through the developer-tools hook (release builds call it too),
+  measures each native view through React Native's DOM module, and answers Trazo's commands over HTTP: the app
+  asks `GET /agent/next` (held up to 20 s) and posts `POST /agent/result`, so the phone opens no port; an
+  Android emulator reaches the computer through `adb reverse`.
+- `tap` presses where a finger at the element's center lands: the element must be on top there (a covered one
+  fails, naming what covers it; under the keyboard too), and the press goes to the nearest `onPress` up from
+  there, as React Native's responder bubbles. No `onPress` (a gesture handler, a native control): the device taps
+  it through Maestro. `type` focuses the field and hands the text to the native field's `onChange`.
+- `tree` answers once the app is idle (no request in flight, no timer under 1 s, no `InteractionManager` handle,
+  the tree the same a frame apart), up to 3 s. Animations run by the native side are not seen; the screenshot is
+  still the device's.
+- With `TRAZO_DRIVE=agent` the Maestro provider wraps its session: taps, typing, waits and expectations go to
+  the helper; links, relaunches and resets, system dialogs (an id with `:` or `/`), pickers, the camera,
+  notifications, the back key and screenshots stay with Maestro. After such a native moment the screen is read
+  through Maestro until the next action the helper does. After a relaunch or reset the helper's hello (a new id
+  per start of the app's code) says it is there; without it the flow goes through Maestro alone.
+- What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
+  button's own handling), and typing into a field the app does not control leaves the field's native text empty.
+
 ## 4. What is measured before and after
 
 A round of all flows per platform, `full` and `fast`, same commits, same machine. Per platform: minutes, steps,

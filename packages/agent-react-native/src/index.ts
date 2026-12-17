@@ -5,8 +5,9 @@
 //   if (isTestBuild) startTrazoAgent({ url: 'http://127.0.0.1:8735' })
 //   import 'expo-router/entry'
 //
-// Importing it installs React's developer-tools hook (it must be there before React Native's
-// renderer loads); starting it counts the app's requests and timers and opens the link to Trazo.
+// Starting it installs React's developer-tools hook (so it must run before React Native's renderer
+// loads: in the entry, before the app's first import), counts the app's requests and timers, and
+// opens the link to Trazo. Only imported, it does nothing: a build that never starts it is as before.
 
 import { AgentError, type Env, run } from './agent.ts'
 import { currentRoots, installHook } from './hook.ts'
@@ -16,11 +17,13 @@ import type { AgentCommand, AgentResult } from './protocol.ts'
 
 export type { AgentCommand, AgentHello, AgentNode, AgentResult, Busy } from './protocol.ts'
 
-installHook(globalThis as unknown as Record<string, unknown>)
-
 declare const require: (name: string) => unknown
 
 interface ReactNative {
+  Keyboard: {
+    isVisible(): boolean
+    metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
+  }
   Dimensions: { get(w: 'window'): { width: number; height: number; scale: number } }
   InteractionManager: { runAfterInteractions(): { then(f: () => void): unknown } }
   Platform: { OS: string }
@@ -37,6 +40,7 @@ let started = false
 export function startTrazoAgent(opts: { url: string }): void {
   if (started) return
   started = true
+  installHook(globalThis as unknown as Record<string, unknown>)
   const g = globalThis as unknown as Parameters<typeof count>[0]
   const counters = count(g)
   const rn = require('react-native') as ReactNative
@@ -67,6 +71,10 @@ export function startTrazoAgent(opts: { url: string }): void {
       const pub = (stateNode as { canonical?: { publicInstance?: { focus?: () => void } } } | null)
         ?.canonical?.publicInstance
       pub?.focus?.()
+    },
+    keyboard: () => {
+      const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
+      return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined
     },
     interacting: () => {
       watch()
