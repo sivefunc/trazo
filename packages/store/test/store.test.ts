@@ -53,7 +53,7 @@ test('a screenshot is kept as WebP with the same pixels, named by the PNG it cam
   store.close()
 })
 
-test('keepImage: the PNG is there at once, the WebP once flushed, and the PNG then goes', async () => {
+test('keepImage: the PNG is there at once, the WebP once flushed, and the PNG goes only then', async () => {
   const store = openStore(join(dir, 'keep'))
   const bytes = await plainPng()
   const hash = store.keepImage(bytes)

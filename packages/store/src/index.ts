@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { imagePath, keepImage, putImage } from './images.ts'
+import { dropPng, imagePath, keepImage, putImage } from './images.ts'
 import { objectPath, putObject } from './objects.ts'
 import { flowRunState, type RunState, runState } from './state.ts'
 
@@ -205,13 +205,20 @@ export class Store {
    */
   keepImage(png: Uint8Array): string {
     const { hash, done } = keepImage(this.dir, png)
-    if (done) this.encoding = this.encoding.then(done)
+    if (done)
+      this.encoding = this.encoding.then(async () => {
+        if (await done()) this.encoded.push(hash)
+      })
     return hash
   }
 
-  /** Waits for every WebP `keepImage` left to write. */
-  flushImages(): Promise<void> {
-    return this.encoding
+  /** Images `keepImage` wrote as WebP whose PNG is still there. */
+  private encoded: string[] = []
+
+  /** Waits for every WebP `keepImage` left to write, then removes their PNGs. */
+  async flushImages(): Promise<void> {
+    await this.encoding
+    for (const hash of this.encoded.splice(0)) dropPng(this.dir, hash)
   }
 
   path(hash: string, ext: string): string {

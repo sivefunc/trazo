@@ -11,7 +11,11 @@ import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
 /** `screens`: per read, whether the screen shows the reset element; the last one repeats. */
-function session(platform: 'ios' | 'android', screens: boolean[], resetLink?: string) {
+function session(
+  platform: 'ios' | 'android',
+  screens: (boolean | 'open-in')[],
+  resetLink?: string,
+) {
   const events: string[] = []
   const logs: string[] = []
   let clock = 0
@@ -23,7 +27,10 @@ function session(platform: 'ios' | 'android', screens: boolean[], resetLink?: st
     async inspect() {
       clock += 150 // a read takes time
       const marked = screens[Math.min(shown++, screens.length - 1)] ?? false
-      const elements = [{ a11y: 'Home' }, ...(marked ? [{ rid: RESET_ID }] : [])]
+      const elements =
+        marked === 'open-in'
+          ? [{ a11y: 'Open in “Example”?' }]
+          : [{ a11y: 'Home' }, ...(marked ? [{ rid: RESET_ID }] : [])]
       return JSON.stringify({ ui_schema: { platform }, elements })
     },
     async close() {},
@@ -102,4 +109,11 @@ test('a reset never seen relaunches the app; so does a flow without a reset link
   await notAsked.s.relaunch()
   assert.equal(notAsked.events.filter((e) => e.includes('openurl')).length, 0)
   assert.equal(launched(notAsked.events), 1)
+})
+
+test('iOS asks «Open in …?» when the app was not in front: answered, the reset goes on', async () => {
+  const { s, events } = session('ios', [false, 'open-in', true, false], '/test/reset')
+  await s.relaunch({ reset: true })
+  assert.equal(launched(events), 0)
+  assert.equal(events.filter((e) => e.includes('tapOn')).length, 1)
 })

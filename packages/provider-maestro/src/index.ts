@@ -36,6 +36,7 @@ import {
   isPhoto,
   label,
   launchApp,
+  OPEN_IN_ANSWER,
   OPEN_IN_QUESTION,
   type Piece,
   type PhonePlatform,
@@ -445,6 +446,7 @@ export class PhoneSession implements Session {
     fontScale?: number
     reset?: boolean
   }): Promise<void> {
+    let wiped = false // the keychain, already, by a reset in place that did not happen
     // The flow before passed and both start alike: the app wipes itself in place (speed spec 3.7).
     if (start?.reset && this.setup.target.resetLink !== undefined && this.textScale === undefined) {
       const began = this.now()
@@ -459,10 +461,11 @@ export class PhoneSession implements Session {
         return
       }
       this.setup.log(`reset in place did not happen (${why}); relaunching`)
+      wiped = this.setup.keychain
     }
     // `clearState` leaves the app's keychain items: an app that keeps its session there would
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
-    if (this.setup.keychain) await resetKeychain(this.setup.device)
+    if (this.setup.keychain && !wiped) await resetKeychain(this.setup.device)
     // The flow's text size before the app starts, which reads it then; a flow without one gets the
     // device's own back. Its captures go under a profile of their own (`-text150`): the same screen
     // in large text is not compared with its default size.
@@ -514,12 +517,22 @@ export class PhoneSession implements Session {
           '-s',
           device,
           'shell',
-          `am start -a android.intent.action.VIEW -d '${link}' ${appId}`,
+          `am start -a android.intent.action.VIEW -d '${link.replaceAll("'", "'\\''")}' ${appId}`,
         ])
     } catch (e) {
       return `opening ${link}: ${firstLine(e)}`
     }
-    const shows = async () => showsId(await this.m.inspect(), RESET_ID)
+    let answered = false
+    const shows = async () => {
+      const raw = await this.m.inspect()
+      // The app was not in front after all: iOS asks «Open in …?». Answered, the link reaches the app.
+      if (platform === 'ios' && !answered && showsText(raw, OPEN_IN_QUESTION)) {
+        answered = true
+        await this.run([OPEN_IN_ANSWER])
+        return false
+      }
+      return showsId(raw, RESET_ID)
+    }
     const seenBy = this.now() + RESET_SHOW_MS
     while (!(await shows().catch(() => false))) {
       if (this.now() >= seenBy)

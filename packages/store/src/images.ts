@@ -53,27 +53,33 @@ export async function putImage(dir: string, png: Uint8Array): Promise<string> {
 /**
  * Keeps a PNG at once and its WebP later, so a run's next step does not wait for the encoder
  * (about 1 s for an iPhone screenshot). The PNG is on disk when this returns: a reader finds it
- * through `imagePath`, and a run killed before `done` keeps it, as a store from before WebP does.
- * `done` writes the WebP and then removes the PNG; if the encoder fails, the PNG stays.
+ * through `imagePath`, and a run killed before the end keeps it, as a store from before WebP does.
+ * `done` writes the WebP (true when it did; if the encoder fails, the PNG stays). The PNG is left
+ * for `dropPng`, once the run is over: a reader that took its path a moment before still finds it.
  */
 export function keepImage(
   dir: string,
   png: Uint8Array,
-): { hash: string; done?: () => Promise<void> } {
+): { hash: string; done?: () => Promise<boolean> } {
   const hash = createHash('sha256').update(png).digest('hex')
   if (existsSync(imagePath(dir, hash))) return { hash }
-  const path = objectPath(dir, hash, 'png')
-  writeObject(path, png)
+  writeObject(objectPath(dir, hash, 'png'), png)
   if (onlyPng(png)) return { hash }
   const done = async () => {
     try {
       writeObject(objectPath(dir, hash, 'webp'), await toWebp(png))
-      rmSync(path, { force: true })
+      return true
     } catch {
-      // The PNG stays: the same pixels, only bigger.
+      return false // the PNG stays: the same pixels, only bigger
     }
   }
   return { hash, done }
+}
+
+/** Removes the PNG of an image whose WebP is there (`keepImage`). */
+export function dropPng(dir: string, hash: string): void {
+  if (existsSync(objectPath(dir, hash, 'webp')))
+    rmSync(objectPath(dir, hash, 'png'), { force: true })
 }
 
 const pixels = (image: Uint8Array) =>
