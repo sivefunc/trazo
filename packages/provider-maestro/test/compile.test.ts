@@ -320,6 +320,20 @@ test('upload through the Files picker on iOS: into On My iPhone, open, Browse, t
   })
 })
 
+// Recent can open without a file the library has (the first photo of a session, API 36): the pick
+// waits 5 s, pulls the list down once if the file is not there, and then waits the usual time.
+const pickFromRecent = (title: { id: string; text: string }) => [
+  { extendedWaitUntil: { visible: title, timeout: 5000, optional: true } },
+  {
+    runFlow: {
+      when: { notVisible: title },
+      commands: [{ swipe: { start: '50%, 30%', end: '50%, 75%', duration: 400 } }],
+    },
+  },
+  { extendedWaitUntil: { visible: title, timeout: 15000 } },
+  { tapOn: title },
+]
+
 test('upload through the Files picker on Android: addMedia, the library has it, open, Recent by name', () => {
   const ctx = { ...android, configDir: '/project', media: () => '/run/media/17-1.png' }
   const pieces = compileStep(
@@ -331,10 +345,7 @@ test('upload through the Files picker on Android: addMedia, the library has it, 
     ['action 1, upload #proof-add, add the file', [{ addMedia: ['/run/media/17-1.png'] }]],
     ['action 1, upload #proof-add, wait for the file in the photo library', '/run/media/17-1.png'],
     ['action 1, upload #proof-add, open the picker', [{ tapOn: { id: 'proof-add' } }]],
-    [
-      'action 1, upload #proof-add, pick the file',
-      [{ extendedWaitUntil: { visible: title, timeout: 15000 } }, { tapOn: title }],
-    ],
+    ['action 1, upload #proof-add, pick the file', pickFromRecent(title)],
   ])
   // The tap on `into` keeps its text fallback; the pick fails with what it looked for.
   assert.deepEqual(pieces[2]?.kind === 'run' && pieces[2].fallback, [
@@ -356,10 +367,7 @@ test('upload of a document through the Files picker on Android: pushed to Downlo
       '/sdcard/Download/17-1.pdf',
     ],
     ['action 1, upload #proof-add, open the picker', [{ tapOn: { id: 'proof-add' } }]],
-    [
-      'action 1, upload #proof-add, pick the file',
-      [{ extendedWaitUntil: { visible: title, timeout: 15000 } }, { tapOn: title }],
-    ],
+    ['action 1, upload #proof-add, pick the file', pickFromRecent(title)],
   ])
   assert.ok(!JSON.stringify(pieces).includes('addMedia'))
   // An image keeps addMedia whatever the case of its extension; anything else is pushed.

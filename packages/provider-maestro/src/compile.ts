@@ -269,6 +269,10 @@ export function filesCellId(name: string): string {
  * - Android opens DocumentsUI on "Recent", which lists the media library's files, the photos in
  *   Pictures and the files in Download alike; each file's `android:id/title` is its name. Tapping
  *   it picks it and returns to the app. The name does not depend on the language.
+ *   Recent can open without a photo the library already has, and stays so: the first photo of a
+ *   session, with no other photo on the device, showed "No items" for the whole wait (API 36
+ *   emulator, 2026-12-17: 5 times out of 5; the next photo of the same session showed). A pull to
+ *   refresh lists it, so when the file is not there after 5 s Trazo pulls the list down once.
  */
 export const PICK_FILE: Record<
   PhonePlatform,
@@ -292,10 +296,17 @@ export const PICK_FILE: Record<
     const title = () => ({ id: 'android:id/title', text: escapeRegExp(name) })
     return {
       commands: [
+        { extendedWaitUntil: { visible: title(), timeout: 5000, optional: true } },
+        {
+          runFlow: {
+            when: { notVisible: title() },
+            commands: [{ swipe: { start: '50%, 30%', end: '50%, 75%', duration: 400 } }],
+          },
+        },
         { extendedWaitUntil: { visible: title(), timeout: DEFAULT_TIMEOUT } },
         { tapOn: title() },
       ],
-      hint: `The system Files picker (DocumentsUI) did not show "${name}" (\`android:id/title\`) in its Recent files. Trazo picks from Recent, where the picker opens; a picker that opens on another place is not handled.`,
+      hint: `The system Files picker (DocumentsUI) did not show "${name}" (\`android:id/title\`) in its Recent files, also after pulling the list down to refresh it. Trazo picks from Recent, where the picker opens; a picker that opens on another place is not handled.`,
     }
   },
 }
