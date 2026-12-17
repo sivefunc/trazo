@@ -201,6 +201,9 @@ iOS:
   "<app>"?» answer after `openLink` paid it on every link; the provider now reads the screen for
   the alert itself (speed spec 3.6). Before adding one, see whether the provider can read the
   screen instead.
+- `xcrun simctl openurl` with a link to the app's scheme asks «Open in …?» only when the app is not in front;
+  with the app in front the link went straight in (0.29 s, iOS 27.2 simulator, 17-dic). `start: reset` relies on
+  it and still answers the question when it shows (speed spec 3.7).
 - Since iOS 26 a swipe right anywhere on a pushed screen is the system's "back", and
   react-native-screens cancels the app's own touch when it starts. The sample's chat reads that
   swipe, so its screen sets `fullScreenGestureEnabled: false`.
