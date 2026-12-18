@@ -33,6 +33,8 @@ export interface Env {
   sleep(ms: number): Promise<void>
   /** For `about`. */
   about?(): Record<string, unknown>
+  /** How many native alerts (`Alert.alert`, `Alert.prompt`) are up: they are not in React's tree. */
+  alerts?(): number
 }
 
 /** A command the helper cannot do; `native`: the device can (a gesture handler, a system view). */
@@ -42,6 +44,12 @@ export class AgentError extends Error {
     super(message)
     this.native = native
   }
+}
+
+/** A native alert is over the app: what React's tree shows is under it, and only the device can reach it. */
+function noAlert(env: Env): void {
+  if ((env.alerts?.() ?? 0) > 0)
+    throw new AgentError("A native alert is over the app; it is not in React's tree.", true)
 }
 
 /** Between two looks while waiting for an element. */
@@ -197,6 +205,7 @@ function pressEvent(x: number, y: number, item: Item, at: number) {
  * finger lands on. No `onPress` (a gesture handler, a native control): `native`, for the device.
  */
 export async function tap(env: Env, selector: AgentSelector, ms: number): Promise<void> {
+  noAlert(env)
   let handler: Record<string, unknown> | undefined
   let at = { x: 0, y: 0 }
   let landed: Item | undefined
@@ -220,6 +229,8 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
     const f = handler?.[k]
     if (typeof f === 'function') f(e)
   }
+  // What the press opens and closes before the next read is not seen: that read counts from its own start.
+  lastSeen.delete(env)
   call('onPressIn')
   call('onPress')
   call('onPressOut')
@@ -228,7 +239,8 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
 /**
  * Leaves `text` in the field as a person typing it would: the field takes the focus (the keyboard
  * comes up) and its change handler hears the new text, through the native field's own `onChange`
- * when it has one, so React Native's text input keeps its value in step.
+ * when it has one, so React Native's text input keeps its value in step. The field must be on top at
+ * its center, as for a tap, and takes no more than its `maxLength`, as the native field would.
  */
 export async function type(
   env: Env,
@@ -236,11 +248,16 @@ export async function type(
   text: string,
   ms: number,
 ): Promise<void> {
+  noAlert(env)
   let props: Record<string, unknown> | undefined
-  const { item } = await look(env, selector, ms, (item) => {
+  const { item } = await look(env, selector, ms, (item, root) => {
     props = inputPropsOf(item)
     if (!props) return `${name(selector)} is not a text field`
     if (props.editable === false || disabled(props)) return `${name(selector)} does not take text`
+    const at = center(item)
+    const hit = hitTest(root, at.x, at.y)
+    if (!hit || !within(hit, item))
+      return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`
     return undefined
   })
   env.focus(item.fiber.stateNode)
@@ -248,13 +265,16 @@ export async function type(
     string,
     unknown
   >
+  const max = host.maxLength ?? props?.maxLength
+  const kept = typeof max === 'number' && max >= 0 ? text.slice(0, max) : text
   // The native field takes text from JS only when the count it sees is its own (iOS Fabric compares for
   // equality): the event carries the count the field last reported, not a new one.
   const count = host.mostRecentEventCount
   const eventCount = typeof count === 'number' ? count : 0
-  const event = { nativeEvent: { text, eventCount, target: 0 } }
+  const event = { nativeEvent: { text: kept, eventCount, target: 0 } }
+  lastSeen.delete(env)
   if (typeof host.onChange === 'function') host.onChange(event)
-  else if (typeof props?.onChangeText === 'function') props.onChangeText(text)
+  else if (typeof props?.onChangeText === 'function') props.onChangeText(kept)
   else if (typeof props?.onChange === 'function') props.onChange(event)
 }
 
@@ -269,6 +289,7 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
     case 'about':
       return { ...env.about?.(), window: env.window(), nodes: count(screen(env).node) }
     case 'tree': {
+      noAlert(env)
       const { busy, node, waited, stillMs } =
         c.idleMs === undefined
           ? { busy: undefined, node: screen(env).node, waited: undefined, stillMs: undefined }

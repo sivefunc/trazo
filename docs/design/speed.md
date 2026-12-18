@@ -344,7 +344,12 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
 - `tap` presses where a finger at the element's center lands: the element must be on top there (a covered one
   fails, naming what covers it; under the keyboard too), and the press goes to the nearest `onPress` up from
   there, as React Native's responder bubbles. No `onPress` (a gesture handler, a native control): the device taps
-  it through Maestro. `type` focuses the field and hands the text to the native field's `onChange`.
+  it through Maestro. `type` takes a field on top at its center, focuses it and hands the text, cut to its
+  `maxLength`, to the native field's `onChange`. A child outside a parent with `overflow: hidden` takes no press.
+- The tree leaves out the screens of a native stack under its top one (they stay mounted at full size) except
+  under a transparent modal, as the system's accessibility tree does. A native alert is not in React's tree: the
+  helper wraps `Alert.alert` and `Alert.prompt` to count those up, and while one is, `tree`, `tap` and `type`
+  answer `native`, so Trazo reads, taps and checks through Maestro.
 - `tree` answers once the app is idle (no request in flight, no timer under 1 s (React Native 0.88 has no `InteractionManager` in release builds),
   the tree the same a frame apart), up to 3 s. Animations run by the native side are not seen; the screenshot is
   still the device's.

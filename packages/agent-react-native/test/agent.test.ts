@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AgentError, type Env, idle, run, screen, tap, type } from '../src/agent.ts'
+import { trackAlerts } from '../src/alerts.ts'
 import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
 import { count } from '../src/idle.ts'
 
@@ -440,4 +441,156 @@ test('a Modal still mounted but closed (visible false, iOS until it is dismissed
   )
   await tap(env(root), { id: 'debajo' }, 200)
   assert.equal(pressed, 1)
+})
+
+test('type takes the field on top: a field covered by a sheet is passed over for the one in the sheet', async () => {
+  const heard: string[] = []
+  const field = (who: string, box: Box) =>
+    h('RCTSinglelineTextInputView', { testID: 'nombre', onChangeText: () => heard.push(who) }, box)
+  const under = h('RCTView', {}, [0, 0, 400, 800], field('under', [0, 100, 400, 50]))
+  const sheet = h('RCTView', {}, [0, 0, 400, 800], field('sheet', [0, 300, 400, 50]))
+  await type(env(h('RCTView', {}, [0, 0, 400, 800], under, sheet)), { id: 'nombre' }, 'x', 300)
+  assert.deepEqual(heard, ['sheet'])
+  // Covered and alone: it fails, naming what covers it.
+  const alone = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    under,
+    h('RCTView', { testID: 'sheet' }, [0, 0, 400, 800]),
+  )
+  await assert.rejects(
+    type(env(alone), { id: 'nombre' }, 'x', 100),
+    /covered at its center by #sheet/,
+  )
+})
+
+test('type keeps no more than the field takes (maxLength), as the native field would', async () => {
+  let got = ''
+  const pin = h(
+    'RCTSinglelineTextInputView',
+    { testID: 'pin', maxLength: 4, onChangeText: (t: string) => (got = t) },
+    [0, 0, 400, 50],
+  )
+  await type(env(h('RCTView', {}, [0, 0, 400, 800], pin)), { id: 'pin' }, '12345', 300)
+  assert.equal(got, '1234')
+})
+
+test('a button outside a parent with overflow hidden takes no tap there', async () => {
+  let pressed = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTView',
+      { style: { overflow: 'hidden' } },
+      [0, 0, 400, 100],
+      button('fuera', () => pressed++, [0, 150, 400, 40]),
+    ),
+  )
+  await assert.rejects(tap(env(root), { id: 'fuera' }, 100), /#fuera is covered at its center/)
+  assert.equal(pressed, 0)
+})
+
+test('a native stack shows its top screen only, and those under a transparent modal', () => {
+  const s = (id: string, more: Props = {}) =>
+    h(
+      'RNSScreen',
+      { activityState: 2, ...more },
+      [0, 0, 400, 800],
+      h('RCTText', { testID: id }, [0, 0, 100, 20], t(id)),
+    )
+  const ids = (stack: Fiber) => {
+    const out: string[] = []
+    const walk = (n: { id?: string; children: { id?: string; children: unknown[] }[] }) => {
+      if (n.id) out.push(n.id)
+      for (const k of n.children) walk(k as typeof n)
+    }
+    walk(screen(env(h('RCTView', {}, [0, 0, 400, 800], stack))).node)
+    return out
+  }
+  // Pushed screens stay mounted at full size: only the top one is seen.
+  assert.deepEqual(ids(h('RNSScreenStack', {}, [0, 0, 400, 800], s('a'), s('b'), s('c'))), ['c'])
+  // A transparent modal on top lets the screen under it through, not the ones under that.
+  assert.deepEqual(
+    ids(
+      h(
+        'RNSScreenStack',
+        {},
+        [0, 0, 400, 800],
+        s('a'),
+        s('b'),
+        s('m', { stackPresentation: 'transparentModal' }),
+      ),
+    ),
+    ['b', 'm'],
+  )
+})
+
+test('a read after a tap counts its stillness from its own start, not from before the tap', async () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('abrir', () => {}, [0, 0, 400, 60]),
+  )
+  const e = env(root)
+  const read = async () =>
+    ((await run(e, { cmd: 'tree', idleMs: 500 })) as { stillMs: number }).stillMs
+  await read()
+  await e.sleep(1000)
+  // A modal opened and closed between the two reads ends on the same screen: it was not still all along.
+  await tap(e, { id: 'abrir' }, 100)
+  assert.equal(await read(), 16)
+})
+
+test('while a native alert is up, reads, taps and typing go to the device; the alert counts until a button or a dismiss', async () => {
+  const calls: unknown[][] = []
+  const Alert = {
+    alert: (...args: unknown[]) => calls.push(args),
+    prompt: (...args: unknown[]) => calls.push(args),
+  }
+  const up = trackAlerts(Alert)
+  Alert.alert('¿Borrar?')
+  assert.equal(up(), 1)
+  // No buttons: React Native's own OK, so its press is heard.
+  const [, , buttons, options] = calls[0] as [
+    unknown,
+    unknown,
+    { text: string; onPress: () => void }[],
+    { onDismiss: () => void },
+  ]
+  assert.deepEqual(
+    buttons.map((b) => b.text),
+    ['OK'],
+  )
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('borrar', () => {}, [0, 0, 400, 60]),
+  )
+  const e = env(root, { alerts: up })
+  for (const p of [
+    run(e, { cmd: 'tree' }),
+    tap(e, { id: 'borrar' }, 100),
+    type(e, 'x', 'y', 100),
+  ]) {
+    const err = await p.catch((x: unknown) => x)
+    assert.ok(err instanceof AgentError && err.native)
+  }
+  buttons[0]?.onPress()
+  options.onDismiss() // a second close of the same alert counts nothing
+  assert.equal(up(), 0)
+  // A prompt with a callback: its cancel closes it too; an alert's own call to prompt (iOS) is not a second one.
+  Alert.prompt('Nombre', undefined, () => {})
+  const [, , pb] = calls[1] as [unknown, unknown, { text: string; onPress: () => void }[]]
+  assert.deepEqual(
+    pb.map((b) => b.text),
+    ['Cancel', 'OK'],
+  )
+  assert.equal(up(), 1)
+  pb[0]?.onPress()
+  assert.equal(up(), 0)
 })

@@ -30,6 +30,8 @@ export interface Item {
   kids: Item[]
   pointerEvents: string | undefined
   zIndex: number
+  /** `overflow: hidden`: nothing of it or its children takes a touch outside its box. */
+  clips?: boolean
 }
 
 type Props = Record<string, unknown>
@@ -54,7 +56,32 @@ export function hidden(type: unknown, props: Props): boolean {
   if (props.importantForAccessibility === 'no-hide-descendants') return true
   // A Modal stays mounted with `visible: false` until it is dismissed: closed, it covers nothing.
   if (typeof type === 'string' && /ModalHostView/.test(type) && props.visible === false) return true
-  return type === 'RNSScreen' && props.activityState === 0
+  return isScreen(type) && props.activityState === 0
+}
+
+/** A screen of react-native-screens (`RNSModalScreen`: an iOS modal of a native stack). */
+const isScreen = (type: unknown) => type === 'RNSScreen' || type === 'RNSModalScreen'
+
+/** A screen presented over the one before without hiding it. */
+const TRANSPARENT = new Set(['transparentModal', 'containedTransparentModal'])
+
+/**
+ * The screens of a native stack a person sees: the top one, and those under it while the one above is a
+ * transparent modal. The others stay mounted at full size (a native stack does not lower their `activityState`)
+ * but are off the screen as the system's accessibility tree has it.
+ */
+function seenScreens(stack: Item): void {
+  const screens = stack.kids.filter((k) => isScreen(k.fiber.type))
+  const drop = new Set<Item>()
+  let under = false // a screen above hides this one
+  for (let i = screens.length - 1; i >= 0; i--) {
+    const s = screens[i] as Item
+    if (under) drop.add(s)
+    else under = !TRANSPARENT.has(String(propsOf(s.fiber).stackPresentation))
+  }
+  if (drop.size === 0) return
+  stack.kids = stack.kids.filter((k) => !drop.has(k))
+  stack.node.children = stack.kids.map((k) => k.node)
 }
 
 const isText = (type: unknown) =>
@@ -130,18 +157,21 @@ export function build(
           : ''
       const text = shown !== '' ? shown : label
       if (text !== undefined) node.text = text
+      const style = flatStyle(props.style)
       const item: Item = {
         node,
         fiber: f,
         parent,
         kids: [],
-        pointerEvents: str(props.pointerEvents) ?? str(flatStyle(props.style).pointerEvents),
-        zIndex: Number(flatStyle(props.style).zIndex ?? 0) || 0,
+        pointerEvents: str(props.pointerEvents) ?? str(style.pointerEvents),
+        zIndex: Number(style.zIndex ?? 0) || 0,
+        ...(style.overflow === 'hidden' ? { clips: true } : {}),
       }
       parent.kids.push(item)
       parent.node.children.push(node)
       // A text's words are its own; what it nests is part of it.
       if (!isText(f.type)) walk(f.child, item)
+      if (f.type === 'RNSScreenStack') seenScreens(item)
     }
   }
   walk(root.child, top)
@@ -204,7 +234,8 @@ const isModal = (i: Item) => typeof i.fiber.type === 'string' && /ModalHostView/
  * The item a finger at (px, py) lands on: open modals first (each in a window above the app that takes
  * every touch on it, even where it is transparent; the last opened on top), then the last drawn that holds the point, children over their parent, later siblings
  * (and higher `zIndex`) over earlier ones, with `pointerEvents` as React Native reads it (`none`:
- * neither it nor its children; `box-none`: only its children; `box-only`: only it).
+ * neither it nor its children; `box-none`: only its children; `box-only`: only it), and no child outside a
+ * parent with `overflow: hidden`.
  */
 export function hitTest(item: Item, px: number, py: number): Item | undefined {
   const modals: Item[] = []
@@ -224,6 +255,8 @@ export function hitTest(item: Item, px: number, py: number): Item | undefined {
 
 function hitIn(item: Item, px: number, py: number, inModal: boolean): Item | undefined {
   if (item.pointerEvents === 'none') return undefined
+  // Clipped: outside its box nothing of it is drawn, its children included.
+  if (item.clips && !inside(item.node.bounds, px, py)) return undefined
   if (item.pointerEvents !== 'box-only') {
     const kids = item.kids
       .map((k, i) => ({ k, i }))
