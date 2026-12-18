@@ -202,6 +202,9 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
         [0, 100, 400, 50],
       ),
       h('RCTText', { testID: 'titulo' }, [0, 0, 400, 40], t('Chat')),
+      // Under a later view: covered, as a button below the fold is before React's layout hears of a scroll.
+      c({ onPress: () => pressed++ }, h('RCTView', { testID: 'tapado' }, [0, 300, 100, 60])),
+      h('RCTView', {}, [0, 300, 400, 100]),
     )
   const a = app(url, screen)
   const p = phone(() => a.start())
@@ -256,6 +259,12 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
     // After that native moment, the step's checks are Maestro's too.
     await s.step(step({ do: [], expect: [{ visible: { id: 'algo-del-sistema' } }] }), {})
     assert.equal(p.calls.at(-1), 'step []')
+    // Right after the device moved the screen (a scroll), what the helper finds covered the device taps, soon.
+    const t0 = Date.now()
+    const scrolled = await s.step(step({ do: [{ scroll: 'down' }, { tap: { id: 'tapado' } }] }), {})
+    assert.equal(scrolled.ok, true, scrolled.error)
+    assert.equal(p.calls.at(-1), 'step [{"tap":{"id":"tapado"}}]')
+    assert.ok(Date.now() - t0 < 3000, 'a short look')
   } finally {
     a.stop()
     await s.stop()

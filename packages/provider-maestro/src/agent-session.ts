@@ -21,6 +21,8 @@ export const LINK_MS = 2000
 export const STILL_SHOT_MS = 2000
 /** Maestro's own wait for an element to show, matched for taps and typing. */
 export const LOOK_MS = 7000
+/** The helper's look right after the device moved the screen: what it misses then, the device tries. */
+export const AFTER_NATIVE_LOOK_MS = 1000
 
 /** An id of the system, not of the app (`com.android.permissioncontroller:id/…`): the device taps it. */
 const systemId = (s: Selector) => typeof s === 'object' && 'id' in s && /[:/]/.test(s.id)
@@ -320,7 +322,9 @@ export class AgentSession implements Session {
           if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) this.native = false
           continue
         }
-        if (!failed.native) return done(`Action ${i + 1}: ${failed.message}`)
+        // Right after the device moved the screen (a scroll, a picker), React's layout may not have its new place
+        // yet: what the helper finds covered or missing, the device tries, as it would have without the helper.
+        if (!failed.native && !this.native) return done(`Action ${i + 1}: ${failed.message}`)
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
       const { open: _open, expect: _expect, ...rest } = step
@@ -377,16 +381,14 @@ export class AgentSession implements Session {
 
   /** One action through the helper; undefined when done, else why not (`native`: the device can). */
   private async agentAction(a: Action): Promise<AgentFailure | undefined> {
+    const look = this.native ? AFTER_NATIVE_LOOK_MS : LOOK_MS
     try {
       if (typeof a === 'object' && 'tap' in a)
-        await this.send({ cmd: 'tap', selector: a.tap, ms: LOOK_MS }, LOOK_MS)
+        await this.send({ cmd: 'tap', selector: a.tap, ms: look }, look)
       else if (typeof a === 'object' && 'click' in a)
-        await this.send({ cmd: 'tap', selector: a.click, ms: LOOK_MS }, LOOK_MS)
+        await this.send({ cmd: 'tap', selector: a.click, ms: look }, look)
       else if (typeof a === 'object' && 'type' in a)
-        await this.send(
-          { cmd: 'type', selector: a.type.into, text: a.type.text, ms: LOOK_MS },
-          LOOK_MS,
-        )
+        await this.send({ cmd: 'type', selector: a.type.into, text: a.type.text, ms: look }, look)
       else if (typeof a === 'object' && 'wait' in a) {
         if ('ms' in a.wait) await new Promise((r) => setTimeout(r, (a.wait as { ms: number }).ms))
         else {
