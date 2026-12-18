@@ -22,7 +22,13 @@ servers:
 speed:
   default: full
   profiles:
-    fast: { shortcuts: always, animations: off, settle: quick, start: reset }
+    # The helper inside the app's test build taps and reads (speed spec 3.8); Maestro keeps the system's screens.
+    fast: { shortcuts: always, animations: off, settle: quick, drive: agent }
+    # Every capture waits for two equal screenshots, and is written before the next step.
+    exact: { stillShots: always, captureSave: inline }
+    # The app reset in place between flows that start alike (speed spec 3.7): off by default, it saved nothing
+    # on an Android emulator (−1 % in a full round) and missed what the system keeps (a permission answered).
+    in-place: { start: reset }
     first-in-full: { shortcuts: once, animations: off, settle: quick }
 
 # Android runs on an emulator only, never on a phone plugged into the computer.

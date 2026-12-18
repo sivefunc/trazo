@@ -218,7 +218,8 @@ export function maestroProvider(): Provider {
         quick: opts.speed?.settle === 'quick',
       })
       // A trial (speed spec 4): the helper inside the app's test build drives what it can.
-      if (process.env.TRAZO_DRIVE !== 'agent') return phone
+      // The speed profile's `drive` (or TRAZO_DRIVE, speed spec 3.1).
+      if (opts.speed?.drive !== 'agent') return phone
       try {
         return await withAgent(phone, {
           platform,
@@ -227,6 +228,7 @@ export function maestroProvider(): Provider {
           ...(target.scheme === undefined ? {} : { scheme: target.scheme }),
           ...(target.resetLink === undefined ? {} : { resetLink: target.resetLink }),
           keychain,
+          stillShots: opts.speed.stillShots ?? 'changed',
           log: opts.log,
           exec: out,
         })

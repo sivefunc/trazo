@@ -273,7 +273,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if (opts.env !== undefined) log(`environment ${opts.env}`)
   const speed = opts.speed ?? FULL
   log(
-    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}, start ${speed.start}`,
+    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}, start ${speed.start}, drive ${speed.drive}, stillShots ${speed.stillShots}, captureSave ${speed.captureSave}`,
   )
   const quick = speed.settle === 'quick'
 
@@ -432,7 +432,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           configDir: config.dir,
           physical: config.devices?.physical ?? 'allow',
           ...(config.network ? { network: config.network } : {}),
-          speed: { animations: speed.animations, settle: speed.settle },
+          speed: {
+            animations: speed.animations,
+            settle: speed.settle,
+            drive: speed.drive,
+            stillShots: speed.stillShots,
+          },
         }
         open.session = await provider.start(
           target,
@@ -697,7 +702,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 reading = false
                 if (capture) {
                   const png = await session.screenshot()
-                  record.image = store.keepImage ? store.keepImage(png) : await store.putImage(png)
+                  record.image =
+                    store.keepImage && speed.captureSave === 'background'
+                      ? store.keepImage(png)
+                      : await store.putImage(png)
                   // Masks are kept in image pixels, scaled from the tree's units.
                   if (filled.mask?.length)
                     record.masks = maskRects(tree, imageSize(png)?.[0] ?? 0, filled.mask)

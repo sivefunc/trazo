@@ -402,6 +402,9 @@ test('settle: quick still keeps two reads a pause apart when a read is instant (
       animations: 'off',
       settle: 'quick',
       start: 'relaunch',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
     },
   })
   assert.equal(r.result, 'ok')
@@ -750,6 +753,9 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
     animations: 'off',
     settle: 'quick',
     start: 'relaunch',
+    drive: 'maestro',
+    stillShots: 'changed',
+    captureSave: 'background',
   } as const
   const r = await run({
     ...quick,
@@ -770,11 +776,16 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   )
   assert.deepEqual(r.speed, speedProfile)
   assert.equal(speed, 'fast')
-  assert.deepEqual(given, { animations: 'off', settle: 'quick' })
+  assert.deepEqual(given, {
+    animations: 'off',
+    settle: 'quick',
+    drive: 'maestro',
+    stillShots: 'changed',
+  })
   const log = readFileSync(join(r.runDir, 'run.log'), 'utf8')
   assert.match(
     log.split('\n')[0] ?? '',
-    /speed fast: shortcuts once, animations off, settle quick, start relaunch$/,
+    /speed fast: shortcuts once, animations off, settle quick, start relaunch, drive maestro, stillShots changed, captureSave background$/,
   )
   assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
   assert.equal(
@@ -879,7 +890,16 @@ test('after: relaunch makes the next flow relaunch, also with start: reset', asy
     flows: ['a', 'grants', 'b', 'c'],
     providers: fakeProvider({}, calls),
     store,
-    speed: { name: 'fast', shortcuts: 'never', animations: 'on', settle: 'normal', start: 'reset' },
+    speed: {
+      name: 'fast',
+      shortcuts: 'never',
+      animations: 'on',
+      settle: 'normal',
+      start: 'reset',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
+    },
   })
   assert.deepEqual(
     calls.filter((c) => c.startsWith('relaunch')),
@@ -906,7 +926,16 @@ test('start: reset replaces the relaunch only after a passing flow, and only bet
     flows: ['a', 'b', 'denied', 'c', 'd', 'a', 'b'],
     providers: fakeProvider({ 'd:1': 'fail' }, calls),
     store,
-    speed: { name: 'fast', shortcuts: 'never', animations: 'on', settle: 'normal', start: 'reset' },
+    speed: {
+      name: 'fast',
+      shortcuts: 'never',
+      animations: 'on',
+      settle: 'normal',
+      start: 'reset',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
+    },
   })
   assert.equal(r.result, 'failed')
   assert.deepEqual(

@@ -2,7 +2,7 @@
 // typing, waits, expectations and screen reads go to the app's own code, which answers in
 // milliseconds and says when it is idle; everything else (links, relaunches, system dialogs, pickers,
 // the camera, notifications, the back key, screenshots) stays with the Maestro session underneath.
-// Turned on with TRAZO_DRIVE=agent while it is a trial; the app must start the helper in its test build.
+// Turned on with the speed profile's `drive: agent` (or TRAZO_DRIVE=agent); the app must start the helper in its test build.
 
 import type { Action, Expect, FlowPermissions, ResolvedStep, Selector } from '@trazo/format'
 import type { ElementNode, Session, StepResult } from '@trazo/provider-api'
@@ -150,6 +150,8 @@ export class AgentSession implements Session {
   private openLink: ((url: string) => Promise<void>) | undefined
   private scheme: string | undefined
   private platform: 'ios' | 'android' | undefined
+  /** `stillShots: always`: every capture waits for two equal screenshots. */
+  private alwaysStill = false
   private resetLink: string | undefined
   /** iOS `resetKeychain`: the whole simulator's keychain, before each flow. */
   private keychainReset: (() => Promise<void>) | undefined
@@ -168,6 +170,7 @@ export class AgentSession implements Session {
       resetLink?: string
       keychainReset?: () => Promise<void>
       platform?: 'ios' | 'android'
+      stillShots?: 'changed' | 'always'
     },
   ) {
     this.phone = phone
@@ -178,6 +181,7 @@ export class AgentSession implements Session {
     this.scheme = opts.scheme
     this.resetLink = opts.resetLink
     this.platform = opts.platform
+    this.alwaysStill = opts.stillShots === 'always'
     this.keychainReset = opts.keychainReset
   }
 
@@ -440,7 +444,8 @@ export class AgentSession implements Session {
     const t0 = Date.now()
     // Only after a screen came or went (a push, a tab, a modal): that is what the native side slides. The same
     // screens as at the last capture, read once the helper said nothing moved, have nothing to slide.
-    const same = this.live && !this.native && !mayMove(this.capturedShape, this.lastShape)
+    const same =
+      !this.alwaysStill && this.live && !this.native && !mayMove(this.capturedShape, this.lastShape)
     this.capturedShape = this.lastShape
     let shot = await this.phone.screenshot()
     if (same) {
@@ -487,6 +492,7 @@ export async function withAgent(
     scheme?: string
     resetLink?: string
     keychain?: boolean // iOS `resetKeychain`
+    stillShots?: 'changed' | 'always'
     log: (line: string) => void
     exec: (cmd: string, args: string[]) => Promise<string>
     port?: number
@@ -501,7 +507,7 @@ export async function withAgent(
       await opts.exec('adb', ['-s', opts.device, 'reverse', '--remove', `tcp:${port}`])
     }
   }
-  opts.log(`the app's helper is driven on port ${port} (TRAZO_DRIVE=agent)`)
+  opts.log(`the app's helper is driven on port ${port} (drive: agent)`)
   const { platform, device, appId, exec } = opts
   const openLink = async (url: string) => {
     if (platform === 'ios') await exec('xcrun', ['simctl', 'openurl', device, url])
@@ -516,6 +522,7 @@ export async function withAgent(
   return new AgentSession(phone, agent, {
     log: opts.log,
     platform,
+    ...(opts.stillShots ? { stillShots: opts.stillShots } : {}),
     ...(stopReverse ? { stopReverse } : {}),
     openLink,
     ...(opts.scheme === undefined ? {} : { scheme: opts.scheme }),

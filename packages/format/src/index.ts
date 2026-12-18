@@ -5,6 +5,8 @@ export {
   expandHome,
   expandVars,
   FULL,
+  SPEED_ENV,
+  withSpeedEnv,
   loadConfig,
   missingUpload,
   outsideFile,

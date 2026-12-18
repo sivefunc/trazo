@@ -258,6 +258,9 @@ export interface SpeedProfile {
   animations: 'on' | 'off' // off: the device prep turns animations down (3.3)
   settle: 'normal' | 'quick' // quick: shorter waits after a tap (3.4)
   start: 'relaunch' | 'reset' // reset: between flows that start alike, the app's `resetLink` (3.7)
+  drive: 'maestro' | 'agent' // phones: agent = the helper inside the app's test build taps and reads (3.8)
+  stillShots: 'changed' | 'always' // agent: two equal screenshots only after a push, a modal or the keyboard (3.8)
+  captureSave: 'background' | 'inline' // background: a step goes on while its screenshot is written as WebP (3.10)
 }
 
 export interface Config {

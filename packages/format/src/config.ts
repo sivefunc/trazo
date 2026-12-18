@@ -47,6 +47,41 @@ export const FULL: SpeedProfile = {
   animations: 'on',
   settle: 'normal',
   start: 'relaunch',
+  drive: 'maestro',
+  stillShots: 'changed',
+  captureSave: 'background',
+}
+
+/**
+ * The environment variables that change a profile's key for one run, whatever the profile says (speed spec 3.1):
+ * a value outside the key's own throws.
+ */
+export const SPEED_ENV = {
+  start: { name: 'TRAZO_START', values: ['relaunch', 'reset'] },
+  drive: { name: 'TRAZO_DRIVE', values: ['maestro', 'agent'] },
+  stillShots: { name: 'TRAZO_STILL_SHOTS', values: ['changed', 'always'] },
+  captureSave: { name: 'TRAZO_CAPTURE_SAVE', values: ['background', 'inline'] },
+} as const
+
+/** The profile with the environment's overrides (`SPEED_ENV`). */
+export function withSpeedEnv(
+  profile: SpeedProfile,
+  env: Record<string, string | undefined> = process.env,
+): SpeedProfile {
+  let out = profile
+  for (const [key, { name, values }] of Object.entries(SPEED_ENV) as [
+    keyof typeof SPEED_ENV,
+    (typeof SPEED_ENV)[keyof typeof SPEED_ENV],
+  ][]) {
+    const v = env[name]
+    if (v === undefined || v === '') continue
+    if (!(values as readonly string[]).includes(v))
+      throw new Error(
+        `${name}=${v} is not a value of \`${key}\`; it takes ${values.map((x) => `\`${x}\``).join(' or ')}.`,
+      )
+    out = { ...out, [key]: v }
+  }
+  return out
 }
 
 /**
@@ -56,13 +91,13 @@ export const FULL: SpeedProfile = {
  */
 export function speedProfile(config: Config, name?: string): SpeedProfile {
   const wanted = name ?? config.speed?.default ?? FULL.name
-  if (wanted === FULL.name) return FULL
+  if (wanted === FULL.name) return withSpeedEnv(FULL)
   const profile = config.speed?.profiles[wanted]
   if (!profile)
     throw new Error(
       `There is no speed profile named \`${wanted}\`; the config has ${[FULL.name, ...Object.keys(config.speed?.profiles ?? {})].map((p) => `\`${p}\``).join(', ')}.`,
     )
-  return profile
+  return withSpeedEnv(profile)
 }
 
 /** `~/x` → the home folder's `x`; any other path as it is. */

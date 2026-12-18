@@ -366,6 +366,21 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
 - What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
   button's own handling), and typing into a field the app does not control leaves the field's native text empty.
 
+### 3.10 Every speed-up, its default and how to change it
+
+A profile names what it changes; the rest is as in `full`. An environment variable changes one key for one run,
+whatever the profile says (a value the key does not take is a usage error).
+
+| Key | Values (default first) | Variable | What it does | Why the default |
+| --- | --- | --- | --- | --- |
+| `shortcuts` | `never`, `once`, `always` | – | `use:` takes the flow's shortcut (3.2) | the full path is what a person does |
+| `animations` | `on`, `off` | – | device animations off (3.3) | `full` changes nothing on the device |
+| `settle` | `normal`, `quick` | – | shorter waits after a tap (3.4) | as above |
+| `start` | `relaunch`, `reset` | `TRAZO_START` | the app wiped in place between flows that start alike (3.7) | measured: −1 % of an Android round (a reset cost what a relaunch costs, 2.3 s), and it keeps what the system holds for the app (a permission answered in a flow) |
+| `drive` | `maestro`, `agent` | `TRAZO_DRIVE` | the helper in the app's test build taps and reads (3.8) | it needs the app to include the helper; with it, three flows went −38 % on an iPhone simulator and −29 % on an Android emulator, with the same captures |
+| `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
+| `captureSave` | `background`, `inline` | `TRAZO_CAPTURE_SAVE` | a step goes on while its screenshot is written as lossless WebP; the run waits for them at its end | the encode of an iPhone screenshot took ~1 s and changes no capture; `inline` writes each before the next step |
+
 ## 4. What is measured before and after
 
 A round of all flows per platform, `full` and `fast`, same commits, same machine. Per platform: minutes, steps,

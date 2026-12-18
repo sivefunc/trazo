@@ -33,7 +33,8 @@ export interface StartOptions {
    * the device's animations down in its prep, `settle: quick` shortens a tap's wait. Left out: on,
    * normal.
    */
-  speed?: Pick<SpeedProfile, 'animations' | 'settle'>
+  speed?: Pick<SpeedProfile, 'animations' | 'settle'> &
+    Partial<Pick<SpeedProfile, 'drive' | 'stillShots'>>
 }
 
 export interface Provider {
