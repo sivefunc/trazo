@@ -907,6 +907,22 @@ test('an image is marked with what it shows, whatever its accessibility role', (
   )
   const kids = screen(env(root)).node.children[0]?.children ?? []
   assert.equal(kids[0]?.role, 'image')
-  assert.equal(kids[0]?.image, 'file:///foto-1.jpg')
-  assert.equal(kids[1]?.image, 'https://x/a.png #7')
+  assert.ok(kids[0]?.image && kids[1]?.image && kids[0].image !== kids[1].image)
+  // Long sources that share a beginning still differ.
+  const long = (end: string) =>
+    screen(
+      env(
+        h(
+          'RCTView',
+          {},
+          [0, 0, 400, 800],
+          h(
+            'RCTImageView',
+            { source: { uri: `https://x/${'a'.repeat(300)}${end}` } },
+            [0, 0, 1, 1],
+          ),
+        ),
+      ),
+    ).node.children[0]?.children[0]?.image
+  assert.notEqual(long('1.jpg'), long('2.jpg'))
 })

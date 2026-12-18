@@ -390,6 +390,11 @@ differ as two Maestro rounds differ between themselves.
 - **What the native side animates stops before the device acts.** A keyboard-aware scroll view moves its spacer on
   the UI thread, which React's layout does not show. When the device acts right after the helper in the same step,
   two equal screenshots come first.
+- **An image new on the screen, or showing something else, waits for two equal screenshots.** It decodes on the
+  native side after React laid it out: a photo was captured blank. The helper marks image views with a hash of what
+  they show.
+- **An upload does not hold a read.** The helper waits for requests in flight; a file upload ran to its end before a
+  capture meant to show it going. A request whose body is not text no longer counts.
 - **A finger puts the field in focus.** From code (`focus()`) the keyboard-aware scroll view lifted the screen 7 px
   less on iOS (the caret went elsewhere), and Android's keyboard did not come up. Typing now starts with a device
   tap on the field, as Maestro's typing does; the text still goes in through the field's `onChange`.
@@ -405,7 +410,7 @@ whatever the profile says (a value the key does not take is a usage error).
 | `animations` | `on`, `off` | – | device animations off (3.3) | `full` changes nothing on the device |
 | `settle` | `normal`, `quick` | – | shorter waits after a tap (3.4) | as above |
 | `start` | `relaunch`, `reset` | `TRAZO_START` | the app wiped in place between flows that start alike (3.7) | measured: −1 % of an Android round (a reset cost what a relaunch costs, 2.3 s), and it keeps what the system holds for the app (a permission answered in a flow) |
-| `drive` | `agent`, `maestro` | `TRAZO_DRIVE` | the helper in the app's test build taps, types and reads (3.8); `maestro` turns it off | it makes the same captures as Maestro (3.8.1) and full rounds faster; a build without the helper goes through Maestro after one 20 s wait for its hello, and the log says so |
+| `drive` | `agent`, `maestro` | `TRAZO_DRIVE` | the helper in the app's test build taps, types and reads (3.8); `maestro` turns it off | the same captures as Maestro (3.8.1), and full rounds of 58 flows went 62.6 → 47.7 min on an iPhone simulator and 54.3 → 33.2 min on an Android emulator, 58/58 in one round each; a build without the helper goes through Maestro after one 20 s wait for its hello, and the log says so |
 | `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard, and not after a push or modal the helper saw still for 700 ms; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
 | `captureSave` | `background`, `inline` | `TRAZO_CAPTURE_SAVE` | a step goes on while its screenshot is written as lossless WebP; the run waits for them at its end | the encode of an iPhone screenshot took ~1 s and changes no capture; `inline` writes each before the next step |
 
