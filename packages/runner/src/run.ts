@@ -225,6 +225,25 @@ export function needsCaller(flow: Flow, flows: ReadonlyMap<string, Flow>): strin
   return `\`${flow.name}\` needs ${values} from a flow that uses it; ${list.length ? `run one of those: ${list.join(', ')}` : 'no flow uses it yet'}.`
 }
 
+/**
+ * Whether the flow, or a flow it pulls in through `use:` or `from:` (at any depth), has `after: relaunch`. A flow
+ * that only uses others has no step of its own in the resolved list, so its flag is looked up here.
+ */
+export function relaunchAfter(flows: ReadonlyMap<string, Flow>, name: string): boolean {
+  const seen = new Set<string>()
+  const queue = [name]
+  for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
+    if (seen.has(n)) continue
+    seen.add(n)
+    const f = flows.get(n)
+    if (!f) continue
+    if (f.after === 'relaunch') return true
+    if (f.from) queue.push(f.from.flow)
+    for (const st of f.steps) if (st.use !== undefined) queue.push(st.use)
+  }
+  return false
+}
+
 const ARRIVAL_MS = 5000
 const SETTLE_MS = 3000
 const SETTLE_POLL_MS = 150
@@ -794,9 +813,9 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
       // The next flow may reset in place only the apps this one started and passed with, and not after a flow
       // (or one it uses) that changes what the system keeps for the app (`after: relaunch`).
-      const leavesSystem = [...new Set(steps.map((s) => s.flow))].some(
-        (f) => flows.get(f)?.after === 'relaunch',
-      )
+      const leavesSystem =
+        relaunchAfter(flows, name) ||
+        [...new Set(steps.map((s) => s.flow))].some((f) => flows.get(f)?.after === 'relaunch')
       for (const name of relaunched) {
         const s = lastStart.get(name)
         if (s) s.ok = !failed && !leavesSystem

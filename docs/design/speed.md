@@ -311,7 +311,8 @@ targets:
 
 - The link's page shows an element with the id `trazo-reset`, then empties what the app keeps (its storage, its
   databases and files, keychain items, notifications, caches) and reloads the app's code, landing where a fresh
-  start lands. The page must stay on the screen for about 0.7 s: Trazo reads the screen to see it. The reloaded
+  start lands. The page must stay on the screen for about 2 s: Trazo reads the screen to see it, and a read through Maestro takes
+  up to 1 s on Android. The reloaded
   app goes to its first page, not to the link the process started with (`+native-intent` in an Expo Router app).
 - With `start: reset`, a flow is reset in place only when it and the flow before on the same app both start
   as the provider's default (no `permissions:`, no `fontScale`) and the flow before passed. Anything else

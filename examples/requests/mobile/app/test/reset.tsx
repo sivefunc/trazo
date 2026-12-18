@@ -11,8 +11,9 @@ export default function TestReset() {
   useEffect(() => {
     localStorage.clear()
     localStorage.setItem(RESET_MARK, '1')
-    // On the screen long enough for Trazo, which reads it every 0.1 to 0.3 s.
-    const t = setTimeout(() => void reloadAppAsync('test reset'), 700)
+    // On the screen long enough for Trazo, which reads it through Maestro in 0.1 to 0.3 s on iOS and up to 1 s on
+    // Android: two reads at least.
+    const t = setTimeout(() => void reloadAppAsync('test reset'), 2000)
     return () => clearTimeout(t)
   }, [])
   return (

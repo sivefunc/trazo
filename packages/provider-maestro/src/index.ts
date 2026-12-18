@@ -468,7 +468,12 @@ export class PhoneSession implements Session {
   }): Promise<void> {
     let wiped = false // the keychain, already, by a reset in place that did not happen
     // The flow before passed and both start alike: the app wipes itself in place (speed spec 3.7).
-    if (start?.reset && this.setup.target.resetLink !== undefined && this.textScale === undefined) {
+    if (
+      start?.reset &&
+      this.setup.target.resetLink !== undefined &&
+      this.setup.target.scheme !== undefined &&
+      this.textScale === undefined
+    ) {
       const began = this.now()
       const why = await this.resetInPlace(this.setup.target.resetLink)
       if (why === undefined) {
@@ -553,14 +558,23 @@ export class PhoneSession implements Session {
       }
       return showsId(raw, RESET_ID)
     }
+    // Each look may take only what is left of its wait: a look that would answer later counts as not seen.
+    const by = (deadline: number) => {
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('late')), Math.max(deadline - this.now(), 0))
+        timer.unref()
+      })
+      return Promise.race([shows(), late]).finally(() => clearTimeout(timer))
+    }
     const seenBy = this.now() + RESET_SHOW_MS
-    while (!(await shows().catch(() => false))) {
+    while (!(await by(seenBy).catch(() => false))) {
       if (this.now() >= seenBy)
         return `\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s`
       await this.sleep(RESET_POLL_MS)
     }
     const goneBy = this.now() + RESET_GONE_MS
-    while (await shows().catch(() => true)) {
+    while (await by(goneBy).catch(() => true)) {
       if (this.now() >= goneBy)
         return `\`${RESET_ID}\` was still on the screen after ${RESET_GONE_MS / 1000} s`
       await this.sleep(RESET_POLL_MS)

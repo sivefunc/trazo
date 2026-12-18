@@ -217,18 +217,29 @@ export function loadConfig(file: string): Config {
           `\`${key}:\` is for app targets, and \`${name}\` is ${kind === 'site' ? 'a site' : 'a backend'}.`,
         )
   }
-  for (const [name, t] of Object.entries(raw.targets)) {
-    appOnly(['targets', name], name, t, t.kind)
-    // The reset link opens through the scheme, as `open:` does on a phone.
-    if (t.kind === 'app' && t.resetLink !== undefined && t.scheme === undefined)
+  for (const [name, t] of Object.entries(raw.targets)) appOnly(['targets', name], name, t, t.kind)
+  const envs = Object.entries(raw.environments ?? {})
+  // The reset link opens through the scheme, as `open:` does on a phone: checked on the target each run uses,
+  // with its environment's changes when there are environments (a run always takes one then).
+  const schemeless = new Set<string>()
+  for (const [envName, e] of envs.length > 0 ? envs : [[undefined, undefined] as const])
+    for (const [name, base] of Object.entries(raw.targets)) {
+      const over = e?.targets?.[name]
+      const t = { ...base, ...over }
+      if (base.kind !== 'app' || t.resetLink === undefined || t.scheme !== undefined) continue
+      const at =
+        over?.resetLink !== undefined && envName !== undefined
+          ? ['environments', envName, 'targets', name]
+          : ['targets', name]
+      if (schemeless.has(at.join('.'))) continue
+      schemeless.add(at.join('.'))
       add(
-        ['targets', name],
+        at,
         'resetLink',
         'reset-link-scheme',
-        `The reset link opens the app through its \`scheme\`, and \`${name}\` has none; add it.`,
+        `The reset link opens the app through its \`scheme\`, and \`${name}\` has none${envName === undefined ? '' : ` in the environment \`${envName}\``}; add it.`,
       )
-  }
-  const envs = Object.entries(raw.environments ?? {})
+    }
   if (envs.length > 0) {
     const defaults = envs.filter(([, e]) => e.default === true)
     if (defaults.length === 0)

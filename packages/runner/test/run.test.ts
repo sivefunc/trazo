@@ -6,12 +6,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { applyEnvironment, loadConfig, loadFlows, type ResolvedStep } from '@trazo/format'
+import {
+  applyEnvironment,
+  type Flow,
+  loadConfig,
+  loadFlows,
+  type ResolvedStep,
+} from '@trazo/format'
 import type { ElementNode, Provider, Session } from '@trazo/provider-api'
 import {
   allowedOn,
   type FlowOutcome,
   phoneTextOnly,
+  relaunchAfter,
   run,
   type StepRecord,
   type StoreWriter,
@@ -905,6 +912,23 @@ test('after: relaunch makes the next flow relaunch, also with start: reset', asy
     calls.filter((c) => c.startsWith('relaunch')),
     ['relaunch null', 'relaunch {"reset":true}', 'relaunch null', 'relaunch {"reset":true}'],
   )
+})
+
+// Silent if wrong: a flow marked `after: relaunch` made only of `use:` steps owns no resolved step, and the next flow
+// would be reset in place with what the used flows left in the system.
+test('after: relaunch holds on a flow of use: steps only, and through from: and use: at any depth', () => {
+  const f = (name: string, more: Partial<Flow>) =>
+    [name, { name, title: name, steps: [], ...more } as unknown as Flow] as const
+  const flows = new Map([
+    f('grants', { steps: [{ on: 'mobile' }] as Flow['steps'] }),
+    f('wrapper', { after: 'relaunch', steps: [{ use: 'grants' }] as Flow['steps'] }),
+    f('outer', { steps: [{ use: 'wrapper' }] as Flow['steps'] }),
+    f('later', { from: { flow: 'outer', screen: 'x' } } as Partial<Flow>),
+  ])
+  assert.equal(relaunchAfter(flows, 'wrapper'), true)
+  assert.equal(relaunchAfter(flows, 'outer'), true)
+  assert.equal(relaunchAfter(flows, 'later'), true)
+  assert.equal(relaunchAfter(flows, 'grants'), false)
 })
 
 test('start: reset replaces the relaunch only after a passing flow, and only between flows that start alike', async () => {
