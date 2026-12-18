@@ -708,3 +708,34 @@ test('a modal held inside a scroll view is a window of its own: its labels are n
   await tap(env(root), 'Aceptar', 100)
   assert.equal(pressed, 1)
 })
+
+test('with the keyboard up, a tap in a scroll view that keeps the default only closes the keyboard, as a finger does', async () => {
+  let pressed = 0
+  let dismissed = 0
+  const label = (keep?: string) =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      h(
+        'RCTScrollView',
+        keep ? { keyboardShouldPersistTaps: keep } : {},
+        [0, 0, 400, 500],
+        c(
+          { onPress: () => pressed++ },
+          h('RCTText', { testID: 'rotulo' }, [10, 100, 200, 30], t('Teléfono')),
+        ),
+      ),
+    )
+  const keyboardUp = {
+    keyboard: () => ({ x: 0, y: 500, width: 400, height: 300 }),
+    dismissKeyboard: () => dismissed++,
+  }
+  await tap(env(label(), keyboardUp), { id: 'rotulo' }, 100)
+  assert.deepEqual([pressed, dismissed], [0, 1])
+  await tap(env(label('handled'), keyboardUp), { id: 'rotulo' }, 100)
+  assert.deepEqual([pressed, dismissed], [1, 1])
+  // No keyboard: an ordinary press.
+  await tap(env(label()), { id: 'rotulo' }, 100)
+  assert.deepEqual([pressed, dismissed], [2, 1])
+})

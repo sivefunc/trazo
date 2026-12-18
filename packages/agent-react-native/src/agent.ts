@@ -26,6 +26,8 @@ export interface Env {
   focus(stateNode: unknown): void
   /** The keyboard's box while it is up: a finger there presses a key, not the app. */
   keyboard(): Rect | undefined
+  /** Closes the keyboard, as a tap outside the field does in a scroll view (React Native's `Keyboard.dismiss`). */
+  dismissKeyboard?(): void
   requests(): number
   timers(): number
   /** The longest delay among the short timers pending; for `waited`. */
@@ -247,6 +249,18 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
     landed = hit
     return undefined
   })
+  // With the keyboard up, a finger outside the text field, in a scroll view that keeps React Native's default
+  // `keyboardShouldPersistTaps` ('never'), only closes the keyboard: the press does not reach what it lands on.
+  if (
+    landed &&
+    env.keyboard() &&
+    !isInput(landed.fiber.type) &&
+    onlyClosesKeyboard(landed, handler)
+  ) {
+    lastSeen.delete(env)
+    env.dismissKeyboard?.()
+    return
+  }
   if (!handler || !landed)
     throw new AgentError(`${name(selector)} has no press handler the app's code can reach.`, true)
   const e = pressEvent(at.x, at.y, landed, env.now())
@@ -259,6 +273,26 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
   call('onPressIn')
   call('onPress')
   call('onPressOut')
+}
+
+/**
+ * Whether a tap that lands on `item`, with the keyboard up, only closes it: the nearest scroll view around it keeps
+ * `keyboardShouldPersistTaps` at `never` (the default), or at `handled` with nothing to press. None around it: no.
+ */
+function onlyClosesKeyboard(item: Item, handler: Record<string, unknown> | undefined): boolean {
+  for (let i: Item | undefined = item; i; i = i.parent) {
+    const t = i.fiber.type
+    if (typeof t !== 'string' || !/ScrollView$/.test(t)) continue
+    const props = (typeof i.fiber.memoizedProps === 'object' && i.fiber.memoizedProps) as Record<
+      string,
+      unknown
+    >
+    const keep = props.keyboardShouldPersistTaps
+    if (keep === 'always' || keep === true) return false
+    if (keep === 'handled') return handler === undefined
+    return true
+  }
+  return false
 }
 
 /**

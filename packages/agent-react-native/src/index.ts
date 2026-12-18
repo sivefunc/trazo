@@ -28,6 +28,7 @@ interface ReactNative {
   AppState: { currentState: string | null }
   AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
+    dismiss(): void
     isVisible(): boolean
     metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
   }
@@ -86,6 +87,7 @@ export function startTrazoAgent(opts: { url: string }): void {
         ?.canonical?.publicInstance
       pub?.focus?.()
     },
+    dismissKeyboard: () => rn.Keyboard.dismiss(),
     keyboard: () => {
       const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
       return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined
