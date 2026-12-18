@@ -15,7 +15,7 @@ import { AgentError, type Env, run } from './agent.ts'
 import { type AlertModule, trackAlerts } from './alerts.ts'
 import { currentRoots, heard, installHook, rootOf } from './hook.ts'
 import type { Fiber } from './fiber.ts'
-import { count } from './idle.ts'
+import { count, slideOf } from './idle.ts'
 import { serve } from './link.ts'
 import type { AgentCommand, AgentResult } from './protocol.ts'
 
@@ -25,9 +25,13 @@ declare const require: (name: string) => unknown
 
 interface ReactNative {
   Alert: AlertModule
-  AppState: { currentState: string | null }
+  AppState: {
+    currentState: string | null
+    addEventListener(event: 'change', listener: (state: string) => void): unknown
+  }
   AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
+    addListener(event: string, listener: () => void): unknown
     dismiss(): void
     isVisible(): boolean
     metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
@@ -40,6 +44,9 @@ interface ReactNative {
 interface NativeDOM {
   getBoundingClientRect(node: unknown, includeTransform: boolean): ReadonlyArray<number>
 }
+
+/** How long a wait for the next frame lasts when none comes (the app is paused). */
+const FRAME_FALLBACK_MS = 100
 
 let started = false
 
@@ -66,6 +73,12 @@ export function startTrazoAgent(opts: { url: string }): void {
     }
   }
   rn.AppRegistry.setWrapperComponentProvider(() => TrazoRoot)
+  const keyboardSlide = slideOf(rn.Keyboard, () => Date.now())
+  // Waits for a frame that end when the app leaves the front (see `frame`).
+  const awake = new Set<() => void>()
+  rn.AppState.addEventListener('change', (state) => {
+    if (state !== 'active') for (const w of [...awake]) w()
+  })
   // A native alert is not in React's tree: while one is up, the device reads and taps (`native`).
   const alerts = trackAlerts(rn.Alert)
   const sleep = (ms: number) => new Promise<void>((r) => counters.setTimeout(r, ms))
@@ -88,6 +101,7 @@ export function startTrazoAgent(opts: { url: string }): void {
       pub?.focus?.()
     },
     dismissKeyboard: () => rn.Keyboard.dismiss(),
+    keyboardMoving: () => keyboardSlide.moving(),
     keyboard: () => {
       const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
       return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined
@@ -95,7 +109,19 @@ export function startTrazoAgent(opts: { url: string }): void {
     requests: counters.requests,
     timers: counters.timers,
     longestTimer: counters.longestTimer,
-    frame: () => new Promise<void>((r) => requestAnimationFrame(() => r())),
+    // A paused app (a system dialog over it on Android) gets no frames and, on Android, no timers either (both run
+    // on the frame clock): the app leaving the front ends the wait instead, through its AppState event.
+    frame: () =>
+      new Promise<void>((r) => {
+        const wake = () => {
+          clearTimeout(t as Parameters<typeof clearTimeout>[0])
+          awake.delete(wake)
+          r()
+        }
+        const t = counters.setTimeout(wake, FRAME_FALLBACK_MS)
+        awake.add(wake)
+        requestAnimationFrame(wake)
+      }),
     now: () => Date.now(),
     sleep,
     about: () => ({

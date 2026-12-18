@@ -9,6 +9,8 @@ export interface AgentNode {
   id?: string // `testID`
   text?: string // the text it shows; a field's value; else its accessibility label
   key?: string // screens and modals: their React key (a route's key), to tell them apart
+  input?: true // a text field (a native text input), whatever its accessibility role says
+  image?: string // an image (a native image view), whatever its role: what it shows (its source), '' when unknown
   bounds: [x: number, y: number, w: number, h: number]
   children: AgentNode[]
 }
@@ -49,6 +51,7 @@ export interface Busy {
   requests: number // requests in flight
   timers: number // short timers pending (under a second)
   moving: boolean // two tree reads a frame apart differ
+  keyboard?: boolean // the keyboard is sliding in or out
 }
 
 /** What a read waited on before the app was idle: how many frames each reason held, and the longest short timer. */
@@ -58,4 +61,5 @@ export interface Waited {
   timers: number // frames with a short timer pending
   moving: number // frames where the tree differed from the frame before
   timerMs: number // the longest delay among the short timers seen pending
+  keyboard?: number // frames with the keyboard sliding
 }

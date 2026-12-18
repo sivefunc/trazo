@@ -143,6 +143,10 @@ Phones (spec 6.3, 6.4):
   pixels still show it). Mask it with a `rect`, in that platform's tree units, in a step per
   platform.
 
+- The helper drives phones by default (`drive: agent`; `TRAZO_DRIVE=maestro` turns it off). Its captures match
+  Maestro's only because it waits as Maestro does: after each action until the app is quiet for 6 frames and the
+  keyboard stopped sliding, a still screen before the device acts after it, and a device tap on a field before
+  typing (focus from code lifted iOS 7 px less and left Android without a keyboard). Speed spec 3.8.1.
 - With `drive: agent` (speed spec 3.8) the helper inside the app reads React's tree. React Native's release
   renderer tells a developer-tools hook about its roots only when the hook exists before the renderer loads, and
   an app's first imports can load it (an image library did): the helper also finds each root from a component

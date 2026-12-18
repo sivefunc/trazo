@@ -2,6 +2,16 @@
 // by the native side (Reanimated, `useNativeDriver`) are not seen here; the tree read a frame apart
 // catches the ones that move a layout, and the device's screenshot is still Trazo's last word.
 
+/**
+ * An upload (a body that is not text: a file, form data, bytes) is not work about to change the screen: the screen
+ * shows it going, as a person sees it, and Maestro, which knows nothing of requests, captured it going. Text bodies
+ * (JSON, a query string) count as before.
+ */
+export function isUpload(body: unknown): boolean {
+  if (body === undefined || body === null || typeof body === 'string') return false
+  return !(typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)
+}
+
 /** Timers up to this long count as work about to happen (a debounce, a transition's end). */
 export const SHORT_TIMER_MS = 1000
 
@@ -47,6 +57,15 @@ export function count(g: Globals): Counters {
     typeof f !== 'function'
       ? f
       : function counted(this: unknown, ...args: unknown[]) {
+          const init = args[1]
+          if (
+            isUpload(
+              typeof init === 'object' && init !== null
+                ? (init as { body?: unknown }).body
+                : undefined,
+            )
+          )
+            return (f as Fn).apply(this, args)
           requests++
           let out: unknown
           try {
@@ -76,7 +95,7 @@ export function count(g: Globals): Counters {
   if (proto && typeof proto.send === 'function' && typeof proto.addEventListener === 'function') {
     const send = proto.send
     proto.send = function counted(this: { addEventListener: Fn }, ...args: unknown[]) {
-      if (quiet) return send.apply(this, args)
+      if (quiet || isUpload(args[0])) return send.apply(this, args)
       requests++
       let open = true
       this.addEventListener('loadend', () => {
@@ -129,4 +148,29 @@ export function count(g: Globals): Counters {
           }) as Counters['fetch']),
     setTimeout: (fn, ms) => ownTimeout(fn as Fn, ms),
   }
+}
+
+/** Longest a keyboard slide may take; a `will` event with no `did` after it stops counting then. */
+export const KEYBOARD_SLIDE_MS = 1000
+
+/**
+ * Whether the keyboard is sliding: between React Native's `keyboardWillShow`/`keyboardWillHide` and the matching
+ * `did` event (iOS sends both; Android only the `did` ones, so there it never counts as sliding).
+ */
+export function slideOf(
+  keyboard: { addListener(event: string, listener: () => void): unknown },
+  now: () => number,
+): { moving(): boolean } {
+  let since: number | undefined
+  const start = () => {
+    since = now()
+  }
+  const end = () => {
+    since = undefined
+  }
+  keyboard.addListener('keyboardWillShow', start)
+  keyboard.addListener('keyboardWillHide', start)
+  keyboard.addListener('keyboardDidShow', end)
+  keyboard.addListener('keyboardDidHide', end)
+  return { moving: () => since !== undefined && now() - since < KEYBOARD_SLIDE_MS }
 }

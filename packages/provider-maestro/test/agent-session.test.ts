@@ -236,8 +236,10 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
     assert.deepEqual(r.ok, true, r.error)
     assert.equal(pressed, 1)
     assert.equal(name, 'Lucía')
+    // The field takes the focus from a finger (the device); the text goes in through the helper.
     assert.deepEqual(p.calls, [
       'relaunch',
+      'step [{"tap":{"id":"nombre"}}]',
       'step [{"upload":{"into":{"id":"adjuntos-galeria"},"file":"x.png"}}]',
     ])
     // The upload left a picker on top: Maestro reads the screen.
@@ -353,7 +355,7 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
   const s = new AgentSession(p.s, server, { log: (l) => logs.push(l) })
   // Shorter than the real wait: the helper never calls.
   const helloAfter = server.helloAfter.bind(server)
-  server.helloAfter = (not) => helloAfter(not, 200)
+  server.helloAfter = (not, ms) => helloAfter(not, Math.min(ms, 200))
   let shots = 0
   p.s.screenshot = async () => new Uint8Array([++shots])
   try {
@@ -365,6 +367,11 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
     // Maestro's capture as is: no waiting for two equal screenshots.
     await s.screenshot()
     assert.equal(shots, 1)
+    // The next flows do not wait for a hello again; the log said it once.
+    const t0 = Date.now()
+    await s.relaunch()
+    assert.ok(Date.now() - t0 < 150, 'no second wait')
+    assert.equal(logs.filter((l) => /did not say hello/.test(l)).length, 1)
   } finally {
     await s.stop()
   }
@@ -598,6 +605,16 @@ test('two shots only where the native side slides: a push or pop in a stack, a m
   assert.equal(needsStillShots(chats, typing, 5000), true, 'the keyboard')
   assert.equal(needsStillShots(undefined, chats, 5000), true, 'nothing captured yet')
   assert.equal(needsStillShots(chats, chats, undefined), false, 'the same')
+  // A photo that came on the same screen may still be decoding: two shots, however still the tree is.
+  const photo = shapeOf(tabs('chats', 'lista', [node('ViewManagerAdapter_ExpoImage', undefined)]))
+  assert.equal(needsStillShots(chats, photo, 5000), true, 'a new image')
+  assert.equal(needsStillShots(photo, photo, undefined), false, 'the same image')
+  // The same place and id, another picture: it may be decoding too. Marked by the helper, whatever its role.
+  const pic = (src: string) => ({ ...node('image', undefined), image: src })
+  const one = shapeOf(tabs('chats', 'lista', [pic('file:///a.jpg')]))
+  const two = shapeOf(tabs('chats', 'lista', [pic('file:///b.jpg')]))
+  assert.equal(needsStillShots(one, two, 5000), true, 'another source')
+  assert.equal(needsStillShots(one, one, 5000), false, 'the same source')
 })
 
 // Silent if wrong: an expectation passes on a value Maestro would refuse, quotes a screen that is kept nowhere,
@@ -664,7 +681,7 @@ test('expectations: text compared as Maestro does, quoted only when captured; an
   }
 })
 
-test('the helper port taken: the target goes through Maestro alone; adb reverse failing frees the port', async () => {
+test('the helper port taken or adb reverse failing: the target goes through Maestro alone, and the port is free', async () => {
   const taken = await AgentServer.open(0)
   const logs: string[] = []
   const p = phone(() => {})
@@ -682,20 +699,112 @@ test('the helper port taken: the target goes through Maestro alone; adb reverse 
     const free = await AgentServer.open(0)
     const port = free.port
     await free.close()
-    await assert.rejects(
-      withAgent(p.s, {
+    // `adb reverse` failing: Maestro drives, as before the helper was the default.
+    assert.equal(
+      await withAgent(p.s, {
         ...opts,
         port,
         exec: async () => {
           throw new Error('adb: no devices')
         },
       }),
-      /no devices/,
+      p.s,
     )
+    assert.match(logs.join('\n'), /adb reverse .*failed \(adb: no devices\).*Maestro alone/)
     // Nothing holds the port after the failed start.
     const again = await AgentServer.open(port)
     await again.close()
   } finally {
     await taken.close()
+  }
+})
+
+test('typing: a field that shows up while it is looked for gets the device tap; one that never shows goes to the device', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  let shown = false
+  let late = false
+  let typed = ''
+  let typedLate = ''
+  const field = (id: string, at: number, heard: (text: string) => void) =>
+    h(
+      'RCTSinglelineTextInputView',
+      { testID: id, onChange: (e: { nativeEvent: { text: string } }) => heard(e.nativeEvent.text) },
+      [0, at, 400, 50],
+    )
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      ...(shown ? [field('tarde', 100, (t) => (typed = t))] : []),
+      ...(late ? [field('nunca', 200, (t) => (typedLate = t))] : []),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  const s = new AgentSession(p.s, server, { log: () => {} })
+  try {
+    await s.relaunch()
+    setTimeout(() => (shown = true), 300)
+    const r = await s.step(step({ do: [{ type: { into: { id: 'tarde' }, text: 'hola' } }] }), {})
+    assert.equal(r.ok, true, r.error)
+    assert.deepEqual(p.calls.slice(1), ['step [{"tap":{"id":"tarde"}}]'])
+    assert.equal(typed, 'hola')
+    // Right after a native moment (an upload), a field that does not show within the look (it comes 1.5 s later):
+    // the device types it, and no second look by the helper types it from code.
+    setTimeout(() => (late = true), 1500)
+    const before = p.calls.length
+    await s.step(
+      step({
+        do: [
+          { upload: { into: { id: 'x' }, file: 'x.png' } },
+          { type: { into: { id: 'nunca' }, text: 'x' } },
+        ],
+      }),
+      {},
+    )
+    assert.deepEqual(p.calls.slice(before), [
+      'step [{"upload":{"into":{"id":"x"},"file":"x.png"}}]',
+      'step [{"type":{"into":{"id":"nunca"},"text":"x"}}]',
+    ])
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.equal(typedLate, '', 'the helper typed nothing into it')
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('a capture: false step takes no screenshot for the still wait before the device acts', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      c({ onPress: () => {} }, h('RCTView', { testID: 'seguir' }, [0, 0, 400, 60])),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  let shots = 0
+  p.s.screenshot = async () => {
+    shots++
+    return new Uint8Array([1])
+  }
+  const s = new AgentSession(p.s, server, { log: () => {} })
+  try {
+    await s.relaunch()
+    const r = await s.step(
+      { ...step({ do: [{ tap: { id: 'seguir' } }, { scroll: 'down' }] }), capture: false },
+      {},
+    )
+    assert.equal(r.ok, true, r.error)
+    assert.equal(shots, 0)
+    await s.step(step({ do: [{ tap: { id: 'seguir' } }, { scroll: 'down' }] }), {})
+    assert.ok(shots >= 2, 'a captured step does wait for a still screen')
+  } finally {
+    a.stop()
+    await s.stop()
   }
 })

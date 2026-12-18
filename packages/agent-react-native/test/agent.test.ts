@@ -4,10 +4,19 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AgentError, type Env, idle, run, screen, tap, type } from '../src/agent.ts'
+import {
+  ACTION_QUIET_FRAMES,
+  AgentError,
+  type Env,
+  idle,
+  run,
+  screen,
+  tap,
+  type,
+} from '../src/agent.ts'
 import { trackAlerts } from '../src/alerts.ts'
 import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
-import { count } from '../src/idle.ts'
+import { count, isUpload, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
 
 type Box = [number, number, number, number]
 type Props = Record<string, unknown>
@@ -771,4 +780,149 @@ test('the keyboard rule stops at a modal, at a scroll view that lets touches thr
   // A disabled button under the default rule: the finger only closes the keyboard.
   await tap(env(inScroll({}, boton({ disabled: true })), keyboardUp), { id: 'boton' }, 100)
   assert.deepEqual([pressed, dismissed], [2, 1])
+})
+
+test('the keyboard slides from its will event to its did event, and stops counting when a did never comes', () => {
+  const listeners: Record<string, () => void> = {}
+  let clock = 0
+  const k = slideOf({ addListener: (e, f) => (listeners[e] = f) }, () => clock)
+  assert.equal(k.moving(), false)
+  listeners.keyboardWillShow?.()
+  assert.equal(k.moving(), true)
+  listeners.keyboardDidShow?.()
+  assert.equal(k.moving(), false)
+  listeners.keyboardWillHide?.()
+  clock += KEYBOARD_SLIDE_MS
+  assert.equal(k.moving(), false)
+})
+
+test('a tap answers once the app has been quiet for several frames and the keyboard stopped sliding', async () => {
+  let frames = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('seguir', () => {}, [0, 0, 400, 60]),
+  )
+  const e = env(root, {
+    frame: async () => {
+      frames++
+    },
+    // A request starts a few frames after the press, as a handler that awaits something first does.
+    requests: () => (frames >= 3 && frames < 8 ? 1 : 0),
+    keyboardMoving: () => frames < 12,
+  })
+  const r = (await run(e, { cmd: 'tap', selector: { id: 'seguir' }, ms: 100 })) as {
+    waited: { frames: number; requests: number; keyboard?: number }
+  }
+  assert.ok(r.waited.requests > 0, 'it saw the request that started late')
+  assert.ok(r.waited.keyboard && r.waited.keyboard > 0)
+  assert.ok(frames >= 12 + ACTION_QUIET_FRAMES - 1, `quiet frames after the keyboard: ${frames}`)
+})
+
+test('settling stops at once when the app is not in front (a system dialog pauses its frames)', async () => {
+  let frames = 0
+  let away = false
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('pedir', () => (away = true), [0, 0, 400, 60]),
+  )
+  const e = env(root, {
+    frame: async () => {
+      frames++
+    },
+    requests: () => 1, // busy forever: only being away ends the wait
+    away: () => away,
+  })
+  const before = e.clock()
+  await run(e, { cmd: 'tap', selector: { id: 'pedir' }, ms: 100 })
+  assert.ok(frames <= 2, `frames: ${frames}`)
+  assert.equal(e.clock(), before)
+})
+
+test('a text field is marked as one in the tree, whatever its accessibility role', () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTSinglelineTextInputView',
+      { testID: 'buscar', accessibilityRole: 'search' },
+      [0, 0, 400, 50],
+    ),
+    h('RCTView', { testID: 'caja' }, [0, 60, 400, 50]),
+  )
+  const kids = screen(env(root)).node.children[0]?.children ?? []
+  assert.equal(kids[0]?.role, 'search')
+  assert.equal(kids[0]?.input, true)
+  assert.equal(kids[1]?.input, undefined)
+})
+
+test('an upload does not count as a request the screen waits for; text bodies do', async () => {
+  assert.equal(isUpload(undefined), false)
+  assert.equal(isUpload('{"a":1}'), false)
+  assert.equal(isUpload(new URLSearchParams('a=1')), false)
+  assert.equal(isUpload(new Uint8Array([1])), true)
+  assert.equal(isUpload({ parts: [] }), true)
+  let release: () => void = () => {}
+  const g = {
+    fetch: () => new Promise((r) => (release = () => r({}))),
+    setTimeout: globalThis.setTimeout as unknown as (f: () => void, ms?: number) => unknown,
+    clearTimeout: globalThis.clearTimeout as unknown as (id: unknown) => void,
+  }
+  const counters = count(g as never)
+  const up = (g.fetch as (u: string, i: unknown) => Promise<unknown>)('http://x/subir', {
+    method: 'POST',
+    body: new Uint8Array([1]),
+  })
+  assert.equal(counters.requests(), 0)
+  release()
+  await up
+  const json = (g.fetch as (u: string, i: unknown) => Promise<unknown>)('http://x/api', {
+    method: 'POST',
+    body: '{}',
+  })
+  assert.equal(counters.requests(), 1)
+  release()
+  await json
+})
+
+test('an image is marked with what it shows, whatever its accessibility role', () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTImageView',
+      { accessibilityRole: 'image', source: { uri: 'file:///foto-1.jpg' } },
+      [0, 0, 100, 100],
+    ),
+    h(
+      'ViewManagerAdapter_ExpoImage',
+      { source: [{ uri: 'https://x/a.png' }, 7] },
+      [0, 100, 100, 100],
+    ),
+  )
+  const kids = screen(env(root)).node.children[0]?.children ?? []
+  assert.equal(kids[0]?.role, 'image')
+  assert.ok(kids[0]?.image && kids[1]?.image && kids[0].image !== kids[1].image)
+  // Long sources that share a beginning still differ.
+  const long = (end: string) =>
+    screen(
+      env(
+        h(
+          'RCTView',
+          {},
+          [0, 0, 400, 800],
+          h(
+            'RCTImageView',
+            { source: { uri: `https://x/${'a'.repeat(300)}${end}` } },
+            [0, 0, 1, 1],
+          ),
+        ),
+      ),
+    ).node.children[0]?.children[0]?.image
+  assert.notEqual(long('1.jpg'), long('2.jpg'))
 })

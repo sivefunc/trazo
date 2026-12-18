@@ -46,12 +46,17 @@ export interface Shape {
   stacks: Record<string, string> // stack key → its top screen's key
   modals: string // the open modals, where they are
   keyboard: string
+  images?: string // the images on the screen, where they are: one that is new may still be decoding (native)
 }
 
 export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
   const stacks: Record<string, string> = {}
   const modals: string[] = []
+  const images: string[] = []
   const walk = (x: AgentNode) => {
+    // The helper marks an image whatever its role, with what it shows; a helper from before the mark, by its role.
+    if (x.image !== undefined || /Image/.test(x.role))
+      images.push(`${x.id ?? ''}=${x.image ?? ''}@${x.bounds.map(Math.round).join(',')}`)
     if (x.role === 'RNSScreenStack') {
       const screens = x.children.filter((c) => /Screen/.test(c.role))
       const top = screens.at(-1)
@@ -68,6 +73,7 @@ export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
     stacks,
     modals: modals.join(' '),
     keyboard: keyboard ? keyboard.map(Math.round).join(',') : '',
+    images: images.join(' '),
   }
 }
 
@@ -100,6 +106,8 @@ export function needsStillShots(
   now: Shape | undefined,
   stillMs: number | undefined,
 ): boolean {
+  // An image that is new since the last capture may still be decoding, natively, however still the tree is.
+  if (before && now && (before.images ?? '') !== (now.images ?? '')) return true
   if (!mayMove(before, now)) return false
   if (!before || !now || before.keyboard !== now.keyboard) return true
   return stillMs === undefined || stillMs < SLIDE_MS
@@ -123,10 +131,14 @@ const idsOf = (n: AgentNode): string => {
   return out.join(' ')
 }
 
+/** The helper's node each element came from: what the element does not carry (a text field's mark). */
+const fromHelper = new WeakMap<ElementNode, AgentNode>()
+
 function toElement(n: AgentNode): ElementNode {
   const e: ElementNode = { role: n.role, bounds: n.bounds, children: n.children.map(toElement) }
   if (n.id !== undefined) e.id = n.id
   if (n.text !== undefined) e.text = n.text
+  fromHelper.set(e, n)
   return e
 }
 
@@ -272,17 +284,56 @@ export class AgentSession implements Session {
     }
     // A relaunch, not the provider's own reset in place.
     await this.phone.relaunch(start?.reset ? { ...start, reset: false } : start)
-    // A relaunch and a reset both start the app's code again: its hello says the helper is there.
-    const hello = await this.agent.helloAfter(before, HELLO_MS)
+    // A relaunch and a reset both start the app's code again: its hello says the helper is there. A build with no
+    // helper said nothing in an earlier flow: no waiting again, unless a hello came since (then it is there).
+    const known = this.absent && this.agent.boot === this.absentBoot
+    const hello = await this.agent.helloAfter(before, known ? 0 : HELLO_MS)
     this.live = hello !== undefined
     this.native = false
     this.capturedShape = undefined
     this.lastShape = undefined
     this.lastStillMs = undefined
-    if (!this.live)
+    if (this.live) {
+      if (this.absent) this.log("the app's helper said hello: it drives the app again")
+      this.absent = false
+    } else if (!known) {
+      this.absent = true
+      this.absentBoot = this.agent.boot
       this.log(
-        `the app's helper did not say hello within ${HELLO_MS / 1000} s; this flow goes through Maestro alone`,
+        `the app's helper did not say hello within ${HELLO_MS / 1000} s: Maestro drives the app, in this flow and the next ones without waiting again (a build without the helper)`,
       )
+    }
+  }
+
+  /** No hello came after a start; `absentBoot`: the last start heard by then (undefined: none ever). */
+  private absent = false
+  private absentBoot: string | undefined
+
+  /**
+   * What the selector names in the app's tree, waiting for it as the helper's own lookup does (`ms`): a text field
+   * (it gets the finger's tap before its text), something else (boxes over a hidden field: the helper hands it to
+   * the device), nothing within the wait (the device types, with no second lookup by the helper), or unknown (the
+   * helper did not answer: it is left to try).
+   */
+  private async whatToType(
+    selector: Selector,
+    ms: number,
+  ): Promise<'field' | 'other' | 'absent' | 'unknown'> {
+    if (!this.live) return 'unknown'
+    const end = Date.now() + ms
+    try {
+      for (;;) {
+        const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
+        const n = find(toElement(r.tree), selector)
+        // The helper marks a text field whatever its accessibility role; a helper from before the mark, by its role.
+        if (n !== undefined)
+          return fromHelper.get(n)?.input === true || /TextInput/.test(n.role) ? 'field' : 'other'
+        if (Date.now() >= end) return 'absent'
+        await new Promise((r) => setTimeout(r, 100))
+      }
+    } catch {
+      return 'unknown'
+    }
   }
 
   /** `ms`: the command's own wait; `trip`: what the answer may take beyond it. */
@@ -314,22 +365,63 @@ export class AgentSession implements Session {
       if (!r.ok) return r
       this.native = false
     }
+    // The helper pressed or typed in this step: before the device acts, what the native side animates stops.
+    let helperActed = false
     for (const [i, a] of (step.do ?? []).entries()) {
       if (agentCan(a)) {
+        // Typing: a finger puts the field in focus, as Maestro's own typing does. From code the keyboard-aware
+        // scroll views lifted the screen 7 px less (where the caret went differed), and Android's keyboard did not
+        // come up at all; the text then goes in through the helper.
+        // Only a real text field: boxes over a hidden one (a PIN) go to the device whole, as Maestro types them; a
+        // field that never showed goes to the device too (its own wait and error), with no second lookup here.
+        let tapped = false
+        if (typeof a === 'object' && 'type' in a) {
+          const what = await this.whatToType(
+            a.type.into,
+            this.native ? AFTER_NATIVE_LOOK_MS : LOOK_MS,
+          )
+          const { open: _o, expect: _e, ...rest } = step
+          if (what === 'absent' || what === 'field') {
+            if (helperActed && step.capture !== false) await this.stillBeforeTheDevice()
+            helperActed = false
+          }
+          if (what === 'absent') {
+            this.log(
+              `action ${i + 1} through the device: ${JSON.stringify(a.type.into)} is not in the app's tree`,
+            )
+            const r = await this.phone.step({ ...rest, do: [a] }, values)
+            caveat = r.caveat ?? caveat
+            if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+            this.native = true
+            continue
+          }
+          if (what === 'field') {
+            const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
+            if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+            tapped = true
+          }
+        }
         const failed = await this.agentAction(a)
         if (failed === undefined) {
           // A wait for a time only: what is in front (a system picker, say) is still in front.
-          if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) this.native = false
+          if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) {
+            this.native = false
+            helperActed = true
+          }
           continue
         }
         // Right after the device moved the screen (a scroll, a picker), React's layout may not have its new place
         // yet: what the helper finds covered or missing, the device tries, as it would have without the helper.
         // Only a failure from before the helper pressed or typed anything: the app is still as it was.
-        if (!failed.native && !(this.native && failed.unreached))
+        // So is one right after the device's tap on the field: the text never went in.
+        if (!failed.native && !((this.native || tapped) && failed.unreached))
           return done(`Action ${i + 1}: ${failed.message}`)
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
       const { open: _open, expect: _expect, ...rest } = step
+      // `capture: false`: nothing of the screen is read, so no screenshots for the still wait either.
+      if (helperActed && step.capture !== false) await this.stillBeforeTheDevice()
+      helperActed = false
       const r = await this.phone.step({ ...rest, do: [a] }, values)
       caveat = r.caveat ?? caveat
       if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
@@ -540,6 +632,41 @@ export class AgentSession implements Session {
    * The device's screenshot once two in a row are the same, up to `STILL_SHOT_MS`: the helper sees what the
    * app's code lays out, not what the native side animates (a screen sliding in was caught half way on Android).
    */
+  /**
+   * Two equal screenshots in a row, up to `STILL_SHOT_MS`: before the device acts right after the helper did. The
+   * helper settles on what React lays out; what the native side still animates (the keyboard, a keyboard-aware
+   * scroll view's spacer, both on the UI thread) Maestro waits for after its own commands, so it must have
+   * stopped here too, or Maestro's next look (a `scroll: {to}`) sees it half way.
+   */
+  private async stillBeforeTheDevice(): Promise<void> {
+    const t0 = Date.now()
+    const until = t0 + STILL_SHOT_MS
+    // Each screenshot gets only what is left of the wait; one that would come later is not waited for.
+    const shotBy = async (): Promise<Uint8Array | undefined> => {
+      const left = until - Date.now()
+      if (left <= 0) return undefined
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<undefined>((r) => {
+        timer = setTimeout(() => r(undefined), left)
+        timer.unref()
+      })
+      const taken = this.phone.screenshot().catch(() => undefined)
+      return await Promise.race([taken, late]).finally(() => clearTimeout(timer))
+    }
+    let shot = await shotBy()
+    for (let n = 2; shot; n++) {
+      const next = await shotBy()
+      if (!next || Buffer.from(next).equals(Buffer.from(shot))) {
+        this.log(
+          `still before the device: ${next ? n : n - 1} shots ${Date.now() - t0} ms${next ? '' : ' (time up)'}`,
+        )
+        return
+      }
+      shot = next
+    }
+    this.log(`still before the device: no screenshot within ${STILL_SHOT_MS} ms`)
+  }
+
   async screenshot(): Promise<Uint8Array> {
     // No helper: Maestro's capture as is, which waited for a still screen itself.
     if (!this.live) return this.phone.screenshot()
@@ -610,10 +737,12 @@ export async function withAgent(
   try {
     agent = await AgentServer.open(port)
   } catch (e) {
+    // The helper is the default: what keeps it from starting leaves the target to Maestro, as before it.
     // Taken: by another target's session in this run, or by another program. The helper calls one port only.
-    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e
     opts.log(
-      `port ${port} for the app's helper is taken (another phone target of this run, or another program); this target goes through Maestro alone`,
+      (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? `port ${port} for the app's helper is taken (another phone target of this run, or another program); this target goes through Maestro alone`
+        : `the app's helper could not listen on port ${port} (${e instanceof Error ? e.message : String(e)}); this target goes through Maestro alone`,
     )
     return phone
   }
@@ -622,9 +751,12 @@ export async function withAgent(
     try {
       await opts.exec('adb', ['-s', opts.device, 'reverse', `tcp:${port}`, `tcp:${port}`])
     } catch (e) {
-      // No session will own the server: it closes here, or it would keep the port.
+      // No session will own the server: it closes here, or it would keep the port. Maestro drives as before.
       await agent.close().catch(() => {})
-      throw e
+      opts.log(
+        `adb reverse for the app's helper failed (${e instanceof Error ? e.message : String(e)}); this target goes through Maestro alone`,
+      )
+      return phone
     }
     stopReverse = async () => {
       await opts.exec('adb', ['-s', opts.device, 'reverse', '--remove', `tcp:${port}`])

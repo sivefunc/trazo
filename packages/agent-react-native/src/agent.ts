@@ -29,6 +29,8 @@ export interface Env {
   keyboard(): Rect | undefined
   /** Closes the keyboard, as a tap outside the field does in a scroll view (React Native's `Keyboard.dismiss`). */
   dismissKeyboard?(): void
+  /** The keyboard is sliding in or out (between its `will` and `did` events): the native side still moves. */
+  keyboardMoving?(): boolean
   requests(): number
   timers(): number
   /** The longest delay among the short timers pending; for `waited`. */
@@ -114,6 +116,7 @@ const lastSeen = new WeakMap<Env, { digest: string; since: number }>()
 async function settled(
   env: Env,
   ms: number,
+  quietFrames = 1,
 ): Promise<{ busy?: Busy; node: AgentNode; waited: Waited; stillMs: number }> {
   const start = env.now()
   const until = start + ms
@@ -127,14 +130,20 @@ async function settled(
     lastSeen.set(env, { digest: before, since })
     return { ...(busy ? { busy } : {}), node, waited, stillMs: env.now() - since }
   }
+  let quiet = 0
   for (;;) {
+    // A system dialog or another app is over it: nothing of the app moves for the device to wait for, and on
+    // Android a paused app gets no frame to wait on.
+    if (env.away?.()) return done()
     await env.frame()
     node = screen(env).node
     const now = digest(node)
+    const keyboard = env.keyboardMoving?.() === true
     const busy: Busy = {
       requests: env.requests(),
       timers: env.timers(),
       moving: now !== before,
+      ...(keyboard ? { keyboard } : {}),
     }
     before = now
     waited.frames++
@@ -147,10 +156,22 @@ async function settled(
       waited.moving++
       since = env.now()
     }
-    if (!busy.requests && !busy.timers && !busy.moving) return done()
+    if (keyboard) waited.keyboard = (waited.keyboard ?? 0) + 1
+    quiet = !busy.requests && !busy.timers && !busy.moving && !keyboard ? quiet + 1 : 0
+    if (quiet >= quietFrames) return done()
     if (env.now() >= until) return done(busy)
   }
 }
+
+/**
+ * After a tap or typing: how long the app may take to settle, and how many quiet frames in a row count as settled.
+ * Maestro waits for a still screen after each of its commands; without this the next action (or Maestro's own, in
+ * the same step) ran while the keyboard still slid or before the press's request had started.
+ */
+export const ACTION_SETTLE_MS = 3000
+/** How long typing waits for the keyboard to start coming up after the field took the focus. */
+export const KEYBOARD_WAIT_MS = 1000
+export const ACTION_QUIET_FRAMES = 6
 
 const name = (s: AgentSelector) =>
   typeof s === 'string'
@@ -384,8 +405,20 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
     case 'idle':
       return { busy: (await idle(env, c.ms)) ?? null }
     case 'tap':
-      return await tap(env, c.selector, c.ms)
-    case 'type':
-      return await type(env, c.selector, c.text, c.ms)
+    case 'type': {
+      if (c.cmd === 'tap') await tap(env, c.selector, c.ms)
+      else {
+        await type(env, c.selector, c.text, c.ms)
+        // A finger on the field brings the keyboard up before the text goes in; from code it comes a moment later,
+        // and the next press then lands while it slides in. Wait for it, as typing by hand would.
+        const until = env.now() + KEYBOARD_WAIT_MS
+        // Not once the app left the front (a system screen over it): on Android a paused app gets no frame.
+        while (!env.keyboard() && !env.keyboardMoving?.() && !env.away?.() && env.now() < until)
+          await env.frame()
+      }
+      // As Maestro after each command: the app settles before the next action looks at it.
+      const { busy, waited } = await settled(env, ACTION_SETTLE_MS, ACTION_QUIET_FRAMES)
+      return { ...(busy ? { busy } : {}), waited }
+    }
   }
 }
