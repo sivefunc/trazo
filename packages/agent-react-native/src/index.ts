@@ -7,8 +7,9 @@
 //
 // Starting it installs React's developer-tools hook (so it must run before React Native's renderer
 // loads: in the entry, before the app's first import), counts the app's requests and timers, and
-// opens the link to Trazo; it also counts the native alerts up (`Alert.alert`), which React's tree does not
-// show. Only imported, it does nothing: a build that never starts it is as before.
+// opens the link to Trazo. It also counts the native alerts up (`Alert.alert`) and watches whether the app is in
+// front (`AppState`): React's tree shows neither an alert nor a system dialog over the app. Only imported, it does
+// nothing: a build that never starts it is as before.
 
 import { AgentError, type Env, run } from './agent.ts'
 import { type AlertModule, trackAlerts } from './alerts.ts'
@@ -24,6 +25,7 @@ declare const require: (name: string) => unknown
 
 interface ReactNative {
   Alert: AlertModule
+  AppState: { currentState: string | null }
   AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
     isVisible(): boolean
@@ -94,8 +96,16 @@ export function startTrazoAgent(opts: { url: string }): void {
     frame: () => new Promise<void>((r) => requestAnimationFrame(() => r())),
     now: () => Date.now(),
     sleep,
-    about: () => ({ ...heard(), dom: dom !== null, alerts: alerts() }),
+    about: () => ({
+      ...heard(),
+      dom: dom !== null,
+      alerts: alerts(),
+      appState: rn.AppState.currentState,
+    }),
     alerts,
+    // iOS makes the app `inactive` while a system dialog is over it; Android, `background` behind another window.
+    away: () =>
+      rn.AppState.currentState === 'inactive' || rn.AppState.currentState === 'background',
   }
   const w = rn.Dimensions.get('window')
   const boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`

@@ -609,3 +609,24 @@ test('while a native alert is up, reads, taps and typing go to the device; the a
   pb[0]?.onPress()
   assert.equal(up(), 0)
 })
+
+test('while the app is not in front (a system permission question over it), reads, taps and typing go to the device', async () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('seguir', () => {}, [0, 0, 400, 60]),
+  )
+  let away = true
+  const e = env(root, { away: () => away })
+  for (const p of [
+    run(e, { cmd: 'tree' }),
+    tap(e, { id: 'seguir' }, 100),
+    type(e, 'x', 'y', 100),
+  ]) {
+    const err = await p.catch((x: unknown) => x)
+    assert.ok(err instanceof AgentError && err.native && /not in front/.test(err.message))
+  }
+  away = false
+  await tap(e, { id: 'seguir' }, 100)
+})

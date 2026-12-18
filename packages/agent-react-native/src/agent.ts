@@ -36,6 +36,11 @@ export interface Env {
   about?(): Record<string, unknown>
   /** How many native alerts (`Alert.alert`, `Alert.prompt`) are up: they are not in React's tree. */
   alerts?(): number
+  /**
+   * Whether the app is not the one in front (React Native's `AppState` is not `active`): a system dialog (a
+   * permission question) or another app is over it, and neither is in React's tree.
+   */
+  away?(): boolean
 }
 
 /** A command the helper cannot do; `native`: the device can (a gesture handler, a system view). */
@@ -47,10 +52,15 @@ export class AgentError extends Error {
   }
 }
 
-/** A native alert is over the app: what React's tree shows is under it, and only the device can reach it. */
+/** A native alert or a system dialog is over the app: what React's tree shows is under it, and only the device can reach it. */
 function noAlert(env: Env): void {
   if ((env.alerts?.() ?? 0) > 0)
     throw new AgentError("A native alert is over the app; it is not in React's tree.", true)
+  if (env.away?.())
+    throw new AgentError(
+      "The app is not in front (a system dialog, a permission question): it is not in React's tree.",
+      true,
+    )
 }
 
 /** Between two looks while waiting for an element. */
