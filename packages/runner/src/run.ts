@@ -775,10 +775,14 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       }
 
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
-      // The next flow may reset in place only the apps this one started and passed with.
+      // The next flow may reset in place only the apps this one started and passed with, and not after a flow
+      // (or one it uses) that changes what the system keeps for the app (`after: relaunch`).
+      const leavesSystem = [...new Set(steps.map((s) => s.flow))].some(
+        (f) => flows.get(f)?.after === 'relaunch',
+      )
       for (const name of relaunched) {
         const s = lastStart.get(name)
-        if (s) s.ok = !failed
+        if (s) s.ok = !failed && !leavesSystem
       }
       check()
       store.finishFlowRun(flowRunId, flowResult)

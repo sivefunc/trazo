@@ -862,6 +862,31 @@ test('the permissions of a flow go to its own relaunch only; the next flow start
 
 // Silent if wrong: a flow reset in place after one that failed, or after one that changed what the process
 // keeps (a permission, a text size), would start from that flow's leftovers.
+// Silent if wrong: a reset in place after a flow that granted a permission in a system dialog starts the next
+// flow with the permission granted.
+test('after: relaunch makes the next flow relaunch, also with start: reset', async () => {
+  const config = project(
+    { a: [step('form')], grants: [step('form')], b: [step('form')], c: [step('form')] },
+    {
+      grants: 'after: relaunch\n',
+    },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  await run({
+    ...quick,
+    config,
+    flows: ['a', 'grants', 'b', 'c'],
+    providers: fakeProvider({}, calls),
+    store,
+    speed: { name: 'fast', shortcuts: 'never', animations: 'on', settle: 'normal', start: 'reset' },
+  })
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    ['relaunch null', 'relaunch {"reset":true}', 'relaunch null', 'relaunch {"reset":true}'],
+  )
+})
+
 test('start: reset replaces the relaunch only after a passing flow, and only between flows that start alike', async () => {
   const config = project(
     {

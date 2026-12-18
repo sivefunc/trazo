@@ -317,6 +317,10 @@ targets:
   as the provider's default (no `permissions:`, no `fontScale`) and the flow before passed. Anything else
   relaunches: a permission answered or a text size set stays with the process, and a failed flow may have left
   the app anywhere.
+- `after: relaunch` on a flow makes the flow after it relaunch, also with `start: reset`: for a flow that changes what
+  the system keeps for the app, such as a permission answered in a system dialog (iOS notifications granted in a flow
+  stayed granted after the reset, and the next flow's app skipped its own invitation, 18-dic). A flow that uses it
+  inherits it.
 - The Maestro provider opens the link straight through the device (`xcrun simctl openurl`, `adb shell am start`):
   with the app in front, iOS does not ask «Open in …?». It waits up to 3 s for `trazo-reset` to show and 10 s for
   it to go. When it does not show (the app was not in front, the link went nowhere), the flow relaunches as

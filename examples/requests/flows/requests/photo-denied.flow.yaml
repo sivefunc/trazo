@@ -6,6 +6,8 @@ title: Person who refuses the photos and the camera sees how to turn them on
 description: Ana starts a request with the app's photo permission off; "Add photo" says how to turn it on and adds nothing. She then taps "Take a photo", the phone asks for the camera, and she says no.
 from: new-request@new-photos
 permissions: { photos: deny, camera: unset }
+# The camera's «no» is the system's, kept for the app after a reset in place: the next flow relaunches.
+after: relaunch
 steps:
   # iOS only: Android 13 and later and the web give the photo picker without a permission, so there
   # the app never sees a "no".

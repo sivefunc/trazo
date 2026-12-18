@@ -157,6 +157,12 @@ export interface Flow {
    * `trazo run` sets it, as `permissions`; the next flow has the device's own size again. Phones only.
    */
   fontScale?: number
+  /**
+   * `relaunch`: the flow after this one starts with a relaunch, also with `start: reset` (speed spec 3.7). For a
+   * flow that changes what the system keeps for the app (a permission answered in a system dialog), which a reset
+   * in place cannot undo. A flow that uses it (`use:`, `from:`) inherits it.
+   */
+  after?: 'relaunch'
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes
