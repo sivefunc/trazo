@@ -211,6 +211,33 @@ test('arrival: a landmark that is not on the screen fails the step', async () =>
   ])
 })
 
+test('arrival: a landmark the app cannot see (a system question) passes when the device shows it', async () => {
+  const config = project({
+    f: [step('form', "    landmarks: ['Don’t Allow']\n"), step('done')],
+  })
+  const { store, steps } = fakeStore()
+  const providers = fakeProvider({ 'f:3': 'stay' })
+  const started = await providers.playwright.start({} as never)
+  const seen: ElementNode = {
+    role: 'group',
+    bounds: [0, 0, 100, 100],
+    children: [{ role: 'button', text: 'Don’t Allow', bounds: [0, 0, 50, 10], children: [] }],
+  }
+  let looks = 0
+  started.deviceTree = async () => {
+    looks++
+    return seen
+  }
+  await run({ ...quick, config, flows: ['f'], providers, store })
+  assert.equal(looks, 1, 'only for the step with landmarks')
+  assert.deepEqual(brief(steps), [
+    '1 start ok',
+    '2 form ok',
+    // No landmarks: the device's screen proves nothing, so an unchanged screen still fails.
+    '3 done failed: The screen did not change after this step; a tap may have landed on something else.',
+  ])
+})
+
 test("a provider's caveat goes with the runner's own failure of the step", async () => {
   const config = project({ f: [step('form', '    landmarks: [Sign in]\n')] })
   const { store, steps } = fakeStore()

@@ -155,6 +155,10 @@ Phones (spec 6.3, 6.4):
   or pop in a stack, a modal or the keyboard, unless the helper's read found the tree the same for `SLIDE_MS`
   (700 ms, longer than a slide) after a push or a modal; a simulator screenshot costs ~0.65 s on iOS, ~0.25 s on
   Android.
+- A system question over the app (a camera or notification permission) is not in React's tree, and on the iOS
+  simulator the camera question does not make the app `inactive`. With the helper, a step's landmarks that the
+  app's tree misses get one look through the device (`deviceTree`) before the step fails; after it Maestro reads
+  until the app's next action. A question left up when a run stops stays on the simulator across relaunches.
 - iOS Fabric takes text into a field from JS only when the event carries the field's own `mostRecentEventCount`:
   with a made-up count the field stayed empty on screen while the app's state had the text.
 - A reset in place (`start: reset`) keeps what the system holds for the app: a notification permission granted

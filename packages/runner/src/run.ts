@@ -872,6 +872,12 @@ async function arrival(
     const missing = landmarks.find((l) => !findBy(tree, l))
     if (changed && missing === undefined) return tree
     if (Date.now() > until) {
+      // From inside the app a system question over it is not seen: the device looks once. It counts only for
+      // landmarks, all of them; a screen read another way always differs in text, so it proves no change.
+      if (session.deviceTree && landmarks.length > 0) {
+        const seen = await session.deviceTree()
+        if (landmarks.every((l) => findBy(seen, l))) return seen
+      }
       if (!changed)
         fail('The screen did not change after this step; a tap may have landed on something else.')
       else if (missing !== undefined)

@@ -90,6 +90,11 @@ export interface Session {
    * then takes the first read as settled instead of reading again to compare (speed spec 3.8).
    */
   readonly stillTree?: boolean
+  /**
+   * The screen as the device shows it, when `tree()` comes from inside the app (speed spec 3.8): a system
+   * question over the app is not in the app's tree. The runner asks it once before failing a step's landmarks.
+   */
+  deviceTree?(): Promise<ElementNode>
   /** For `save:`; '' when the element has no text. Throws when the element is not found. */
   read(selector: Selector): Promise<string>
   /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */

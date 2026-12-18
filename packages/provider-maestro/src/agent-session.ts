@@ -486,6 +486,21 @@ export class AgentSession implements Session {
     return undefined
   }
 
+  /**
+   * The screen through Maestro, for what the app's tree cannot show (a system question over the app). What
+   * Maestro saw stays in front: reads go through it until an action of the app's goes through the helper.
+   */
+  async deviceTree(): Promise<ElementNode> {
+    const t = await this.phone.tree()
+    if (this.live) {
+      this.native = true
+      this.lastShape = undefined
+      this.lastStillMs = undefined
+      this.lastReadStill = false
+    }
+    return t
+  }
+
   /** The screen once the app is idle (up to 3 s), from the app's own code; through Maestro after a native moment. */
   async tree(): Promise<ElementNode> {
     if (!this.live || this.native) {
