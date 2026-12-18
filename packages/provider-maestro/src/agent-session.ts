@@ -297,6 +297,18 @@ export class AgentSession implements Session {
   private absent = false
   private absentBoot: string | undefined
 
+  /** Whether the selector names a text field in the app's tree now (a read with no wait). */
+  private async isTextField(selector: Selector): Promise<boolean> {
+    if (!this.live) return false
+    try {
+      const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
+      const n = find(toElement(r.tree), selector)
+      return n !== undefined && /TextInput/.test(n.role)
+    } catch {
+      return false
+    }
+  }
+
   /** `ms`: the command's own wait; `trip`: what the answer may take beyond it. */
   private async send(c: AgentCommand, ms: number, trip = 5000): Promise<unknown> {
     const t0 = Date.now()
@@ -333,7 +345,8 @@ export class AgentSession implements Session {
         // Typing: a finger puts the field in focus, as Maestro's own typing does. From code the keyboard-aware
         // scroll views lifted the screen 7 px less (where the caret went differed), and Android's keyboard did not
         // come up at all; the text then goes in through the helper.
-        if (typeof a === 'object' && 'type' in a) {
+        // Only a real text field: boxes over a hidden one (a PIN) go to the device whole, as Maestro types them.
+        if (typeof a === 'object' && 'type' in a && (await this.isTextField(a.type.into))) {
           const { open: _o, expect: _e, ...rest } = step
           if (helperActed) await this.stillBeforeTheDevice()
           const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
