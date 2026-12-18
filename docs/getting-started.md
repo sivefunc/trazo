@@ -64,6 +64,39 @@ bunx trazo run first-screen --platform android --device <serial>
 
 A flow that also visits a site needs Chromium even when the app runs on a phone.
 
+### The helper inside a React Native app
+
+On a phone Trazo drives a React Native app faster through a helper inside the app's test build
+(`drive: agent`, the default), with the same screenshots as Maestro alone. It comes with the package:
+
+```ts
+// src/trazo-helper.native.ts (and an empty src/trazo-helper.ts for the web)
+import { startTrazoAgent } from '@sivefunc/trazo/agent'
+if (process.env.EXPO_PUBLIC_TRAZO_HELPER === '1') startTrazoAgent({ url: 'http://127.0.0.1:8735' })
+```
+
+```ts
+// index.ts, the app's "main": the helper first, before React Native loads, then the app's own entry
+import './src/trazo-helper'
+import 'expo-router/entry'
+```
+
+Build the test app with `EXPO_PUBLIC_TRAZO_HELPER=1`. To keep the helper out of every other build, resolve it to
+an empty module in `metro.config.js`:
+
+```js
+const resolve = config.resolver.resolveRequest
+config.resolver.resolveRequest = (context, name, platform) =>
+  name === '@sivefunc/trazo/agent' && process.env.EXPO_PUBLIC_TRAZO_HELPER !== '1'
+    ? { type: 'empty' }
+    : (resolve ?? context.resolveRequest)(context, name, platform)
+```
+
+A build without the helper still runs: the first flow waits 20 s for it, then Maestro drives, and the run log says
+so. `TRAZO_DRIVE=maestro` turns the helper off for one run. The web needs no helper: Playwright already drives
+the page from inside. The [sample app](https://github.com/sivefunc/trazo/tree/main/examples/requests/mobile) is
+set up this way.
+
 ## Connect a back office
 
 In the [Requests sample](https://github.com/sivefunc/trazo/tree/main/examples/requests),

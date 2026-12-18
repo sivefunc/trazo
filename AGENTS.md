@@ -70,6 +70,12 @@ and are compiled into it, because Node does not run `.ts` files under `node_modu
 A file the code reads at runtime (`schema.sql`, the viewer) must also be copied by
 `packages/cli/scripts/build.ts`: the run from source does not show that it is missing.
 
+The helper an app starts in its test build is the subpath `@sivefunc/trazo/agent`: the build copies
+`packages/agent-react-native/src` into `dist/agent/` as source (the app's Metro bundles it; a bundler here would
+hide its `require('react-native')` from Metro) and writes its declaration file. React and React Native are optional
+peers. In this repository `packages/cli/agent/index.ts` re-exports the helper package, so the sample app imports it
+by the published name.
+
 ## Gotchas
 
 Seen while building and testing Trazo. Each says what happens and what Trazo does about it; the

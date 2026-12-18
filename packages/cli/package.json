@@ -9,12 +9,14 @@
     "trazo": "./src/main.ts"
   },
   "exports": {
-    ".": "./src/main.ts"
+    ".": "./src/main.ts",
+    "./agent": "./agent/index.ts"
   },
   "scripts": {
     "build": "bun scripts/build.ts"
   },
   "dependencies": {
+    "@trazo/agent-react-native": "workspace:*",
     "@trazo/diff": "workspace:*",
     "@trazo/format": "workspace:*",
     "@trazo/provider-api": "workspace:*",
