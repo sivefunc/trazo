@@ -10,8 +10,9 @@ import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../../agent-react-native/
 import { serve } from '../../agent-react-native/src/link.ts'
 import type { ResolvedStep } from '@trazo/format'
 import type { ElementNode, Session } from '@trazo/provider-api'
+import type { AgentNode } from '@trazo/agent-react-native/protocol'
 import { AgentServer } from '../src/agent-server.ts'
-import { AgentSession } from '../src/agent-session.ts'
+import { AgentSession, mayMove, shapeOf } from '../src/agent-session.ts'
 
 type Box = [number, number, number, number]
 const link = (f: Fiber, kids: Fiber[]) => {
@@ -356,7 +357,7 @@ test('a link goes through the device and the helper sees it arrive; captures of 
     await s.screenshot()
     assert.equal(shots, 3)
     assert.ok(logs.some((l) => /^agent tree \d+ ms/.test(l)))
-    assert.ok(logs.some((l) => /^still 1 shot \d+ ms \(same screens\)/.test(l)))
+    assert.ok(logs.some((l) => /^still 1 shot \d+ ms \(nothing the native side slides\)/.test(l)))
   } finally {
     a.stop()
     await s.stop()
@@ -478,4 +479,30 @@ test('a reset when the app is not running (its helper does not answer) relaunche
     a.stop()
     await s.stop()
   }
+})
+
+test('two shots only where the native side slides: a push or pop in a stack, a modal, the keyboard; not a tab switch', () => {
+  const node = (role: string, key: string | undefined, children: AgentNode[] = []): AgentNode => ({
+    role,
+    ...(key ? { key } : {}),
+    bounds: [0, 0, 400, 800],
+    children,
+  })
+  const tabs = (tab: string, top: string, extra: AgentNode[] = []) =>
+    node('window', undefined, [node('RNSScreenStack', tab, [node('RNSScreen', top)]), ...extra])
+  const chats = shapeOf(tabs('chats', 'lista'))
+  assert.equal(mayMove(chats, shapeOf(tabs('chats', 'lista'))), false, 'the same')
+  assert.equal(mayMove(chats, shapeOf(tabs('chats', 'chat-3'))), true, 'a push in the same stack')
+  assert.equal(mayMove(chats, shapeOf(tabs('tareas', 'inicio'))), false, 'another tab')
+  assert.equal(
+    mayMove(chats, shapeOf(tabs('chats', 'lista', [node('RCTModalHostView', 'hoja')]))),
+    true,
+    'a sheet',
+  )
+  assert.equal(
+    mayMove(chats, shapeOf(tabs('chats', 'lista'), [0, 500, 400, 300])),
+    true,
+    'the keyboard',
+  )
+  assert.equal(mayMove(undefined, chats), true, 'nothing captured yet')
 })

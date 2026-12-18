@@ -36,17 +36,50 @@ function agentCan(a: Action): boolean {
 }
 
 /** The screens and modals on the screen (react-native-screens, React Native `Modal`), where they are. */
-export function shapeOf(n: AgentNode, keyboard?: number[] | null): string {
-  const out: string[] = []
+/**
+ * What the native side can slide, on the screen as the helper reads it: each visible native stack
+ * (react-native-screens `RNSScreenStack`, by its key) with its top screen, the open modals and the keyboard.
+ */
+export interface Shape {
+  stacks: Record<string, string> // stack key → its top screen's key
+  modals: string // the open modals, where they are
+  keyboard: string
+}
+
+export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
+  const stacks: Record<string, string> = {}
+  const modals: string[] = []
   const walk = (x: AgentNode) => {
-    if (/Screen|Modal/.test(x.role))
-      out.push(`${x.role}#${x.id ?? ''}~${x.key ?? ''}@${x.bounds.map(Math.round).join(',')}`)
+    if (x.role === 'RNSScreenStack') {
+      const screens = x.children.filter((c) => /Screen/.test(c.role))
+      const top = screens.at(-1)
+      stacks[x.key ?? `@${x.bounds.map(Math.round).join(',')}`] = top
+        ? `${top.key ?? ''}#${top.id ?? ''}`
+        : ''
+    }
+    if (/ModalHostView/.test(x.role))
+      modals.push(`${x.key ?? ''}@${x.bounds.map(Math.round).join(',')}`)
     for (const c of x.children) walk(c)
   }
   walk(n)
-  // The keyboard rises and goes down on the native side too.
-  if (keyboard) out.push(`keyboard@${keyboard.map(Math.round).join(',')}`)
-  return out.join(' ')
+  return {
+    stacks,
+    modals: modals.join(' '),
+    keyboard: keyboard ? keyboard.map(Math.round).join(',') : '',
+  }
+}
+
+/**
+ * Whether the native side may still be sliding something between two shapes: a stack that stayed on the screen
+ * with another top screen (a push, a pop, a replace), a modal that came, went or moved, the keyboard. A stack
+ * that only came or went is a tab switched, which the app's JS tabs do not slide.
+ */
+export function mayMove(before: Shape | undefined, now: Shape | undefined): boolean {
+  if (!before || !now) return true
+  if (before.modals !== now.modals || before.keyboard !== now.keyboard) return true
+  return Object.entries(now.stacks).some(
+    ([k, top]) => k in before.stacks && before.stacks[k] !== top,
+  )
 }
 
 /** iOS asks it when a link to an app's scheme comes from outside while the app is not in front. */
@@ -121,8 +154,8 @@ export class AgentSession implements Session {
   /** iOS `resetKeychain`: the whole simulator's keychain, before each flow. */
   private keychainReset: (() => Promise<void>) | undefined
   /** The screens and modals of the last screen read, and of the last capture (`shapeOf`). */
-  private lastShape: string | undefined
-  private capturedShape: string | undefined
+  private lastShape: Shape | undefined
+  private capturedShape: Shape | undefined
 
   constructor(
     phone: Under,
@@ -407,15 +440,11 @@ export class AgentSession implements Session {
     const t0 = Date.now()
     // Only after a screen came or went (a push, a tab, a modal): that is what the native side slides. The same
     // screens as at the last capture, read once the helper said nothing moved, have nothing to slide.
-    const same =
-      this.live &&
-      !this.native &&
-      this.lastShape !== undefined &&
-      this.lastShape === this.capturedShape
+    const same = this.live && !this.native && !mayMove(this.capturedShape, this.lastShape)
     this.capturedShape = this.lastShape
     let shot = await this.phone.screenshot()
     if (same) {
-      this.log(`still 1 shot ${Date.now() - t0} ms (same screens)`)
+      this.log(`still 1 shot ${Date.now() - t0} ms (nothing the native side slides)`)
       return shot
     }
     const until = Date.now() + STILL_SHOT_MS
