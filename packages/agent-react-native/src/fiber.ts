@@ -30,7 +30,7 @@ export interface Item {
   kids: Item[]
   pointerEvents: string | undefined
   zIndex: number
-  /** `overflow: hidden`: nothing of it or its children takes a touch outside its box. */
+  /** `overflow: hidden` or `scroll`, or a scroll view: nothing of it or its children is seen or touched outside its box. */
   clips?: boolean
 }
 
@@ -165,7 +165,12 @@ export function build(
         kids: [],
         pointerEvents: str(props.pointerEvents) ?? str(style.pointerEvents),
         zIndex: Number(style.zIndex ?? 0) || 0,
-        ...(style.overflow === 'hidden' ? { clips: true } : {}),
+        // A scroll view clips what is scrolled out of it (iOS `clipsToBounds`, Android likewise).
+        ...(style.overflow === 'hidden' ||
+        style.overflow === 'scroll' ||
+        (typeof f.type === 'string' && /ScrollView$/.test(f.type))
+          ? { clips: true }
+          : {}),
       }
       parent.kids.push(item)
       parent.node.children.push(node)
@@ -278,6 +283,13 @@ function hitIn(item: Item, px: number, py: number, inModal: boolean): Item | und
   return undefined
 }
 
+/** Whether the point is inside every box that clips the item (its scroll views, `overflow: hidden` parents). */
+export function unclippedAt(item: Item, px: number, py: number): boolean {
+  for (let p = item.parent; p; p = p.parent)
+    if (p.clips && !inside(p.node.bounds, px, py)) return false
+  return true
+}
+
 /** Whether `inner` is `outer` or lies inside it. */
 export function within(inner: Item, outer: Item): boolean {
   for (let i: Item | undefined = inner; i; i = i.parent) if (i === outer) return true
@@ -325,5 +337,5 @@ export function disabled(p: Props): boolean {
 
 /** A digest of what the tree shows, to tell a screen that still moves from one that is still. */
 export function digest(node: AgentNode): string {
-  return `${node.id ?? ''}|${node.text ?? ''}|${node.bounds.map((n) => Math.round(n)).join(',')}(${node.children.map(digest).join('')})`
+  return `${node.role}|${node.key ?? ''}|${node.id ?? ''}|${node.text ?? ''}|${node.bounds.map((n) => Math.round(n)).join(',')}(${node.children.map(digest).join('')})`
 }

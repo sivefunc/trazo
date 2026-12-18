@@ -570,7 +570,8 @@ export class AgentSession implements Session {
     const t = await this.tree()
     const n = find(t, selector)
     if (!n) return this.phone.read(selector)
-    return n.text ?? ''
+    // What it shows, its children's text included (an id on a view that holds a text), as Maestro's read gives it.
+    return textOf(n)
   }
 
   replay(flows: ResolvedStep[][]): ReturnType<Session['replay']> {

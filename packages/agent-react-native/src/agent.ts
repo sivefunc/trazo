@@ -14,6 +14,7 @@ import {
   type Item,
   pressHandlerOf,
   type Rect,
+  unclippedAt,
   within,
 } from './fiber.ts'
 import type { AgentCommand, AgentNode, AgentSelector, Busy, Waited } from './protocol.ts'
@@ -162,6 +163,8 @@ async function look(
   const until = env.now() + ms
   let why: string | undefined
   for (;;) {
+    // An alert or a system dialog may have come up while it waited: the device then acts.
+    noAlert(env)
     const root = screen(env)
     // Each match in turn: one on a screen still mounted under the top one is covered, the top one's is not.
     why = undefined
@@ -231,6 +234,7 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
     const own = (h: Item) =>
       within(h, item) ||
       (within(item, h) &&
+        unclippedAt(item, at.x, at.y) &&
         pressHandlerOf(h) !== undefined &&
         pressHandlerOf(h) === pressHandlerOf(item))
     if (!hit || !own(hit))
@@ -320,6 +324,8 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
         c.idleMs === undefined
           ? { busy: undefined, node: screen(env).node, waited: undefined, stillMs: undefined }
           : await settled(env, c.idleMs)
+      // Again after the wait: an alert or a system dialog may have come up meanwhile.
+      noAlert(env)
       const k = env.keyboard()
       return {
         tree: node,

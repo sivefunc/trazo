@@ -648,3 +648,33 @@ test('while the app is not in front (a system permission question over it), read
   away = false
   await tap(e, { id: 'seguir' }, 100)
 })
+
+test('a scroll view clips what is scrolled out of it: a message under the header does not cover its back button', async () => {
+  let back = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 130],
+      button('volver', () => back++, [0, 70, 40, 40]),
+      // The list below the header, scrolled: its first message sits above its own box, under the header.
+      h(
+        'RCTScrollView',
+        {},
+        [0, 130, 400, 600],
+        h(
+          'RCTScrollContentView',
+          {},
+          [0, -400, 400, 1200],
+          button('mensaje', () => {}, [0, 60, 400, 60]),
+        ),
+      ),
+    ),
+  )
+  await tap(env(root), { id: 'volver' }, 100)
+  assert.equal(back, 1)
+  await assert.rejects(tap(env(root), { id: 'mensaje' }, 100), /#mensaje is covered at its center/)
+})

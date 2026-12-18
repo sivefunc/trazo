@@ -548,8 +548,10 @@ export class PhoneSession implements Session {
       return `opening ${link}: ${firstLine(e)}`
     }
     let answered = false
-    const shows = async () => {
+    const shows = async (deadline: number) => {
       const raw = await this.m.inspect()
+      // A look that came back past its wait answers nothing: the caller has given up on it (it may be relaunching).
+      if (this.now() > deadline) return false
       // The app was not in front after all: iOS asks «Open in …?». Answered, the link reaches the app.
       if (platform === 'ios' && !answered && showsText(raw, OPEN_IN_QUESTION)) {
         answered = true
@@ -567,7 +569,7 @@ export class PhoneSession implements Session {
         timer = setTimeout(() => reject(new Error('late')), Math.max(deadline - this.now(), 0))
         timer.unref()
       })
-      const seen = await Promise.race([shows(), late]).finally(() => clearTimeout(timer))
+      const seen = await Promise.race([shows(deadline), late]).finally(() => clearTimeout(timer))
       if (this.now() > deadline) throw new Error('late')
       return seen
     }
