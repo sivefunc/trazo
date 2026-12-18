@@ -5,7 +5,7 @@
 // Turned on with the speed profile's `drive: agent` (or TRAZO_DRIVE=agent); the app must start the helper in its test build.
 
 import type { Action, Expect, FlowPermissions, ResolvedStep, Selector } from '@trazo/format'
-import type { ElementNode, Session, StepResult } from '@trazo/provider-api'
+import { type ElementNode, type Session, type StepResult, textOf } from '@trazo/provider-api'
 import type { AgentCommand, AgentNode } from '@trazo/agent-react-native/protocol'
 import { AgentFailure, AgentServer } from './agent-server.ts'
 
@@ -283,10 +283,10 @@ export class AgentSession implements Session {
       )
   }
 
-  private async send(c: AgentCommand, ms: number): Promise<unknown> {
+  /** `ms`: the command's own wait; `trip`: what the answer may take beyond it. */
+  private async send(c: AgentCommand, ms: number, trip = 5000): Promise<unknown> {
     const t0 = Date.now()
-    // The command's own wait, and some for the trip.
-    const value = await this.agent.send(c, ms + 5000)
+    const value = await this.agent.send(c, ms + trip)
     const { busy, waited } = (value ?? {}) as { busy?: unknown; waited?: unknown }
     this.log(
       `agent ${c.cmd} ${Date.now() - t0} ms${busy ? ` busy ${JSON.stringify(busy)}` : ''}${waited ? ` waited ${JSON.stringify(waited)}` : ''}`,
@@ -297,10 +297,16 @@ export class AgentSession implements Session {
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {
     if (!this.live) return this.phone.step(step, values)
     const started = Date.now()
-    const done = (error?: string): StepResult =>
-      error === undefined
-        ? { ok: true, ms: Date.now() - started }
-        : { ok: false, error, ms: Date.now() - started }
+    // An action Maestro did may come with a caveat (an iOS `tapNotification`): said with any failure after it.
+    let caveat: string | undefined
+    const done = (error?: string): StepResult => {
+      const r: StepResult =
+        error === undefined
+          ? { ok: true, ms: Date.now() - started }
+          : { ok: false, error, ms: Date.now() - started }
+      if (caveat !== undefined) r.caveat = caveat
+      return r
+    }
     if (step.open !== undefined) {
       const r = await this.open(step, values)
       if (!r.ok) return r
@@ -310,7 +316,8 @@ export class AgentSession implements Session {
       if (agentCan(a)) {
         const failed = await this.agentAction(a)
         if (failed === undefined) {
-          this.native = false
+          // A wait for a time only: what is in front (a system picker, say) is still in front.
+          if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) this.native = false
           continue
         }
         if (!failed.native) return done(`Action ${i + 1}: ${failed.message}`)
@@ -318,7 +325,8 @@ export class AgentSession implements Session {
       }
       const { open: _open, expect: _expect, ...rest } = step
       const r = await this.phone.step({ ...rest, do: [a] }, values)
-      if (!r.ok) return { ...r, ms: Date.now() - started }
+      caveat = r.caveat ?? caveat
+      if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
       this.native = true
     }
     for (const e of step.expect ?? []) {
@@ -339,11 +347,19 @@ export class AgentSession implements Session {
       return this.phone.step({ ...step, do: [], expect: [] }, values)
     const ids = async () =>
       idsOf(((await this.send({ cmd: 'tree', idleMs: 1000 }, 1000)) as { tree: AgentNode }).tree)
-    const before = await ids()
+    const before = await ids().catch((e: unknown) => e as Error)
+    // The helper cannot read the screen (a native alert is up): Maestro opens the link as without it.
+    if (before instanceof Error) {
+      this.log(`open through Maestro: ${before.message}`)
+      const r = await this.phone.step({ ...step, do: [], expect: [] }, values)
+      if (r.ok) this.native = true
+      return r
+    }
     await this.openLink(`${this.scheme}://${step.open.replace(/^\//, '')}`)
     const until = Date.now() + LINK_MS
     while (Date.now() < until) {
-      if ((await ids()) !== before) return { ok: true, ms: Date.now() - started }
+      const now: string = await ids().catch(() => before)
+      if (now !== before) return { ok: true, ms: Date.now() - started }
       await new Promise((r) => setTimeout(r, 100))
     }
     // The same screen: the link went to it, or iOS asked «Open in …?» because the app was not in front.
@@ -392,14 +408,27 @@ export class AgentSession implements Session {
     }
   }
 
-  /** Reads the screen until `test` holds or `ms` pass; whether it held. */
+  /**
+   * Reads the screen until `test` holds or `ms` pass; whether it held. Each read may take only what is left of
+   * `ms`: one that would answer later is given up. A `native` failure (a native alert is up) is thrown, for the
+   * caller to ask Maestro.
+   */
   private async until(ms: number, test: (t: ElementNode) => boolean): Promise<boolean> {
     const end = Date.now() + ms
     for (;;) {
-      const r = (await this.send({ cmd: 'tree' }, 2000)) as { tree: AgentNode }
+      let r: { tree: AgentNode }
+      try {
+        r = (await this.send({ cmd: 'tree' }, 0, Math.max(end - Date.now(), 1))) as {
+          tree: AgentNode
+        }
+      } catch (e) {
+        if (e instanceof AgentFailure && !e.native && Date.now() >= end) return false
+        throw e
+      }
       if (test(toElement(r.tree))) return true
-      if (Date.now() >= end) return false
-      await new Promise((r) => setTimeout(r, 100))
+      const left = end - Date.now()
+      if (left <= 0) return false
+      await new Promise((r) => setTimeout(r, Math.min(100, left)))
     }
   }
 
@@ -408,12 +437,26 @@ export class AgentSession implements Session {
     step: ResolvedStep,
     values: Record<string, string>,
   ): Promise<string | undefined> {
-    // After a native moment the screen is the system's: Maestro checks it.
-    if (this.native) {
+    const maestro = async () => {
       const { open: _open, ...rest } = step
       const r = await this.phone.step({ ...rest, do: [], expect: [e] }, values)
       return r.ok ? undefined : r.error
     }
+    // After a native moment the screen is the system's: Maestro checks it.
+    if (this.native) return maestro()
+    try {
+      return await this.checkHere(e, step.capture !== false)
+    } catch (x) {
+      if (!(x instanceof AgentFailure && x.native)) throw x
+      // A native alert is up: the screen is the system's until an action of the app's.
+      this.log(`expect through Maestro: ${x.message}`)
+      this.native = true
+      return maestro()
+    }
+  }
+
+  /** An expectation on the helper's tree; `kept`: the step is captured, so an error may quote the screen. */
+  private async checkHere(e: Expect, kept: boolean): Promise<string | undefined> {
     const ms = ('timeout' in e ? e.timeout : undefined) ?? LOOK_MS
     if ('visible' in e)
       return (await this.until(ms, (t) => find(t, e.visible) !== undefined))
@@ -424,13 +467,18 @@ export class AgentSession implements Session {
         ? undefined
         : `${JSON.stringify(e.notVisible)} is still on the screen.`
     if ('text' in e) {
+      // Found as Maestro finds it (any case and spacing), then read and compared as it does: exactly.
       let seen = ''
       const ok = await this.until(ms, (t) => {
         const n = find(t, e.text.of)
-        seen = n?.text ?? ''
-        return n !== undefined && norm(seen) === norm(e.text.equals)
+        seen = n ? textOf(n) : ''
+        return n !== undefined && seen === e.text.equals
       })
-      return ok ? undefined : `${JSON.stringify(e.text.of)} says "${seen}", not "${e.text.equals}".`
+      if (ok) return undefined
+      // `capture: false` (spec 6.4): what the screen shows is kept nowhere, so no error quotes it.
+      return kept
+        ? `${JSON.stringify(e.text.of)} says "${seen}", not "${e.text.equals}".`
+        : `${JSON.stringify(e.text.of)} does not say "${e.text.equals}" (what it says is not kept: capture: false).`
     }
     return undefined
   }
@@ -471,6 +519,8 @@ export class AgentSession implements Session {
    * app's code lays out, not what the native side animates (a screen sliding in was caught half way on Android).
    */
   async screenshot(): Promise<Uint8Array> {
+    // No helper: Maestro's capture as is, which waited for a still screen itself.
+    if (!this.live) return this.phone.screenshot()
     const t0 = Date.now()
     // Only after a screen came or went (a push, a tab, a modal): that is what the native side slides. The same
     // screens as at the last capture, read once the helper said nothing moved, have nothing to slide.
@@ -511,8 +561,8 @@ export class AgentSession implements Session {
 
   async stop(): Promise<void> {
     await this.agent.close().catch(() => {})
-    await this.stopReverse?.().catch(() => {})
-    await this.phone.stop()
+    // The device's settings go back without waiting for `adb reverse` to go.
+    await Promise.all([this.stopReverse?.().catch(() => {}), this.phone.stop()])
   }
 }
 
@@ -533,10 +583,26 @@ export async function withAgent(
   },
 ): Promise<Session> {
   const port = opts.port ?? AGENT_PORT
-  const agent = await AgentServer.open(port)
+  let agent: AgentServer
+  try {
+    agent = await AgentServer.open(port)
+  } catch (e) {
+    // Taken: by another target's session in this run, or by another program. The helper calls one port only.
+    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e
+    opts.log(
+      `port ${port} for the app's helper is taken (another phone target of this run, or another program); this target goes through Maestro alone`,
+    )
+    return phone
+  }
   let stopReverse: (() => Promise<void>) | undefined
   if (opts.platform === 'android') {
-    await opts.exec('adb', ['-s', opts.device, 'reverse', `tcp:${port}`, `tcp:${port}`])
+    try {
+      await opts.exec('adb', ['-s', opts.device, 'reverse', `tcp:${port}`, `tcp:${port}`])
+    } catch (e) {
+      // No session will own the server: it closes here, or it would keep the port.
+      await agent.close().catch(() => {})
+      throw e
+    }
     stopReverse = async () => {
       await opts.exec('adb', ['-s', opts.device, 'reverse', '--remove', `tcp:${port}`])
     }

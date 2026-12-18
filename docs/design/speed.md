@@ -357,7 +357,10 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
   the helper; links, relaunches and resets, system dialogs (an id with `:` or `/`), pickers, the camera,
   notifications, the back key and screenshots stay with Maestro. After such a native moment the screen is read
   through Maestro until the next action the helper does. After a relaunch or reset the helper's hello (a new id
-  per start of the app's code) says it is there; without it the flow goes through Maestro alone.
+  per start of the app's code) says it is there; without it the flow goes through Maestro alone. A start that
+  a later one replaced (a copy of the app another run left running) is answered 410 and does not take the link
+  back; it says hello again 5 s later, for a later run's server. The helper keeps a result until Trazo has it.
+  A second phone target in the same run finds the port taken and goes through Maestro alone.
 - Speed-ups measured on 17-dic (three flows, against Maestro with the same build: −17 % on the iPhone, −19 % on
   Android), and after them: the session says `stillTree` while the helper drives, so the runner reads the screen
   once instead of reading again to compare; a capture waits for two equal device screenshots only when a screen

@@ -12,7 +12,14 @@ import type { ResolvedStep } from '@trazo/format'
 import type { ElementNode, Session } from '@trazo/provider-api'
 import type { AgentNode } from '@trazo/agent-react-native/protocol'
 import { AgentServer } from '../src/agent-server.ts'
-import { AgentSession, mayMove, needsStillShots, SLIDE_MS, shapeOf } from '../src/agent-session.ts'
+import {
+  AgentSession,
+  mayMove,
+  needsStillShots,
+  SLIDE_MS,
+  shapeOf,
+  withAgent,
+} from '../src/agent-session.ts'
 
 type Box = [number, number, number, number]
 const link = (f: Fiber, kids: Fiber[]) => {
@@ -60,7 +67,7 @@ const t = (s: string): Fiber => ({
 })
 
 /** A fake app: its screen, its helper's loop against `url`, and a way to start its code again. */
-function app(url: string, screen: () => Fiber) {
+function app(url: string, screen: () => Fiber, more: Partial<Env> = {}) {
   let stopped = false
   let boots = 0
   // A closed app's connections close with it.
@@ -92,6 +99,7 @@ function app(url: string, screen: () => Fiber) {
     frame: () => new Promise((r) => setTimeout(r, 1)),
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    ...more,
   }
   const start = () => {
     boots++
@@ -322,12 +330,20 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
   // Shorter than the real wait: the helper never calls.
   const helloAfter = server.helloAfter.bind(server)
   server.helloAfter = (not) => helloAfter(not, 200)
-  await s.relaunch()
-  await s.step(step({ do: [{ tap: 'Seguir' }] }), {})
-  await s.tree()
-  assert.deepEqual(p.calls, ['relaunch', 'step [{"tap":"Seguir"}]', 'tree'])
-  assert.match(logs.join('\n'), /did not say hello/)
-  await s.stop()
+  let shots = 0
+  p.s.screenshot = async () => new Uint8Array([++shots])
+  try {
+    await s.relaunch()
+    await s.step(step({ do: [{ tap: 'Seguir' }] }), {})
+    await s.tree()
+    assert.deepEqual(p.calls, ['relaunch', 'step [{"tap":"Seguir"}]', 'tree'])
+    assert.match(logs.join('\n'), /did not say hello/)
+    // Maestro's capture as is: no waiting for two equal screenshots.
+    await s.screenshot()
+    assert.equal(shots, 1)
+  } finally {
+    await s.stop()
+  }
 })
 
 test("a capture waits for two equal screenshots: what the native side animates is not in the helper's tree", async () => {
@@ -337,9 +353,14 @@ test("a capture waits for two equal screenshots: what the native side animates i
   p.s.screenshot = async () => shots[Math.min(taken++, shots.length - 1)] as Uint8Array
   const server = await AgentServer.open(0)
   const s = new AgentSession(p.s, server, { log: () => {} })
-  assert.deepEqual([...(await s.screenshot())], [3])
-  assert.equal(taken, 4)
-  await s.stop()
+  // As after a hello: the helper's screen reads say nothing about what the native side slides.
+  ;(s as unknown as { live: boolean }).live = true
+  try {
+    assert.deepEqual([...(await s.screenshot())], [3])
+    assert.equal(taken, 4)
+  } finally {
+    await s.stop()
+  }
 })
 
 test('a link goes through the device and the helper sees it arrive; captures of the same screens take one shot', async () => {
@@ -553,4 +574,104 @@ test('two shots only where the native side slides: a push or pop in a stack, a m
   assert.equal(needsStillShots(chats, typing, 5000), true, 'the keyboard')
   assert.equal(needsStillShots(undefined, chats, 5000), true, 'nothing captured yet')
   assert.equal(needsStillShots(chats, chats, undefined), false, 'the same')
+})
+
+// Silent if wrong: an expectation passes on a value Maestro would refuse, quotes a screen that is kept nowhere,
+// or reads the app behind a system view.
+test('expectations: text compared as Maestro does, quoted only when captured; an alert or a picker leaves them to Maestro', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  let alerts = 0
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      h('RCTText', { testID: 'estado' }, [0, 0, 400, 40], t('LISTO')),
+      c({ onPress: () => {} }, h('RCTView', { testID: 'seguir' }, [0, 700, 100, 60])),
+    )
+  const a = app(url, screen, { alerts: () => alerts })
+  const p = phone(() => a.start())
+  p.s.step = async (st) => {
+    p.calls.push(`step ${JSON.stringify(st.do ?? [])} ${JSON.stringify(st.expect ?? [])}`)
+    const notify = (st.do ?? []).some((d) => typeof d === 'object' && 'tapNotification' in d)
+    return notify ? { ok: true, ms: 1, caveat: 'banner tapped by its place' } : { ok: true, ms: 1 }
+  }
+  const s = new AgentSession(p.s, server, { log: () => {} })
+  const expect = (e: NonNullable<ResolvedStep['expect']>, more: Partial<ResolvedStep> = {}) =>
+    s.step({ ...step({ do: [], expect: e }), ...more }, {})
+  try {
+    await s.relaunch()
+    const equals = { text: { of: { id: 'estado' }, equals: 'listo' }, timeout: 200 }
+    const kept = await expect([equals])
+    assert.equal(kept.error, '{"id":"estado"} says "LISTO", not "listo".')
+    const hidden = await expect([equals], { capture: false })
+    assert.equal(hidden.ok, false)
+    assert.doesNotMatch(hidden.error ?? '', /LISTO/)
+    assert.equal((await expect([{ text: { of: { id: 'estado' }, equals: 'LISTO' } }])).ok, true)
+    // A native alert is up: the helper says so and Maestro checks.
+    alerts = 1
+    const before = p.calls.length
+    assert.equal((await expect([{ visible: 'Borrar' }])).ok, true)
+    assert.deepEqual(p.calls.slice(before), ['step [] [{"visible":"Borrar"}]'])
+    alerts = 0
+    // A picker left in front by Maestro is still in front after a wait for a time: Maestro reads.
+    await s.step(
+      step({ do: [{ upload: { into: { id: 'x' }, file: 'x.png' } }, { wait: { ms: 10 } }] }),
+      {},
+    )
+    assert.equal((await s.tree()).id, 'picker')
+    // A caveat of an action Maestro did is said with a failure after it.
+    p.s.step = async (st) => {
+      const notify = (st.do ?? []).some((d) => typeof d === 'object' && 'tapNotification' in d)
+      return notify
+        ? { ok: true, ms: 1, caveat: 'banner tapped by its place' }
+        : { ok: false, ms: 1, error: 'not there' }
+    }
+    const r = await s.step(
+      step({ do: [{ tapNotification: 'Hola' }], expect: [{ visible: 'nunca' }] }),
+      {},
+    )
+    assert.equal(r.ok, false)
+    assert.equal(r.caveat, 'banner tapped by its place')
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('the helper port taken: the target goes through Maestro alone; adb reverse failing frees the port', async () => {
+  const taken = await AgentServer.open(0)
+  const logs: string[] = []
+  const p = phone(() => {})
+  try {
+    const opts = {
+      platform: 'android' as const,
+      device: 'EMU-1',
+      appId: 'dev.example',
+      log: (l: string) => logs.push(l),
+      exec: async () => '',
+      port: taken.port,
+    }
+    assert.equal(await withAgent(p.s, opts), p.s)
+    assert.match(logs.join('\n'), /is taken .*Maestro alone/)
+    const free = await AgentServer.open(0)
+    const port = free.port
+    await free.close()
+    await assert.rejects(
+      withAgent(p.s, {
+        ...opts,
+        port,
+        exec: async () => {
+          throw new Error('adb: no devices')
+        },
+      }),
+      /no devices/,
+    )
+    // Nothing holds the port after the failed start.
+    const again = await AgentServer.open(port)
+    await again.close()
+  } finally {
+    await taken.close()
+  }
 })
