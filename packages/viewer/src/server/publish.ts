@@ -126,6 +126,8 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   const model = hidden?.model ?? built
   // A redacted image: its painted bytes, which only this export has.
   const own = hidden?.images ?? new Map()
+  // A rule covers it and it could not be painted: its original is never copied, also if it shows up meanwhile.
+  const withheld = hidden?.withheld ?? new Set<string>()
   if (hidden) log(`Redacted ${hidden.painted} screenshots.`)
   prepare(out)
   cpSync(appDir, out, { recursive: true })
@@ -144,6 +146,10 @@ export async function publish(opts: PublishOptions): Promise<Published> {
       writeFileSync(join(out, 'objects', `${hash}.${mine.ext}`), mine.bytes)
       bytes += mine.bytes.length
       images++
+      continue
+    }
+    if (withheld.has(hash)) {
+      log(`missing screenshot ${hash}; skipped`)
       continue
     }
     const src = imagePath(dir, hash)
@@ -165,7 +171,7 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   let made = 0
   await pool([...thumbs], 4, async (hash) => {
     const mine = own.get(hash)
-    if (!mine && !existsSync(imagePath(dir, hash))) return
+    if (!mine && (withheld.has(hash) || !existsSync(imagePath(dir, hash)))) return
     // A redacted image's thumbnail is made from it, and not kept in the store.
     const webp = mine ? await thumbnailOf(mine.bytes) : await thumbnail(dir, hash, true)
     writeFileSync(join(out, 'thumbs', `${hash}.webp`), webp)

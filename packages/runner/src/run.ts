@@ -301,9 +301,23 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // (speed spec 3.7).
   const lastStart = new Map<string, { start: string; ok: boolean }>()
 
-  // Ending: the replay files, then every session and server, once, on any way out.
+  // Ending: the replay files, then every session and server, once, on any way out. With a limit (a signal),
+  // each wait of the ending lasts at most that long, also one that began before the signal came.
   let ending: Promise<void> | undefined
+  let cut: number | undefined
+  let signalled = () => {}
+  const signal = new Promise<void>((r) => {
+    signalled = r
+  })
+  const bounded = async (p: Promise<unknown>) => {
+    if (cut === undefined) await Promise.race([p, signal])
+    if (cut !== undefined) await Promise.race([p, new Promise((r) => setTimeout(r, cut).unref())])
+  }
   const end = (limit?: number) => {
+    if (limit !== undefined && cut === undefined) {
+      cut = limit
+      signalled()
+    }
     ending ??= (async () => {
       for (const [name, open] of sessions) {
         if (!open.session) continue
@@ -321,21 +335,16 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         } catch (e) {
           log(`replay for ${name} not written: ${message(e)}`)
         }
-        const stopped = open.session
-          .stop()
-          .catch((e: unknown) => log(`stop ${name}: ${message(e)}`))
-        await (limit === undefined
-          ? stopped
-          : Promise.race([stopped, new Promise((r) => setTimeout(r, limit).unref())]))
+        await bounded(open.session.stop().catch((e: unknown) => log(`stop ${name}: ${message(e)}`)))
       }
-      await servers.stop()
+      await servers.stop().catch((e: unknown) => log(`servers not stopped: ${message(e)}`))
       // The screenshots' WebP still being written: the step rows already name them, and each is
-      // on disk as its PNG until then, so a cut here loses nothing.
+      // on disk as its PNG until then, so a cut here loses nothing. A PNG left behind is only bigger.
       const images = store.flushImages?.()
       if (images)
-        await (limit === undefined
-          ? images
-          : Promise.race([images, new Promise((r) => setTimeout(r, limit).unref())]))
+        await bounded(
+          images.catch((e: unknown) => log(`screenshots not all made WebP: ${message(e)}`)),
+        )
     })()
     return ending
   }

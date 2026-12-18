@@ -467,6 +467,20 @@ export interface Redacted {
   /** How many screenshots were painted over, and how many of them whole (no usable tree). */
   painted: number
   whole: number
+  /** Images a rule covers that could not be read: never published, painted or not (they may show up later). */
+  withheld: Set<string>
+}
+
+/**
+ * An image's bytes, or undefined. Looked up again once when the read fails: a run that ends turns its PNGs
+ * into WebP (`dropPng`) between the look and the read.
+ */
+function readImage(dir: string, hash: string): Uint8Array | undefined {
+  for (let i = 0; i < 2; i++)
+    try {
+      return readFileSync(imagePath(dir, hash))
+    } catch {}
+  return undefined
 }
 
 /** What the store says about each image: the element trees and masks of the steps that took it. */
@@ -543,13 +557,13 @@ export async function redact(
   const rename = new Map<string, string>()
   const images = new Map<string, RedactedImage>()
   const painted = new Map<string, Pixels>()
+  const withheld = new Set<string>()
   let whole = 0
   for (const [hash, res] of wanted) {
-    let bytes: Uint8Array
-    try {
-      bytes = readFileSync(imagePath(opts.dir, hash))
-    } catch {
-      continue // missing from the store: `publish` says so and leaves it out
+    const bytes = readImage(opts.dir, hash)
+    if (!bytes) {
+      withheld.add(hash) // `publish` says so and leaves it out
+      continue
     }
     const img = await decode(bytes)
     const trees = [...(steps.get(hash)?.trees ?? [])]
@@ -635,11 +649,7 @@ export async function redact(
       const p = painted.get(h)
       if (p) return encodePng(p)
       if (wanted.has(h)) return undefined // to be painted, and missing from the store
-      try {
-        return readFileSync(imagePath(opts.dir, h))
-      } catch {
-        return undefined
-      }
+      return readImage(opts.dir, h)
     }
     const [pa, pb] = await Promise.all([shown(before), shown(after)])
     if (!pa || !pb) continue
@@ -662,7 +672,7 @@ export async function redact(
     const res = resOf(l.screen)
     if (res.length > 0) l.reason = redactText(l.reason, res)
   }
-  return { model: out, images, painted: painted.size, whole }
+  return { model: out, images, painted: painted.size, whole, withheld }
 }
 
 async function encodePng(img: Pixels): Promise<Uint8Array> {
