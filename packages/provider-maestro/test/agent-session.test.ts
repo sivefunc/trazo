@@ -708,3 +708,57 @@ test('the helper port taken or adb reverse failing: the target goes through Maes
     await taken.close()
   }
 })
+
+test('typing: a field that shows up while it is looked for gets the device tap; one that never shows goes to the device', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  let shown = false
+  let typed = ''
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      ...(shown
+        ? [
+            h(
+              'RCTSinglelineTextInputView',
+              {
+                testID: 'tarde',
+                onChange: (e: { nativeEvent: { text: string } }) => (typed = e.nativeEvent.text),
+              },
+              [0, 100, 400, 50],
+            ),
+          ]
+        : []),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  const s = new AgentSession(p.s, server, { log: () => {} })
+  try {
+    await s.relaunch()
+    setTimeout(() => (shown = true), 300)
+    const r = await s.step(step({ do: [{ type: { into: { id: 'tarde' }, text: 'hola' } }] }), {})
+    assert.equal(r.ok, true, r.error)
+    assert.deepEqual(p.calls.slice(1), ['step [{"tap":{"id":"tarde"}}]'])
+    assert.equal(typed, 'hola')
+    // Right after a native moment (an upload), a field that never shows: the device types, the helper does not look.
+    const before = p.calls.length
+    await s.step(
+      step({
+        do: [
+          { upload: { into: { id: 'x' }, file: 'x.png' } },
+          { type: { into: { id: 'nunca' }, text: 'x' } },
+        ],
+      }),
+      {},
+    )
+    assert.deepEqual(p.calls.slice(before), [
+      'step [{"upload":{"into":{"id":"x"},"file":"x.png"}}]',
+      'step [{"type":{"into":{"id":"nunca"},"text":"x"}}]',
+    ])
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})

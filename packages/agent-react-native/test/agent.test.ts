@@ -16,7 +16,7 @@ import {
 } from '../src/agent.ts'
 import { trackAlerts } from '../src/alerts.ts'
 import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
-import { count, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
+import { count, isUpload, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
 
 type Box = [number, number, number, number]
 type Props = Record<string, unknown>
@@ -858,4 +858,33 @@ test('a text field is marked as one in the tree, whatever its accessibility role
   assert.equal(kids[0]?.role, 'search')
   assert.equal(kids[0]?.input, true)
   assert.equal(kids[1]?.input, undefined)
+})
+
+test('an upload does not count as a request the screen waits for; text bodies do', async () => {
+  assert.equal(isUpload(undefined), false)
+  assert.equal(isUpload('{"a":1}'), false)
+  assert.equal(isUpload(new URLSearchParams('a=1')), false)
+  assert.equal(isUpload(new Uint8Array([1])), true)
+  assert.equal(isUpload({ parts: [] }), true)
+  let release: () => void = () => {}
+  const g = {
+    fetch: () => new Promise((r) => (release = () => r({}))),
+    setTimeout: globalThis.setTimeout as unknown as (f: () => void, ms?: number) => unknown,
+    clearTimeout: globalThis.clearTimeout as unknown as (id: unknown) => void,
+  }
+  const counters = count(g as never)
+  const up = (g.fetch as (u: string, i: unknown) => Promise<unknown>)('http://x/subir', {
+    method: 'POST',
+    body: new Uint8Array([1]),
+  })
+  assert.equal(counters.requests(), 0)
+  release()
+  await up
+  const json = (g.fetch as (u: string, i: unknown) => Promise<unknown>)('http://x/api', {
+    method: 'POST',
+    body: '{}',
+  })
+  assert.equal(counters.requests(), 1)
+  release()
+  await json
 })

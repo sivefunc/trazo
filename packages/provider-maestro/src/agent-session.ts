@@ -302,23 +302,29 @@ export class AgentSession implements Session {
   private absentBoot: string | undefined
 
   /**
-   * Whether the selector names a text field in the app's tree, waiting for it as the helper's own lookup does
-   * (`ms`): a field that shows up later still gets the finger's tap before its text.
+   * What the selector names in the app's tree, waiting for it as the helper's own lookup does (`ms`): a text field
+   * (it gets the finger's tap before its text), something else (boxes over a hidden field: the helper hands it to
+   * the device), nothing within the wait (the device types, with no second lookup by the helper), or unknown (the
+   * helper did not answer: it is left to try).
    */
-  private async isTextField(selector: Selector, ms: number): Promise<boolean> {
-    if (!this.live) return false
+  private async whatToType(
+    selector: Selector,
+    ms: number,
+  ): Promise<'field' | 'other' | 'absent' | 'unknown'> {
+    if (!this.live) return 'unknown'
     const end = Date.now() + ms
     try {
       for (;;) {
         const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
         const n = find(toElement(r.tree), selector)
         // The helper marks a text field whatever its accessibility role; a helper from before the mark, by its role.
-        if (n !== undefined) return fromHelper.get(n)?.input === true || /TextInput/.test(n.role)
-        if (Date.now() >= end) return false
+        if (n !== undefined)
+          return fromHelper.get(n)?.input === true || /TextInput/.test(n.role) ? 'field' : 'other'
+        if (Date.now() >= end) return 'absent'
         await new Promise((r) => setTimeout(r, 100))
       }
     } catch {
-      return false
+      return 'unknown'
     }
   }
 
@@ -358,16 +364,34 @@ export class AgentSession implements Session {
         // Typing: a finger puts the field in focus, as Maestro's own typing does. From code the keyboard-aware
         // scroll views lifted the screen 7 px less (where the caret went differed), and Android's keyboard did not
         // come up at all; the text then goes in through the helper.
-        // Only a real text field: boxes over a hidden one (a PIN) go to the device whole, as Maestro types them.
-        if (
-          typeof a === 'object' &&
-          'type' in a &&
-          (await this.isTextField(a.type.into, this.native ? AFTER_NATIVE_LOOK_MS : LOOK_MS))
-        ) {
+        // Only a real text field: boxes over a hidden one (a PIN) go to the device whole, as Maestro types them; a
+        // field that never showed goes to the device too (its own wait and error), with no second lookup here.
+        let tapped = false
+        if (typeof a === 'object' && 'type' in a) {
+          const what = await this.whatToType(
+            a.type.into,
+            this.native ? AFTER_NATIVE_LOOK_MS : LOOK_MS,
+          )
           const { open: _o, expect: _e, ...rest } = step
-          if (helperActed) await this.stillBeforeTheDevice()
-          const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
-          if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+          if (what === 'absent' || what === 'field') {
+            if (helperActed) await this.stillBeforeTheDevice()
+            helperActed = false
+          }
+          if (what === 'absent') {
+            this.log(
+              `action ${i + 1} through the device: ${JSON.stringify(a.type.into)} is not in the app's tree`,
+            )
+            const r = await this.phone.step({ ...rest, do: [a] }, values)
+            caveat = r.caveat ?? caveat
+            if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+            this.native = true
+            continue
+          }
+          if (what === 'field') {
+            const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
+            if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+            tapped = true
+          }
         }
         const failed = await this.agentAction(a)
         if (failed === undefined) {
@@ -381,7 +405,8 @@ export class AgentSession implements Session {
         // Right after the device moved the screen (a scroll, a picker), React's layout may not have its new place
         // yet: what the helper finds covered or missing, the device tries, as it would have without the helper.
         // Only a failure from before the helper pressed or typed anything: the app is still as it was.
-        if (!failed.native && !(this.native && failed.unreached))
+        // So is one right after the device's tap on the field: the text never went in.
+        if (!failed.native && !((this.native || tapped) && failed.unreached))
           return done(`Action ${i + 1}: ${failed.message}`)
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
