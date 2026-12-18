@@ -46,3 +46,12 @@ export interface Busy {
   timers: number // short timers pending (under a second)
   moving: boolean // two tree reads a frame apart differ
 }
+
+/** What a read waited on before the app was idle: how many frames each reason held, and the longest short timer. */
+export interface Waited {
+  frames: number // frames looked at
+  requests: number // frames with a request in flight
+  timers: number // frames with a short timer pending
+  moving: number // frames where the tree differed from the frame before
+  timerMs: number // the longest delay among the short timers seen pending
+}

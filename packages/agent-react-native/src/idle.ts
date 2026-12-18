@@ -16,6 +16,8 @@ interface Globals {
 export interface Counters {
   requests(): number
   timers(): number
+  /** The longest delay among the short timers pending, in ms; 0 when none. */
+  longestTimer(): number
   /** The `fetch` and `setTimeout` from before the counting, for the helper's own use. */
   fetch:
     | ((
@@ -36,7 +38,7 @@ export function count(g: Globals): Counters {
   // While the helper itself calls out: the `fetch` it kept may send through `XMLHttpRequest`, which
   // counts the app's requests, and its own must not keep the app busy.
   let quiet = false
-  const pending = new Set<unknown>()
+  const pending = new Map<unknown, number>()
   const ownFetch = typeof g.fetch === 'function' ? (g.fetch as Fn).bind(g) : undefined
   const ownTimeout = g.setTimeout.bind(g)
   const ownClear = g.clearTimeout.bind(g)
@@ -102,7 +104,7 @@ export function count(g: Globals): Counters {
       ms,
       ...args,
     )
-    if (short) pending.add(id)
+    if (short) pending.set(id, ms ?? 0)
     return id
   }
   g.clearTimeout = (id: unknown) => {
@@ -113,6 +115,7 @@ export function count(g: Globals): Counters {
   return {
     requests: () => requests,
     timers: () => pending.size,
+    longestTimer: () => Math.max(0, ...pending.values()),
     fetch:
       ownFetch === undefined
         ? undefined

@@ -15,7 +15,7 @@ import {
   type Rect,
   within,
 } from './fiber.ts'
-import type { AgentCommand, AgentNode, AgentSelector, Busy } from './protocol.ts'
+import type { AgentCommand, AgentNode, AgentSelector, Busy, Waited } from './protocol.ts'
 
 export interface Env {
   roots(): Fiber[]
@@ -26,6 +26,8 @@ export interface Env {
   keyboard(): Rect | undefined
   requests(): number
   timers(): number
+  /** The longest delay among the short timers pending; for `waited`. */
+  longestTimer?(): number
   frame(): Promise<void>
   now(): number
   sleep(ms: number): Promise<void>
@@ -80,8 +82,12 @@ export async function idle(env: Env, ms: number): Promise<Busy | undefined> {
 }
 
 /** `idle`, with the screen it last read: the answer to a read, built once (a build walks every view). */
-async function settled(env: Env, ms: number): Promise<{ busy?: Busy; node: AgentNode }> {
+async function settled(
+  env: Env,
+  ms: number,
+): Promise<{ busy?: Busy; node: AgentNode; waited: Waited }> {
   const until = env.now() + ms
+  const waited: Waited = { frames: 0, requests: 0, timers: 0, moving: 0, timerMs: 0 }
   let node = screen(env).node
   let before = digest(node)
   for (;;) {
@@ -94,8 +100,15 @@ async function settled(env: Env, ms: number): Promise<{ busy?: Busy; node: Agent
       moving: now !== before,
     }
     before = now
-    if (!busy.requests && !busy.timers && !busy.moving) return { node }
-    if (env.now() >= until) return { busy, node }
+    waited.frames++
+    if (busy.requests) waited.requests++
+    if (busy.timers) {
+      waited.timers++
+      waited.timerMs = Math.max(waited.timerMs, env.longestTimer?.() ?? 0)
+    }
+    if (busy.moving) waited.moving++
+    if (!busy.requests && !busy.timers && !busy.moving) return { node, waited }
+    if (env.now() >= until) return { busy, node, waited }
   }
 }
 
@@ -242,14 +255,15 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
     case 'about':
       return { ...env.about?.(), window: env.window(), nodes: count(screen(env).node) }
     case 'tree': {
-      const { busy, node } =
+      const { busy, node, waited } =
         c.idleMs === undefined
-          ? { busy: undefined, node: screen(env).node }
+          ? { busy: undefined, node: screen(env).node, waited: undefined }
           : await settled(env, c.idleMs)
       const k = env.keyboard()
       return {
         tree: node,
         ...(busy ? { busy } : {}),
+        ...(waited && waited.frames > 1 ? { waited } : {}),
         ...(k ? { keyboard: [k.x, k.y, k.width, k.height] } : {}),
       }
     }

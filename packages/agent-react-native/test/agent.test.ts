@@ -276,6 +276,17 @@ test('idle waits for requests, short timers and a still tree; after its time it 
     busy?: { requests: number }
   }
   assert.equal(answer.busy?.requests, 1)
+  // And with what it waited on, frame by frame, when it waited at all.
+  let frames = 0
+  const waits = env(root, { timers: () => (frames++ < 3 ? 1 : 0), longestTimer: () => 800 })
+  const read = (await run(waits, { cmd: 'tree', idleMs: 500 })) as {
+    busy?: unknown
+    waited?: { frames: number; timers: number; requests: number; moving: number; timerMs: number }
+  }
+  assert.equal(read.busy, undefined)
+  assert.deepEqual(read.waited, { frames: 4, requests: 0, timers: 3, moving: 0, timerMs: 800 })
+  const still = (await run(env(root), { cmd: 'tree', idleMs: 500 })) as { waited?: unknown }
+  assert.equal(still.waited, undefined)
 })
 
 test("the app's requests count, also through a fetch set later; the helper's own do not", async () => {
@@ -324,9 +335,11 @@ test("the app's requests count, also through a fetch set later; the helper's own
   const a = g.setTimeout(() => {}, 100)
   const b = g.setTimeout(() => {}, 5000)
   assert.equal(counters.timers(), 1)
+  assert.equal(counters.longestTimer(), 100)
   g.clearTimeout(a)
   g.clearTimeout(b)
   assert.equal(counters.timers(), 0)
+  assert.equal(counters.longestTimer(), 0)
 })
 
 test('a label on the screen under the top one: the tap presses the one on top', async () => {

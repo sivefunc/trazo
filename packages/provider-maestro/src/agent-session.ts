@@ -263,8 +263,10 @@ export class AgentSession implements Session {
     const t0 = Date.now()
     // The command's own wait, and some for the trip.
     const value = await this.agent.send(c, ms + 5000)
-    const busy = (value as { busy?: unknown } | undefined)?.busy
-    this.log(`agent ${c.cmd} ${Date.now() - t0} ms${busy ? ` busy ${JSON.stringify(busy)}` : ''}`)
+    const { busy, waited } = (value ?? {}) as { busy?: unknown; waited?: unknown }
+    this.log(
+      `agent ${c.cmd} ${Date.now() - t0} ms${busy ? ` busy ${JSON.stringify(busy)}` : ''}${waited ? ` waited ${JSON.stringify(waited)}` : ''}`,
+    )
     return value
   }
 

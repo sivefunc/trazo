@@ -16,7 +16,7 @@ import { count } from './idle.ts'
 import { serve } from './link.ts'
 import type { AgentCommand, AgentResult } from './protocol.ts'
 
-export type { AgentCommand, AgentHello, AgentNode, AgentResult, Busy } from './protocol.ts'
+export type { AgentCommand, AgentHello, AgentNode, AgentResult, Busy, Waited } from './protocol.ts'
 
 declare const require: (name: string) => unknown
 
@@ -85,6 +85,7 @@ export function startTrazoAgent(opts: { url: string }): void {
     },
     requests: counters.requests,
     timers: counters.timers,
+    longestTimer: counters.longestTimer,
     frame: () => new Promise<void>((r) => requestAnimationFrame(() => r())),
     now: () => Date.now(),
     sleep,
