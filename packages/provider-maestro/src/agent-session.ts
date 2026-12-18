@@ -577,15 +577,30 @@ export class AgentSession implements Session {
   private async stillBeforeTheDevice(): Promise<void> {
     const t0 = Date.now()
     const until = t0 + STILL_SHOT_MS
-    let shot = await this.phone.screenshot()
-    for (let n = 2; ; n++) {
-      const next = await this.phone.screenshot()
-      if (Buffer.from(next).equals(Buffer.from(shot)) || Date.now() >= until) {
-        this.log(`still before the device: ${n} shots ${Date.now() - t0} ms`)
+    // Each screenshot gets only what is left of the wait; one that would come later is not waited for.
+    const shotBy = async (): Promise<Uint8Array | undefined> => {
+      const left = until - Date.now()
+      if (left <= 0) return undefined
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<undefined>((r) => {
+        timer = setTimeout(() => r(undefined), left)
+        timer.unref()
+      })
+      const taken = this.phone.screenshot().catch(() => undefined)
+      return await Promise.race([taken, late]).finally(() => clearTimeout(timer))
+    }
+    let shot = await shotBy()
+    for (let n = 2; shot; n++) {
+      const next = await shotBy()
+      if (!next || Buffer.from(next).equals(Buffer.from(shot))) {
+        this.log(
+          `still before the device: ${next ? n : n - 1} shots ${Date.now() - t0} ms${next ? '' : ' (time up)'}`,
+        )
         return
       }
       shot = next
     }
+    this.log(`still before the device: no screenshot within ${STILL_SHOT_MS} ms`)
   }
 
   async screenshot(): Promise<Uint8Array> {
@@ -658,10 +673,12 @@ export async function withAgent(
   try {
     agent = await AgentServer.open(port)
   } catch (e) {
+    // The helper is the default: what keeps it from starting leaves the target to Maestro, as before it.
     // Taken: by another target's session in this run, or by another program. The helper calls one port only.
-    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e
     opts.log(
-      `port ${port} for the app's helper is taken (another phone target of this run, or another program); this target goes through Maestro alone`,
+      (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? `port ${port} for the app's helper is taken (another phone target of this run, or another program); this target goes through Maestro alone`
+        : `the app's helper could not listen on port ${port} (${e instanceof Error ? e.message : String(e)}); this target goes through Maestro alone`,
     )
     return phone
   }
@@ -670,9 +687,12 @@ export async function withAgent(
     try {
       await opts.exec('adb', ['-s', opts.device, 'reverse', `tcp:${port}`, `tcp:${port}`])
     } catch (e) {
-      // No session will own the server: it closes here, or it would keep the port.
+      // No session will own the server: it closes here, or it would keep the port. Maestro drives as before.
       await agent.close().catch(() => {})
-      throw e
+      opts.log(
+        `adb reverse for the app's helper failed (${e instanceof Error ? e.message : String(e)}); this target goes through Maestro alone`,
+      )
+      return phone
     }
     stopReverse = async () => {
       await opts.exec('adb', ['-s', opts.device, 'reverse', '--remove', `tcp:${port}`])

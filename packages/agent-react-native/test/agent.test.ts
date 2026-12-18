@@ -819,3 +819,25 @@ test('a tap answers once the app has been quiet for several frames and the keybo
   assert.ok(r.waited.keyboard && r.waited.keyboard > 0)
   assert.ok(frames >= 12 + ACTION_QUIET_FRAMES - 1, `quiet frames after the keyboard: ${frames}`)
 })
+
+test('settling stops at once when the app is not in front (a system dialog pauses its frames)', async () => {
+  let frames = 0
+  let away = false
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('pedir', () => (away = true), [0, 0, 400, 60]),
+  )
+  const e = env(root, {
+    frame: async () => {
+      frames++
+    },
+    requests: () => 1, // busy forever: only being away ends the wait
+    away: () => away,
+  })
+  const before = e.clock()
+  await run(e, { cmd: 'tap', selector: { id: 'pedir' }, ms: 100 })
+  assert.ok(frames <= 2, `frames: ${frames}`)
+  assert.equal(e.clock(), before)
+})

@@ -42,6 +42,9 @@ interface NativeDOM {
   getBoundingClientRect(node: unknown, includeTransform: boolean): ReadonlyArray<number>
 }
 
+/** How long a wait for the next frame lasts when none comes (the app is paused). */
+const FRAME_FALLBACK_MS = 100
+
 let started = false
 
 /** Opens the link to Trazo at `url`. Call it once, in the test build only. */
@@ -98,7 +101,15 @@ export function startTrazoAgent(opts: { url: string }): void {
     requests: counters.requests,
     timers: counters.timers,
     longestTimer: counters.longestTimer,
-    frame: () => new Promise<void>((r) => requestAnimationFrame(() => r())),
+    // A paused app (a system dialog over it on Android) gets no frames: a timer stands in for one.
+    frame: () =>
+      new Promise<void>((r) => {
+        const t = counters.setTimeout(() => r(), FRAME_FALLBACK_MS)
+        requestAnimationFrame(() => {
+          clearTimeout(t as Parameters<typeof clearTimeout>[0])
+          r()
+        })
+      }),
     now: () => Date.now(),
     sleep,
     about: () => ({

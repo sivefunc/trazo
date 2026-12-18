@@ -9,6 +9,7 @@ import {
   type Diagnostic,
   expandVars,
   FULL,
+  SPEED_ENV,
   withSpeedEnv,
   loadConfig,
   selectEnvironment,
@@ -448,7 +449,13 @@ function withSpeed(speed: string) {
   }
 }
 
-test('speed profiles: what a profile leaves out is as in `full`; the run picks one', () => {
+test('speed profiles: what a profile leaves out is as in `full`; the run picks one', (t) => {
+  // The run's own overrides (TRAZO_DRIVE=maestro, say) would change what this test reads: none here.
+  const saved = Object.values(SPEED_ENV).map(({ name }) => [name, process.env[name]] as const)
+  for (const [name] of saved) delete process.env[name]
+  t.after(() => {
+    for (const [name, value] of saved) if (value !== undefined) process.env[name] = value
+  })
   const { config, errors } = withSpeed(
     '  default: fast\n  profiles:\n    fast: { shortcuts: once, animations: off }\n',
   )

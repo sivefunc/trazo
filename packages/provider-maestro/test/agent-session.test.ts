@@ -671,7 +671,7 @@ test('expectations: text compared as Maestro does, quoted only when captured; an
   }
 })
 
-test('the helper port taken: the target goes through Maestro alone; adb reverse failing frees the port', async () => {
+test('the helper port taken or adb reverse failing: the target goes through Maestro alone, and the port is free', async () => {
   const taken = await AgentServer.open(0)
   const logs: string[] = []
   const p = phone(() => {})
@@ -689,16 +689,18 @@ test('the helper port taken: the target goes through Maestro alone; adb reverse 
     const free = await AgentServer.open(0)
     const port = free.port
     await free.close()
-    await assert.rejects(
-      withAgent(p.s, {
+    // `adb reverse` failing: Maestro drives, as before the helper was the default.
+    assert.equal(
+      await withAgent(p.s, {
         ...opts,
         port,
         exec: async () => {
           throw new Error('adb: no devices')
         },
       }),
-      /no devices/,
+      p.s,
     )
+    assert.match(logs.join('\n'), /adb reverse .*failed \(adb: no devices\).*Maestro alone/)
     // Nothing holds the port after the failed start.
     const again = await AgentServer.open(port)
     await again.close()
