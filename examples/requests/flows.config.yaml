@@ -23,7 +23,7 @@ speed:
   default: full
   profiles:
     # The helper inside the app's test build taps and reads (speed spec 3.8); Maestro keeps the system's screens.
-    fast: { shortcuts: always, animations: off, settle: quick, drive: agent }
+    fast: { shortcuts: always, animations: off, settle: quick } # the helper drives by default (`drive: agent`)
     # Every capture waits for two equal screenshots, and is written before the next step.
     exact: { stillShots: always, captureSave: inline }
     # The app reset in place between flows that start alike (speed spec 3.7): off by default, it saved nothing

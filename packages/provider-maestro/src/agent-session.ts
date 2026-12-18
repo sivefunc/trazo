@@ -272,18 +272,30 @@ export class AgentSession implements Session {
     }
     // A relaunch, not the provider's own reset in place.
     await this.phone.relaunch(start?.reset ? { ...start, reset: false } : start)
-    // A relaunch and a reset both start the app's code again: its hello says the helper is there.
-    const hello = await this.agent.helloAfter(before, HELLO_MS)
+    // A relaunch and a reset both start the app's code again: its hello says the helper is there. A build with no
+    // helper said nothing in an earlier flow: no waiting again, unless a hello came since (then it is there).
+    const known = this.absent && this.agent.boot === this.absentBoot
+    const hello = await this.agent.helloAfter(before, known ? 0 : HELLO_MS)
     this.live = hello !== undefined
     this.native = false
     this.capturedShape = undefined
     this.lastShape = undefined
     this.lastStillMs = undefined
-    if (!this.live)
+    if (this.live) {
+      if (this.absent) this.log("the app's helper said hello: it drives the app again")
+      this.absent = false
+    } else if (!known) {
+      this.absent = true
+      this.absentBoot = this.agent.boot
       this.log(
-        `the app's helper did not say hello within ${HELLO_MS / 1000} s; this flow goes through Maestro alone`,
+        `the app's helper did not say hello within ${HELLO_MS / 1000} s: Maestro drives the app, in this flow and the next ones without waiting again (a build without the helper)`,
       )
+    }
   }
+
+  /** No hello came after a start; `absentBoot`: the last start heard by then (undefined: none ever). */
+  private absent = false
+  private absentBoot: string | undefined
 
   /** `ms`: the command's own wait; `trip`: what the answer may take beyond it. */
   private async send(c: AgentCommand, ms: number, trip = 5000): Promise<unknown> {
@@ -314,12 +326,26 @@ export class AgentSession implements Session {
       if (!r.ok) return r
       this.native = false
     }
+    // The helper pressed or typed in this step: before the device acts, what the native side animates stops.
+    let helperActed = false
     for (const [i, a] of (step.do ?? []).entries()) {
       if (agentCan(a)) {
+        // Typing: a finger puts the field in focus, as Maestro's own typing does. From code the keyboard-aware
+        // scroll views lifted the screen 7 px less (where the caret went differed), and Android's keyboard did not
+        // come up at all; the text then goes in through the helper.
+        if (typeof a === 'object' && 'type' in a) {
+          const { open: _o, expect: _e, ...rest } = step
+          if (helperActed) await this.stillBeforeTheDevice()
+          const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
+          if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
+        }
         const failed = await this.agentAction(a)
         if (failed === undefined) {
           // A wait for a time only: what is in front (a system picker, say) is still in front.
-          if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) this.native = false
+          if (!(typeof a === 'object' && 'wait' in a && 'ms' in a.wait)) {
+            this.native = false
+            helperActed = true
+          }
           continue
         }
         // Right after the device moved the screen (a scroll, a picker), React's layout may not have its new place
@@ -330,6 +356,8 @@ export class AgentSession implements Session {
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
       const { open: _open, expect: _expect, ...rest } = step
+      if (helperActed) await this.stillBeforeTheDevice()
+      helperActed = false
       const r = await this.phone.step({ ...rest, do: [a] }, values)
       caveat = r.caveat ?? caveat
       if (!r.ok) return { ...r, ms: Date.now() - started, ...(caveat ? { caveat } : {}) }
@@ -540,6 +568,26 @@ export class AgentSession implements Session {
    * The device's screenshot once two in a row are the same, up to `STILL_SHOT_MS`: the helper sees what the
    * app's code lays out, not what the native side animates (a screen sliding in was caught half way on Android).
    */
+  /**
+   * Two equal screenshots in a row, up to `STILL_SHOT_MS`: before the device acts right after the helper did. The
+   * helper settles on what React lays out; what the native side still animates (the keyboard, a keyboard-aware
+   * scroll view's spacer, both on the UI thread) Maestro waits for after its own commands, so it must have
+   * stopped here too, or Maestro's next look (a `scroll: {to}`) sees it half way.
+   */
+  private async stillBeforeTheDevice(): Promise<void> {
+    const t0 = Date.now()
+    const until = t0 + STILL_SHOT_MS
+    let shot = await this.phone.screenshot()
+    for (let n = 2; ; n++) {
+      const next = await this.phone.screenshot()
+      if (Buffer.from(next).equals(Buffer.from(shot)) || Date.now() >= until) {
+        this.log(`still before the device: ${n} shots ${Date.now() - t0} ms`)
+        return
+      }
+      shot = next
+    }
+  }
+
   async screenshot(): Promise<Uint8Array> {
     // No helper: Maestro's capture as is, which waited for a still screen itself.
     if (!this.live) return this.phone.screenshot()

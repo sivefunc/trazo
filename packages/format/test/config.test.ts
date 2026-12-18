@@ -460,7 +460,7 @@ test('speed profiles: what a profile leaves out is as in `full`; the run picks o
     animations: 'off',
     settle: 'normal',
     start: 'relaunch',
-    drive: 'maestro',
+    drive: 'agent',
     stillShots: 'changed',
     captureSave: 'background',
   })

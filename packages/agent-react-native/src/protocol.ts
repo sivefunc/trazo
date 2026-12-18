@@ -49,6 +49,7 @@ export interface Busy {
   requests: number // requests in flight
   timers: number // short timers pending (under a second)
   moving: boolean // two tree reads a frame apart differ
+  keyboard?: boolean // the keyboard is sliding in or out
 }
 
 /** What a read waited on before the app was idle: how many frames each reason held, and the longest short timer. */
@@ -58,4 +59,5 @@ export interface Waited {
   timers: number // frames with a short timer pending
   moving: number // frames where the tree differed from the frame before
   timerMs: number // the longest delay among the short timers seen pending
+  keyboard?: number // frames with the keyboard sliding
 }

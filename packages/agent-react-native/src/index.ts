@@ -15,7 +15,7 @@ import { AgentError, type Env, run } from './agent.ts'
 import { type AlertModule, trackAlerts } from './alerts.ts'
 import { currentRoots, heard, installHook, rootOf } from './hook.ts'
 import type { Fiber } from './fiber.ts'
-import { count } from './idle.ts'
+import { count, slideOf } from './idle.ts'
 import { serve } from './link.ts'
 import type { AgentCommand, AgentResult } from './protocol.ts'
 
@@ -28,6 +28,7 @@ interface ReactNative {
   AppState: { currentState: string | null }
   AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
+    addListener(event: string, listener: () => void): unknown
     dismiss(): void
     isVisible(): boolean
     metrics(): { screenX: number; screenY: number; width: number; height: number } | undefined
@@ -66,6 +67,7 @@ export function startTrazoAgent(opts: { url: string }): void {
     }
   }
   rn.AppRegistry.setWrapperComponentProvider(() => TrazoRoot)
+  const keyboardSlide = slideOf(rn.Keyboard, () => Date.now())
   // A native alert is not in React's tree: while one is up, the device reads and taps (`native`).
   const alerts = trackAlerts(rn.Alert)
   const sleep = (ms: number) => new Promise<void>((r) => counters.setTimeout(r, ms))
@@ -88,6 +90,7 @@ export function startTrazoAgent(opts: { url: string }): void {
       pub?.focus?.()
     },
     dismissKeyboard: () => rn.Keyboard.dismiss(),
+    keyboardMoving: () => keyboardSlide.moving(),
     keyboard: () => {
       const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
       return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined

@@ -32,9 +32,10 @@ pickers, camera, notifications) and the screenshots.
    the bundle when it is built, `EXPO_PUBLIC_TRAZO_HELPER=1 bunx expo run:ios`): without it the helper never starts.
    `TRAZO_DRIVE` below is read by Trazo when it runs, not by the build.
 
-4. Run with a speed profile that has `drive: agent`, or `TRAZO_DRIVE=agent`. Trazo listens on 8735 (an Android
-   emulator reaches it through `adb reverse`, which Trazo sets up). A build without the helper runs through
-   Maestro alone, and the run log says so.
+4. Run as usual: `drive: agent` is the default. Trazo listens on 8735 (an Android emulator reaches it through
+   `adb reverse`, which Trazo sets up). A build without the helper runs through Maestro: the first flow waits 20 s
+   for a hello, the next ones do not, and the run log says which one drove. To turn the helper off, set
+   `drive: maestro` in a speed profile, or `TRAZO_DRIVE=maestro` for one run.
 
    One app with the helper per run: every helper calls the same port, and the hello does not say which app it
    comes from. With two phone targets, the second one runs through Maestro alone. Keep one copy of the app

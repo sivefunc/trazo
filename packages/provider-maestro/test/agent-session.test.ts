@@ -236,8 +236,10 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
     assert.deepEqual(r.ok, true, r.error)
     assert.equal(pressed, 1)
     assert.equal(name, 'Lucía')
+    // The field takes the focus from a finger (the device); the text goes in through the helper.
     assert.deepEqual(p.calls, [
       'relaunch',
+      'step [{"tap":{"id":"nombre"}}]',
       'step [{"upload":{"into":{"id":"adjuntos-galeria"},"file":"x.png"}}]',
     ])
     // The upload left a picker on top: Maestro reads the screen.
@@ -353,7 +355,7 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
   const s = new AgentSession(p.s, server, { log: (l) => logs.push(l) })
   // Shorter than the real wait: the helper never calls.
   const helloAfter = server.helloAfter.bind(server)
-  server.helloAfter = (not) => helloAfter(not, 200)
+  server.helloAfter = (not, ms) => helloAfter(not, Math.min(ms, 200))
   let shots = 0
   p.s.screenshot = async () => new Uint8Array([++shots])
   try {
@@ -365,6 +367,11 @@ test('a build without the helper: the flow goes through Maestro alone', async ()
     // Maestro's capture as is: no waiting for two equal screenshots.
     await s.screenshot()
     assert.equal(shots, 1)
+    // The next flows do not wait for a hello again; the log said it once.
+    const t0 = Date.now()
+    await s.relaunch()
+    assert.ok(Date.now() - t0 < 150, 'no second wait')
+    assert.equal(logs.filter((l) => /did not say hello/.test(l)).length, 1)
   } finally {
     await s.stop()
   }

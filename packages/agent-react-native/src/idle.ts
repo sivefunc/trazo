@@ -130,3 +130,28 @@ export function count(g: Globals): Counters {
     setTimeout: (fn, ms) => ownTimeout(fn as Fn, ms),
   }
 }
+
+/** Longest a keyboard slide may take; a `will` event with no `did` after it stops counting then. */
+export const KEYBOARD_SLIDE_MS = 1000
+
+/**
+ * Whether the keyboard is sliding: between React Native's `keyboardWillShow`/`keyboardWillHide` and the matching
+ * `did` event (iOS sends both; Android only the `did` ones, so there it never counts as sliding).
+ */
+export function slideOf(
+  keyboard: { addListener(event: string, listener: () => void): unknown },
+  now: () => number,
+): { moving(): boolean } {
+  let since: number | undefined
+  const start = () => {
+    since = now()
+  }
+  const end = () => {
+    since = undefined
+  }
+  keyboard.addListener('keyboardWillShow', start)
+  keyboard.addListener('keyboardWillHide', start)
+  keyboard.addListener('keyboardDidShow', end)
+  keyboard.addListener('keyboardDidHide', end)
+  return { moving: () => since !== undefined && now() - since < KEYBOARD_SLIDE_MS }
+}

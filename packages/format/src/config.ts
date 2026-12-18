@@ -47,7 +47,7 @@ export const FULL: SpeedProfile = {
   animations: 'on',
   settle: 'normal',
   start: 'relaunch',
-  drive: 'maestro',
+  drive: 'agent', // the helper drives when the app's test build has it; Maestro alone when it does not (spec 3.8)
   stillShots: 'changed',
   captureSave: 'background',
 }

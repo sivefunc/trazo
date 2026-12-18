@@ -4,10 +4,19 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AgentError, type Env, idle, run, screen, tap, type } from '../src/agent.ts'
+import {
+  ACTION_QUIET_FRAMES,
+  AgentError,
+  type Env,
+  idle,
+  run,
+  screen,
+  tap,
+  type,
+} from '../src/agent.ts'
 import { trackAlerts } from '../src/alerts.ts'
 import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
-import { count } from '../src/idle.ts'
+import { count, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
 
 type Box = [number, number, number, number]
 type Props = Record<string, unknown>
@@ -771,4 +780,42 @@ test('the keyboard rule stops at a modal, at a scroll view that lets touches thr
   // A disabled button under the default rule: the finger only closes the keyboard.
   await tap(env(inScroll({}, boton({ disabled: true })), keyboardUp), { id: 'boton' }, 100)
   assert.deepEqual([pressed, dismissed], [2, 1])
+})
+
+test('the keyboard slides from its will event to its did event, and stops counting when a did never comes', () => {
+  const listeners: Record<string, () => void> = {}
+  let clock = 0
+  const k = slideOf({ addListener: (e, f) => (listeners[e] = f) }, () => clock)
+  assert.equal(k.moving(), false)
+  listeners.keyboardWillShow?.()
+  assert.equal(k.moving(), true)
+  listeners.keyboardDidShow?.()
+  assert.equal(k.moving(), false)
+  listeners.keyboardWillHide?.()
+  clock += KEYBOARD_SLIDE_MS
+  assert.equal(k.moving(), false)
+})
+
+test('a tap answers once the app has been quiet for several frames and the keyboard stopped sliding', async () => {
+  let frames = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('seguir', () => {}, [0, 0, 400, 60]),
+  )
+  const e = env(root, {
+    frame: async () => {
+      frames++
+    },
+    // A request starts a few frames after the press, as a handler that awaits something first does.
+    requests: () => (frames >= 3 && frames < 8 ? 1 : 0),
+    keyboardMoving: () => frames < 12,
+  })
+  const r = (await run(e, { cmd: 'tap', selector: { id: 'seguir' }, ms: 100 })) as {
+    waited: { frames: number; requests: number; keyboard?: number }
+  }
+  assert.ok(r.waited.requests > 0, 'it saw the request that started late')
+  assert.ok(r.waited.keyboard && r.waited.keyboard > 0)
+  assert.ok(frames >= 12 + ACTION_QUIET_FRAMES - 1, `quiet frames after the keyboard: ${frames}`)
 })

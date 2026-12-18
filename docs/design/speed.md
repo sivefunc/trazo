@@ -331,7 +331,7 @@ targets:
 - What the reset leaves is the app's to prove: a round with `start: reset` must give the same captures as one
   without. A capture that differs is a finding, as in 3.1.
 
-### 3.8 Trial: a helper inside the app (`TRAZO_DRIVE=agent`)
+### 3.8 A helper inside the app (`drive: agent`, the default)
 
 Maestro drives the app from outside: to know that a tap landed it compares screenshots, and to find a button it
 reads the whole accessibility tree. The app's own code knows both at once. A trial, not yet a config key:
@@ -375,6 +375,25 @@ reads the whole accessibility tree. The app's own code knows both at once. A tri
 - What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
   button's own handling), and typing into a field the app does not control leaves the field's native text empty.
 
+### 3.8.1 The same captures as Maestro
+
+The first full rounds with the helper (18-dic) differed from Maestro on screens after typing: a few pixels of scroll
+on iOS (up to 15.7 % of a screen with large text) and, on Android, no keyboard. Each cause was measured on the
+device before it was changed; with all three below, the captures of those flows are the same bytes as Maestro's or
+differ as two Maestro rounds differ between themselves.
+
+- **The app settles after each action.** Maestro waits for a still screen after every command; the helper answered
+  as soon as it pressed. The next action, or Maestro's own `scroll: {to}` in the same step, then ran while the
+  keyboard slid or before the press's request had started. Now a tap or typing waits until the app has been quiet
+  for 6 frames in a row (no requests, no short timers, the same tree) and the keyboard is not between its `will` and
+  `did` events, up to 3 s. Typing also waits for the keyboard to start coming up.
+- **What the native side animates stops before the device acts.** A keyboard-aware scroll view moves its spacer on
+  the UI thread, which React's layout does not show. When the device acts right after the helper in the same step,
+  two equal screenshots come first.
+- **A finger puts the field in focus.** From code (`focus()`) the keyboard-aware scroll view lifted the screen 7 px
+  less on iOS (the caret went elsewhere), and Android's keyboard did not come up. Typing now starts with a device
+  tap on the field, as Maestro's typing does; the text still goes in through the field's `onChange`.
+
 ### 3.10 Every speed-up, its default and how to change it
 
 A profile names what it changes; the rest is as in `full`. An environment variable changes one key for one run,
@@ -386,7 +405,7 @@ whatever the profile says (a value the key does not take is a usage error).
 | `animations` | `on`, `off` | – | device animations off (3.3) | `full` changes nothing on the device |
 | `settle` | `normal`, `quick` | – | shorter waits after a tap (3.4) | as above |
 | `start` | `relaunch`, `reset` | `TRAZO_START` | the app wiped in place between flows that start alike (3.7) | measured: −1 % of an Android round (a reset cost what a relaunch costs, 2.3 s), and it keeps what the system holds for the app (a permission answered in a flow) |
-| `drive` | `maestro`, `agent` | `TRAZO_DRIVE` | the helper in the app's test build taps and reads (3.8) | it needs the app to include the helper; with it, three flows went −38 % on an iPhone simulator and −29 % on an Android emulator, with the same captures |
+| `drive` | `agent`, `maestro` | `TRAZO_DRIVE` | the helper in the app's test build taps, types and reads (3.8); `maestro` turns it off | it makes the same captures as Maestro (3.8.1) and full rounds faster; a build without the helper goes through Maestro after one 20 s wait for its hello, and the log says so |
 | `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard, and not after a push or modal the helper saw still for 700 ms; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
 | `captureSave` | `background`, `inline` | `TRAZO_CAPTURE_SAVE` | a step goes on while its screenshot is written as lossless WebP; the run waits for them at its end | the encode of an iPhone screenshot took ~1 s and changes no capture; `inline` writes each before the next step |
 
