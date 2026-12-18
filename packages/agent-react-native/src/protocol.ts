@@ -42,7 +42,7 @@ export interface AgentHello {
 /** What the app answers. `native`: the helper cannot do it (no press handler, a system view): use the device. */
 export type AgentResult =
   | { id: number; ok: true; value?: unknown }
-  | { id: number; ok: false; error: string; native?: boolean }
+  | { id: number; ok: false; error: string; native?: boolean; unreached?: boolean }
 
 /** Why the app is not idle, when it is not. */
 export interface Busy {

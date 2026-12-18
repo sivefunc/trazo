@@ -120,11 +120,13 @@ function app(url: string, screen: () => Fiber, more: Partial<Env> = {}) {
           return value === undefined ? { id: cmd.id, ok: true } : { id: cmd.id, ok: true, value }
         } catch (e) {
           const native = (e as { native?: boolean }).native === true
+          const unreached = (e as { unreached?: boolean }).unreached === true
           return {
             id: cmd.id,
             ok: false,
             error: (e as Error).message,
             ...(native ? { native } : {}),
+            ...(unreached ? { unreached } : {}),
           }
         }
       },
@@ -205,6 +207,15 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
       // Under a later view: covered, as a button below the fold is before React's layout hears of a scroll.
       c({ onPress: () => pressed++ }, h('RCTView', { testID: 'tapado' }, [0, 300, 100, 60])),
       h('RCTView', {}, [0, 300, 400, 100]),
+      // A press the app's code throws on: it was pressed, so the device must not press it again.
+      c(
+        {
+          onPress: () => {
+            throw new Error('la app falló')
+          },
+        },
+        h('RCTView', { testID: 'rompe' }, [0, 500, 100, 60]),
+      ),
     )
   const a = app(url, screen)
   const p = phone(() => a.start())
@@ -265,6 +276,10 @@ test('app actions go to the helper, native ones to Maestro; the screen after a n
     assert.equal(scrolled.ok, true, scrolled.error)
     assert.equal(p.calls.at(-1), 'step [{"tap":{"id":"tapado"}}]')
     assert.ok(Date.now() - t0 < 3000, 'a short look')
+    const broke = await s.step(step({ do: [{ scroll: 'down' }, { tap: { id: 'rompe' } }] }), {})
+    assert.equal(broke.ok, false)
+    assert.match(broke.error ?? '', /la app falló/)
+    assert.equal(p.calls.at(-1), 'step [{"scroll":"down"}]', 'not pressed again by the device')
   } finally {
     a.stop()
     await s.stop()

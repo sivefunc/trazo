@@ -678,3 +678,33 @@ test('a scroll view clips what is scrolled out of it: a message under the header
   assert.equal(back, 1)
   await assert.rejects(tap(env(root), { id: 'mensaje' }, 100), /#mensaje is covered at its center/)
 })
+
+test('a modal held inside a scroll view is a window of its own: its labels are not clipped by the scroll view', async () => {
+  let pressed = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTScrollView',
+      {},
+      [0, 0, 400, 200],
+      h(
+        'RCTModalHostView',
+        { visible: true },
+        [0, 0, 400, 800],
+        c(
+          { onPress: () => pressed++ },
+          h(
+            'RCTView',
+            {},
+            [0, 600, 400, 60],
+            h('RCTText', { pointerEvents: 'none' }, [10, 610, 200, 40], t('Aceptar')),
+          ),
+        ),
+      ),
+    ),
+  )
+  await tap(env(root), 'Aceptar', 100)
+  assert.equal(pressed, 1)
+})

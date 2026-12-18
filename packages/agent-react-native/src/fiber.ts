@@ -285,8 +285,11 @@ function hitIn(item: Item, px: number, py: number, inModal: boolean): Item | und
 
 /** Whether the point is inside every box that clips the item (its scroll views, `overflow: hidden` parents). */
 export function unclippedAt(item: Item, px: number, py: number): boolean {
-  for (let p = item.parent; p; p = p.parent)
+  for (let p = item.parent; p; p = p.parent) {
     if (p.clips && !inside(p.node.bounds, px, py)) return false
+    // A modal is a window of its own: what holds it in React's tree does not clip it.
+    if (isModal(p)) return true
+  }
   return true
 }
 

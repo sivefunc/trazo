@@ -11,9 +11,12 @@ export const POLL_HOLD_MS = 20_000
 /** A command the helper could not do; `native`: the device can (Trazo then uses Maestro). */
 export class AgentFailure extends Error {
   native: boolean
-  constructor(message: string, native = false) {
+  /** The helper failed before it pressed or typed anything: the app is as it was, so the device may try. */
+  unreached: boolean
+  constructor(message: string, native = false, unreached = false) {
     super(message)
     this.native = native
+    this.unreached = unreached
   }
 }
 
@@ -208,7 +211,8 @@ export class AgentServer {
       this.sent.delete(result.id)
       clearTimeout(w.timer)
       if (result.ok) w.resolve(result.value)
-      else w.reject(new AgentFailure(result.error, result.native === true))
+      else
+        w.reject(new AgentFailure(result.error, result.native === true, result.unreached === true))
       return
     }
     res.statusCode = 404

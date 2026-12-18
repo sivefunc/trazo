@@ -47,9 +47,12 @@ export interface Env {
 /** A command the helper cannot do; `native`: the device can (a gesture handler, a system view). */
 export class AgentError extends Error {
   native: boolean
-  constructor(message: string, native = false) {
+  /** It failed before it pressed or typed anything (not found, covered, not ready): the app is as it was. */
+  unreached: boolean
+  constructor(message: string, native = false, unreached = false) {
     super(message)
     this.native = native
+    this.unreached = unreached
   }
 }
 
@@ -176,8 +179,8 @@ async function look(
     if (env.now() >= until)
       // Not in the app's tree at all: a native view (a header, an alert, a system dialog) the device can reach.
       throw why === undefined
-        ? new AgentError(`${name(selector)} is not on the screen.`, true)
-        : new AgentError(`${why}.`)
+        ? new AgentError(`${name(selector)} is not on the screen.`, true, true)
+        : new AgentError(`${why}.`, false, true)
     await env.sleep(LOOK_MS)
   }
 }

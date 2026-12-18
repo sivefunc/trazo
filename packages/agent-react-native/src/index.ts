@@ -125,11 +125,13 @@ export function startTrazoAgent(opts: { url: string }): void {
         return value === undefined ? { id: c.id, ok: true } : { id: c.id, ok: true, value }
       } catch (e) {
         const native = e instanceof AgentError && e.native
+        const unreached = e instanceof AgentError && e.unreached
         return {
           id: c.id,
           ok: false,
           error: e instanceof Error ? e.message : String(e),
           ...(native ? { native } : {}),
+          ...(unreached ? { unreached } : {}),
         }
       }
     },

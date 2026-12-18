@@ -324,7 +324,9 @@ export class AgentSession implements Session {
         }
         // Right after the device moved the screen (a scroll, a picker), React's layout may not have its new place
         // yet: what the helper finds covered or missing, the device tries, as it would have without the helper.
-        if (!failed.native && !this.native) return done(`Action ${i + 1}: ${failed.message}`)
+        // Only a failure from before the helper pressed or typed anything: the app is still as it was.
+        if (!failed.native && !(this.native && failed.unreached))
+          return done(`Action ${i + 1}: ${failed.message}`)
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
       const { open: _open, expect: _expect, ...rest } = step
