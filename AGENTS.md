@@ -141,7 +141,25 @@ Phones (spec 6.3, 6.4):
   pixels still show it). Mask it with a `rect`, in that platform's tree units, in a step per
   platform.
 
-Android:
+- With `drive: agent` (speed spec 3.8) the helper inside the app reads React's tree. React Native's release
+  renderer tells a developer-tools hook about its roots only when the hook exists before the renderer loads, and
+  an app's first imports can load it (an image library did): the helper also finds each root from a component
+  it wraps around the app (`AppRegistry.setWrapperComponentProvider`), and the app's entry must import the helper
+  first. `about` (the probe in the helper) says how many renderers and roots it sees.
+- A React Native `Modal` is a native window over the app, wherever it sits in React's tree: the helper hit-tests
+  open modals first, and a modal mounted with `visible: false` (iOS keeps it until dismissed) covers nothing.
+- The helper sees what the app's code lays out, not what the native side animates: a screen sliding in was
+  captured half way on Android. With `stillShots: changed` a capture waits for two equal screenshots after a push
+  or pop in a stack, a modal or the keyboard; a simulator screenshot costs ~0.65 s on iOS, ~0.25 s on Android.
+- iOS Fabric takes text into a field from JS only when the event carries the field's own `mostRecentEventCount`:
+  with a made-up count the field stayed empty on screen while the app's state had the text.
+- A reset in place (`start: reset`) keeps what the system holds for the app: a notification permission granted
+  in one flow made the next flow's app skip its own invitation. `after: relaunch` on the granting flow, or no
+  reset. On Android the reset cost what a relaunch costs (2.3 s); it is off by default.
+- An Android screen read right after a link takes 0.7–1 s (UiAutomator waits for the screen to be idle): a
+  page shown for 0.7 s was missed in 30 of 36 resets. Keep a marker Trazo must see on screen for longer than
+  a read can take.
+  Android:
 
 - The system photo picker has labels and no ids, in its own language. Trazo sets the picker apps
   alone to English for the run (per-app languages, Android 13 and later) and puts them back.
