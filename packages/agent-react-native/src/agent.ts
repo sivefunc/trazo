@@ -132,6 +132,9 @@ async function settled(
   }
   let quiet = 0
   for (;;) {
+    // A system dialog or another app is over it: nothing of the app moves for the device to wait for, and on
+    // Android a paused app gets no frame to wait on.
+    if (env.away?.()) return done()
     await env.frame()
     node = screen(env).node
     const now = digest(node)
@@ -154,8 +157,6 @@ async function settled(
       since = env.now()
     }
     if (keyboard) waited.keyboard = (waited.keyboard ?? 0) + 1
-    // A system dialog or another app is over it: nothing of the app moves for the device to wait for.
-    if (env.away?.()) return done()
     quiet = !busy.requests && !busy.timers && !busy.moving && !keyboard ? quiet + 1 : 0
     if (quiet >= quietFrames) return done()
     if (env.now() >= until) return done(busy)

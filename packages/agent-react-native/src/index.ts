@@ -25,7 +25,10 @@ declare const require: (name: string) => unknown
 
 interface ReactNative {
   Alert: AlertModule
-  AppState: { currentState: string | null }
+  AppState: {
+    currentState: string | null
+    addEventListener(event: 'change', listener: (state: string) => void): unknown
+  }
   AppRegistry: { setWrapperComponentProvider(provider: () => unknown): void }
   Keyboard: {
     addListener(event: string, listener: () => void): unknown
@@ -71,6 +74,11 @@ export function startTrazoAgent(opts: { url: string }): void {
   }
   rn.AppRegistry.setWrapperComponentProvider(() => TrazoRoot)
   const keyboardSlide = slideOf(rn.Keyboard, () => Date.now())
+  // Waits for a frame that end when the app leaves the front (see `frame`).
+  const awake = new Set<() => void>()
+  rn.AppState.addEventListener('change', (state) => {
+    if (state !== 'active') for (const w of [...awake]) w()
+  })
   // A native alert is not in React's tree: while one is up, the device reads and taps (`native`).
   const alerts = trackAlerts(rn.Alert)
   const sleep = (ms: number) => new Promise<void>((r) => counters.setTimeout(r, ms))
@@ -101,14 +109,18 @@ export function startTrazoAgent(opts: { url: string }): void {
     requests: counters.requests,
     timers: counters.timers,
     longestTimer: counters.longestTimer,
-    // A paused app (a system dialog over it on Android) gets no frames: a timer stands in for one.
+    // A paused app (a system dialog over it on Android) gets no frames and, on Android, no timers either (both run
+    // on the frame clock): the app leaving the front ends the wait instead, through its AppState event.
     frame: () =>
       new Promise<void>((r) => {
-        const t = counters.setTimeout(() => r(), FRAME_FALLBACK_MS)
-        requestAnimationFrame(() => {
+        const wake = () => {
           clearTimeout(t as Parameters<typeof clearTimeout>[0])
+          awake.delete(wake)
           r()
-        })
+        }
+        const t = counters.setTimeout(wake, FRAME_FALLBACK_MS)
+        awake.add(wake)
+        requestAnimationFrame(wake)
       }),
     now: () => Date.now(),
     sleep,
