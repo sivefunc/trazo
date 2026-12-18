@@ -227,8 +227,13 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
       return `${name(selector)} is under the keyboard`
     const hit = hitTest(root, at.x, at.y)
     // The finger lands on the element, on something in it, or on what holds it when the element itself takes no
-    // touches (a label inside its button): anything else there covers it.
-    if (!hit || !(within(hit, item) || within(item, hit)))
+    // touches (a label inside its button) and the press goes to the element's own button: anything else covers it.
+    const own = (h: Item) =>
+      within(h, item) ||
+      (within(item, h) &&
+        pressHandlerOf(h) !== undefined &&
+        pressHandlerOf(h) === pressHandlerOf(item))
+    if (!hit || !own(hit))
       return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`
     handler = pressHandlerOf(hit)
     if (handler && disabled(handler)) return `${name(selector)} is disabled`
