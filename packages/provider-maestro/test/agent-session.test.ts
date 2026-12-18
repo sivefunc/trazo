@@ -609,6 +609,12 @@ test('two shots only where the native side slides: a push or pop in a stack, a m
   const photo = shapeOf(tabs('chats', 'lista', [node('ViewManagerAdapter_ExpoImage', undefined)]))
   assert.equal(needsStillShots(chats, photo, 5000), true, 'a new image')
   assert.equal(needsStillShots(photo, photo, undefined), false, 'the same image')
+  // The same place and id, another picture: it may be decoding too. Marked by the helper, whatever its role.
+  const pic = (src: string) => ({ ...node('image', undefined), image: src })
+  const one = shapeOf(tabs('chats', 'lista', [pic('file:///a.jpg')]))
+  const two = shapeOf(tabs('chats', 'lista', [pic('file:///b.jpg')]))
+  assert.equal(needsStillShots(one, two, 5000), true, 'another source')
+  assert.equal(needsStillShots(one, one, 5000), false, 'the same source')
 })
 
 // Silent if wrong: an expectation passes on a value Maestro would refuse, quotes a screen that is kept nowhere,
@@ -763,6 +769,40 @@ test('typing: a field that shows up while it is looked for gets the device tap; 
     ])
     await new Promise((r) => setTimeout(r, 1000))
     assert.equal(typedLate, '', 'the helper typed nothing into it')
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('a capture: false step takes no screenshot for the still wait before the device acts', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const screen = () =>
+    h(
+      'RCTView',
+      {},
+      [0, 0, 400, 800],
+      c({ onPress: () => {} }, h('RCTView', { testID: 'seguir' }, [0, 0, 400, 60])),
+    )
+  const a = app(url, screen)
+  const p = phone(() => a.start())
+  let shots = 0
+  p.s.screenshot = async () => {
+    shots++
+    return new Uint8Array([1])
+  }
+  const s = new AgentSession(p.s, server, { log: () => {} })
+  try {
+    await s.relaunch()
+    const r = await s.step(
+      { ...step({ do: [{ tap: { id: 'seguir' } }, { scroll: 'down' }] }), capture: false },
+      {},
+    )
+    assert.equal(r.ok, true, r.error)
+    assert.equal(shots, 0)
+    await s.step(step({ do: [{ tap: { id: 'seguir' } }, { scroll: 'down' }] }), {})
+    assert.ok(shots >= 2, 'a captured step does wait for a still screen')
   } finally {
     a.stop()
     await s.stop()

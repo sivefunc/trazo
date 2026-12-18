@@ -888,3 +888,25 @@ test('an upload does not count as a request the screen waits for; text bodies do
   release()
   await json
 })
+
+test('an image is marked with what it shows, whatever its accessibility role', () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTImageView',
+      { accessibilityRole: 'image', source: { uri: 'file:///foto-1.jpg' } },
+      [0, 0, 100, 100],
+    ),
+    h(
+      'ViewManagerAdapter_ExpoImage',
+      { source: [{ uri: 'https://x/a.png' }, 7] },
+      [0, 100, 100, 100],
+    ),
+  )
+  const kids = screen(env(root)).node.children[0]?.children ?? []
+  assert.equal(kids[0]?.role, 'image')
+  assert.equal(kids[0]?.image, 'file:///foto-1.jpg')
+  assert.equal(kids[1]?.image, 'https://x/a.png #7')
+})

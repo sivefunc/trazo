@@ -99,6 +99,19 @@ function textsOf(f: Fiber | null, out: string[]): string[] {
   return out
 }
 
+/** What an image shows, from its `source` prop (a `{ uri }`, a list of them, or an asset number), short. */
+function sourceOf(source: unknown): string {
+  const one = (s: unknown): string =>
+    typeof s === 'number'
+      ? `#${s}`
+      : typeof s === 'object' && s !== null && typeof (s as { uri?: unknown }).uri === 'string'
+        ? (s as { uri: string }).uri.length > 120
+          ? `${(s as { uri: string }).uri.slice(0, 120)}…`
+          : (s as { uri: string }).uri
+        : ''
+  return Array.isArray(source) ? source.map(one).join(' ') : one(source)
+}
+
 const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
 
 /**
@@ -138,6 +151,7 @@ export function build(
         children: [],
       }
       if (isInput(f.type)) node.input = true
+      if (typeof f.type === 'string' && /Image/.test(f.type)) node.image = sourceOf(props.source)
       const id = str(props.testID)
       if (id) node.id = id
       // A screen's route key (react-native-screens): two screens in the same place are told apart.

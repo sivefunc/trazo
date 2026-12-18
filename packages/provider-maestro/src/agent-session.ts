@@ -54,7 +54,9 @@ export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
   const modals: string[] = []
   const images: string[] = []
   const walk = (x: AgentNode) => {
-    if (/Image/.test(x.role)) images.push(`${x.id ?? ''}@${x.bounds.map(Math.round).join(',')}`)
+    // The helper marks an image whatever its role, with what it shows; a helper from before the mark, by its role.
+    if (x.image !== undefined || /Image/.test(x.role))
+      images.push(`${x.id ?? ''}=${x.image ?? ''}@${x.bounds.map(Math.round).join(',')}`)
     if (x.role === 'RNSScreenStack') {
       const screens = x.children.filter((c) => /Screen/.test(c.role))
       const top = screens.at(-1)
@@ -380,7 +382,7 @@ export class AgentSession implements Session {
           )
           const { open: _o, expect: _e, ...rest } = step
           if (what === 'absent' || what === 'field') {
-            if (helperActed) await this.stillBeforeTheDevice()
+            if (helperActed && step.capture !== false) await this.stillBeforeTheDevice()
             helperActed = false
           }
           if (what === 'absent') {
@@ -417,7 +419,8 @@ export class AgentSession implements Session {
         this.log(`action ${i + 1} through the device: ${failed.message}`)
       }
       const { open: _open, expect: _expect, ...rest } = step
-      if (helperActed) await this.stillBeforeTheDevice()
+      // `capture: false`: nothing of the screen is read, so no screenshots for the still wait either.
+      if (helperActed && step.capture !== false) await this.stillBeforeTheDevice()
       helperActed = false
       const r = await this.phone.step({ ...rest, do: [a] }, values)
       caveat = r.caveat ?? caveat
