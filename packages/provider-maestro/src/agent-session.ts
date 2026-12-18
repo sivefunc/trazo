@@ -410,12 +410,13 @@ export class AgentSession implements Session {
 
   /**
    * Reads the screen until `test` holds or `ms` pass; whether it held. Each read may take only what is left of
-   * `ms`: one that would answer later is given up. A `native` failure (a native alert is up) is thrown, for the
-   * caller to ask Maestro.
+   * `ms`: one that would answer later is given up, and after the first, none starts or counts past `ms`. A
+   * `native` failure (a native alert is up) is thrown, for the caller to ask Maestro.
    */
   private async until(ms: number, test: (t: ElementNode) => boolean): Promise<boolean> {
     const end = Date.now() + ms
-    for (;;) {
+    for (let first = true; ; first = false) {
+      if (!first && Date.now() >= end) return false
       let r: { tree: AgentNode }
       try {
         r = (await this.send({ cmd: 'tree' }, 0, Math.max(end - Date.now(), 1))) as {
@@ -425,6 +426,8 @@ export class AgentSession implements Session {
         if (e instanceof AgentFailure && !e.native && Date.now() >= end) return false
         throw e
       }
+      // A read that came back late counts only as the first one (a check with no time to wait).
+      if (!first && Date.now() > end) return false
       if (test(toElement(r.tree))) return true
       const left = end - Date.now()
       if (left <= 0) return false

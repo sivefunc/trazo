@@ -36,6 +36,11 @@ pickers, camera, notifications) and the screenshots.
    emulator reaches it through `adb reverse`, which Trazo sets up). A build without the helper runs through
    Maestro alone, and the run log says so.
 
+   One app with the helper per run: every helper calls the same port, and the hello does not say which app it
+   comes from. With two phone targets, the second one runs through Maestro alone. Keep one copy of the app
+   running (Trazo relaunches it before each flow): an older copy that says hello after the current one takes the
+   link.
+
 ## What it does not do
 
 - A press goes to the nearest `onPress` from where a finger at the element's center lands, not through the

@@ -10,11 +10,12 @@ import { PhoneSession, RESET_ID, RESET_SHOW_MS } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
-/** `screens`: per read, whether the screen shows the reset element; the last one repeats. */
+/** `screens`: per read, whether the screen shows the reset element; the last one repeats. `readMs`: per read. */
 function session(
   platform: 'ios' | 'android',
   screens: (boolean | 'open-in')[],
   resetLink?: string,
+  readMs: (read: number) => number = () => 150,
 ) {
   const events: string[] = []
   const logs: string[] = []
@@ -25,7 +26,7 @@ function session(
       events.push(`maestro ${JSON.stringify(parse(yaml.split('---\n')[1] ?? ''))}`)
     },
     async inspect() {
-      clock += 150 // a read takes time
+      clock += readMs(shown) // a read takes time
       const marked = screens[Math.min(shown++, screens.length - 1)] ?? false
       const elements =
         marked === 'open-in'
@@ -117,4 +118,17 @@ test('iOS asks «Open in …?» when the app was not in front: answered, the res
   await s.relaunch({ reset: true })
   assert.equal(launched(events), 0)
   assert.equal(events.filter((e) => e.includes('tapOn')).length, 1)
+})
+
+test('a read that answers past its wait counts as not seen: the reset relaunches', async () => {
+  // The reset element, seen only by a read that came back after the 3 s wait to show.
+  const lateShow = session('ios', [true, false], '/test/reset', () => RESET_SHOW_MS + 500)
+  await lateShow.s.relaunch({ reset: true })
+  assert.equal(launched(lateShow.events), 1)
+  assert.match(lateShow.logs.join('\n'), /did not show within/)
+  // Gone, but only by a read that came back after the 10 s wait to go.
+  const lateGone = session('android', [true, false], '/test/reset', (i) => (i === 0 ? 150 : 10_500))
+  await lateGone.s.relaunch({ reset: true })
+  assert.equal(launched(lateGone.events), 1)
+  assert.match(lateGone.logs.join('\n'), /was still on the screen after 10 s/)
 })

@@ -559,13 +559,17 @@ export class PhoneSession implements Session {
       return showsId(raw, RESET_ID)
     }
     // Each look may take only what is left of its wait: a look that would answer later counts as not seen.
-    const by = (deadline: number) => {
+    // None starts past its wait, and one that answers past it counts as not seen either.
+    const by = async (deadline: number) => {
+      if (this.now() >= deadline) throw new Error('late')
       let timer: NodeJS.Timeout | undefined
       const late = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('late')), Math.max(deadline - this.now(), 0))
         timer.unref()
       })
-      return Promise.race([shows(), late]).finally(() => clearTimeout(timer))
+      const seen = await Promise.race([shows(), late]).finally(() => clearTimeout(timer))
+      if (this.now() > deadline) throw new Error('late')
+      return seen
     }
     const seenBy = this.now() + RESET_SHOW_MS
     while (!(await by(seenBy).catch(() => false))) {
