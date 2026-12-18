@@ -15,7 +15,7 @@ import {
   type Rect,
   within,
 } from './fiber.ts'
-import type { AgentCommand, AgentSelector, Busy } from './protocol.ts'
+import type { AgentCommand, AgentNode, AgentSelector, Busy } from './protocol.ts'
 
 export interface Env {
   roots(): Fiber[]
@@ -76,19 +76,26 @@ export function screen(env: Env): Item {
 
 /** Undefined once the app is idle; else, after `ms`, what kept it busy. Two looks a frame apart at least. */
 export async function idle(env: Env, ms: number): Promise<Busy | undefined> {
+  return (await settled(env, ms)).busy
+}
+
+/** `idle`, with the screen it last read: the answer to a read, built once (a build walks every view). */
+async function settled(env: Env, ms: number): Promise<{ busy?: Busy; node: AgentNode }> {
   const until = env.now() + ms
-  let before = digest(screen(env).node)
+  let node = screen(env).node
+  let before = digest(node)
   for (;;) {
     await env.frame()
-    const now = digest(screen(env).node)
+    node = screen(env).node
+    const now = digest(node)
     const busy: Busy = {
       requests: env.requests(),
       timers: env.timers(),
       moving: now !== before,
     }
     before = now
-    if (!busy.requests && !busy.timers && !busy.moving) return undefined
-    if (env.now() >= until) return busy
+    if (!busy.requests && !busy.timers && !busy.moving) return { node }
+    if (env.now() >= until) return { busy, node }
   }
 }
 
@@ -235,10 +242,13 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
     case 'about':
       return { ...env.about?.(), window: env.window(), nodes: count(screen(env).node) }
     case 'tree': {
-      const busy = c.idleMs === undefined ? undefined : await idle(env, c.idleMs)
+      const { busy, node } =
+        c.idleMs === undefined
+          ? { busy: undefined, node: screen(env).node }
+          : await settled(env, c.idleMs)
       const k = env.keyboard()
       return {
-        tree: screen(env).node,
+        tree: node,
         ...(busy ? { busy } : {}),
         ...(k ? { keyboard: [k.x, k.y, k.width, k.height] } : {}),
       }
