@@ -378,7 +378,7 @@ whatever the profile says (a value the key does not take is a usage error).
 | `settle` | `normal`, `quick` | – | shorter waits after a tap (3.4) | as above |
 | `start` | `relaunch`, `reset` | `TRAZO_START` | the app wiped in place between flows that start alike (3.7) | measured: −1 % of an Android round (a reset cost what a relaunch costs, 2.3 s), and it keeps what the system holds for the app (a permission answered in a flow) |
 | `drive` | `maestro`, `agent` | `TRAZO_DRIVE` | the helper in the app's test build taps and reads (3.8) | it needs the app to include the helper; with it, three flows went −38 % on an iPhone simulator and −29 % on an Android emulator, with the same captures |
-| `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
+| `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard, and not after a push or modal the helper saw still for 700 ms; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
 | `captureSave` | `background`, `inline` | `TRAZO_CAPTURE_SAVE` | a step goes on while its screenshot is written as lossless WebP; the run waits for them at its end | the encode of an iPhone screenshot took ~1 s and changes no capture; `inline` writes each before the next step |
 
 ## 4. What is measured before and after

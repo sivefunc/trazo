@@ -12,7 +12,7 @@ import type { ResolvedStep } from '@trazo/format'
 import type { ElementNode, Session } from '@trazo/provider-api'
 import type { AgentNode } from '@trazo/agent-react-native/protocol'
 import { AgentServer } from '../src/agent-server.ts'
-import { AgentSession, mayMove, shapeOf } from '../src/agent-session.ts'
+import { AgentSession, mayMove, needsStillShots, SLIDE_MS, shapeOf } from '../src/agent-session.ts'
 
 type Box = [number, number, number, number]
 const link = (f: Fiber, kids: Fiber[]) => {
@@ -505,4 +505,15 @@ test('two shots only where the native side slides: a push or pop in a stack, a m
     'the keyboard',
   )
   assert.equal(mayMove(undefined, chats), true, 'nothing captured yet')
+  // A push or a sheet still for longer than a slide: one shot. The keyboard, or no time known: two.
+  const pushed = shapeOf(tabs('chats', 'chat-3'))
+  assert.equal(needsStillShots(chats, pushed, SLIDE_MS), false, 'a push, still past a slide')
+  assert.equal(needsStillShots(chats, pushed, SLIDE_MS - 1), true, 'a push, maybe still sliding')
+  assert.equal(needsStillShots(chats, pushed, undefined), true, 'a push, still for no known time')
+  const sheet = shapeOf(tabs('chats', 'lista', [node('RCTModalHostView', 'hoja')]))
+  assert.equal(needsStillShots(chats, sheet, 5000), false, 'a sheet, still past a slide')
+  const typing = shapeOf(tabs('chats', 'lista'), [0, 500, 400, 300])
+  assert.equal(needsStillShots(chats, typing, 5000), true, 'the keyboard')
+  assert.equal(needsStillShots(undefined, chats, 5000), true, 'nothing captured yet')
+  assert.equal(needsStillShots(chats, chats, undefined), false, 'the same')
 })

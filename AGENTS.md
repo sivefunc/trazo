@@ -150,7 +150,9 @@ Phones (spec 6.3, 6.4):
   open modals first, and a modal mounted with `visible: false` (iOS keeps it until dismissed) covers nothing.
 - The helper sees what the app's code lays out, not what the native side animates: a screen sliding in was
   captured half way on Android. With `stillShots: changed` a capture waits for two equal screenshots after a push
-  or pop in a stack, a modal or the keyboard; a simulator screenshot costs ~0.65 s on iOS, ~0.25 s on Android.
+  or pop in a stack, a modal or the keyboard, unless the helper's read found the tree the same for `SLIDE_MS`
+  (700 ms, longer than a slide) after a push or a modal; a simulator screenshot costs ~0.65 s on iOS, ~0.25 s on
+  Android.
 - iOS Fabric takes text into a field from JS only when the event carries the field's own `mostRecentEventCount`:
   with a made-up count the field stayed empty on screen while the app's state had the text.
 - A reset in place (`start: reset`) keeps what the system holds for the app: a notification permission granted

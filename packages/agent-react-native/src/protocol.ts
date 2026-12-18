@@ -20,7 +20,11 @@ export type AgentCommand =
   | { cmd: 'ping' }
   /** What the helper sees: React's renderers and roots, the measuring module. */
   | { cmd: 'about' }
-  /** The screen's tree; with `idleMs`, once the app is idle (or that long has passed). */
+  /**
+   * The screen's tree; with `idleMs`, once the app is idle (or that long has passed). Answers `{ tree, busy?,
+   * waited?, stillMs?, keyboard? }`; `stillMs`, with `idleMs`: how long the tree has been the same, counted from the
+   * start of a read when it changed since the last one (the helper did not see when).
+   */
   | { cmd: 'tree'; idleMs?: number }
   /** Waits until the app is idle, up to `ms`. */
   | { cmd: 'idle'; ms: number }

@@ -289,6 +289,26 @@ test('idle waits for requests, short timers and a still tree; after its time it 
   assert.equal(still.waited, undefined)
 })
 
+test('a read says how long the screen has been the same, from the start of a read when it changed unseen', async () => {
+  let y = 0
+  const root = () =>
+    h('RCTView', {}, [0, 0, 400, 800], h('RCTText', { testID: 'a' }, [0, y, 10, 10], t('x')))
+  let tree = root()
+  const e = env(tree, {})
+  const read = async () =>
+    ((await run(e, { cmd: 'tree', idleMs: 500 })) as { stillMs: number }).stillMs
+  // The first read knows nothing before it: one frame.
+  assert.equal(await read(), 16)
+  // Nothing changed: the time adds up across reads and what happens between them.
+  await e.sleep(300)
+  assert.equal(await read(), 332)
+  // It changed between reads, at a time not seen: counted from the start of this read.
+  y = 50
+  tree = root()
+  e.roots = env(tree).roots
+  assert.equal(await read(), 16)
+})
+
 test("the app's requests count, also through a fetch set later; the helper's own do not", async () => {
   let sent = 0
   class XHR {

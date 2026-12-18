@@ -82,6 +82,27 @@ export function mayMove(before: Shape | undefined, now: Shape | undefined): bool
   )
 }
 
+/**
+ * Longer than the native side takes to slide a screen or a modal in (iOS: about 0.35 s for a push, 0.5 s for a
+ * modal). A screen that came or went, still for this long by the helper's reads, has nothing left to slide.
+ */
+export const SLIDE_MS = 700
+
+/**
+ * Whether a capture waits for two equal screenshots: when the native side may still be sliding (`mayMove`), unless
+ * only screens or modals changed and the tree has been the same for `SLIDE_MS` (`stillMs` from the helper's read).
+ * The keyboard is not in the tree: a keyboard that came or went always waits.
+ */
+export function needsStillShots(
+  before: Shape | undefined,
+  now: Shape | undefined,
+  stillMs: number | undefined,
+): boolean {
+  if (!mayMove(before, now)) return false
+  if (!before || !now || before.keyboard !== now.keyboard) return true
+  return stillMs === undefined || stillMs < SLIDE_MS
+}
+
 /** iOS asks it when a link to an app's scheme comes from outside while the app is not in front. */
 const OPEN_IN = /^(Open in .+\?|¿Abrir en .+\?)$/is
 
@@ -158,6 +179,8 @@ export class AgentSession implements Session {
   /** The screens and modals of the last screen read, and of the last capture (`shapeOf`). */
   private lastShape: Shape | undefined
   private capturedShape: Shape | undefined
+  /** How long the screen had been the same at the last read (the helper's `stillMs`), if that read was idle. */
+  private lastStillMs: number | undefined
 
   constructor(
     phone: Under,
@@ -253,6 +276,7 @@ export class AgentSession implements Session {
     this.native = false
     this.capturedShape = undefined
     this.lastShape = undefined
+    this.lastStillMs = undefined
     if (!this.live)
       this.log(
         `the app's helper did not say hello within ${HELLO_MS / 1000} s; this flow goes through Maestro alone`,
@@ -416,6 +440,7 @@ export class AgentSession implements Session {
     if (!this.live || this.native) {
       // A read through Maestro: the next capture cannot trust what the helper saw before.
       this.lastShape = undefined
+      this.lastStillMs = undefined
       this.lastReadStill = false
       return this.phone.tree()
     }
@@ -423,16 +448,19 @@ export class AgentSession implements Session {
       const r = (await this.send({ cmd: 'tree', idleMs: TREE_IDLE_MS }, TREE_IDLE_MS)) as {
         tree: AgentNode
         busy?: unknown
+        stillMs?: number
         keyboard?: number[]
       }
       this.lastShape = shapeOf(r.tree, r.keyboard)
       this.lastReadStill = r.busy === undefined
+      this.lastStillMs = r.busy === undefined ? r.stillMs : undefined
       return toElement(r.tree)
     } catch (e) {
       this.log(
         `the app's helper did not give the screen (${e instanceof Error ? e.message : String(e)}); read through Maestro`,
       )
       this.lastShape = undefined
+      this.lastStillMs = undefined
       this.lastReadStill = false
       return this.phone.tree()
     }
@@ -446,12 +474,16 @@ export class AgentSession implements Session {
     const t0 = Date.now()
     // Only after a screen came or went (a push, a tab, a modal): that is what the native side slides. The same
     // screens as at the last capture, read once the helper said nothing moved, have nothing to slide.
-    const same =
-      !this.alwaysStill && this.live && !this.native && !mayMove(this.capturedShape, this.lastShape)
+    // And not after one that has been still for longer than a slide (`needsStillShots`).
+    const helper = !this.alwaysStill && this.live && !this.native
+    const moved = mayMove(this.capturedShape, this.lastShape)
+    const same = helper && !needsStillShots(this.capturedShape, this.lastShape, this.lastStillMs)
     this.capturedShape = this.lastShape
     let shot = await this.phone.screenshot()
     if (same) {
-      this.log(`still 1 shot ${Date.now() - t0} ms (nothing the native side slides)`)
+      this.log(
+        `still 1 shot ${Date.now() - t0} ms (${moved ? `the screen was still for ${this.lastStillMs} ms, past a slide` : 'nothing the native side slides'})`,
+      )
       return shot
     }
     const until = Date.now() + STILL_SHOT_MS
