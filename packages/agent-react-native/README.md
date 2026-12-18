@@ -12,6 +12,8 @@ pickers, camera, notifications) and the screenshots.
 
    ```ts
    // index.ts, the app's "main"
+   // No extension, unlike the repository's other imports: Metro picks helper.native.ts on a phone and the empty
+   // helper.ts on the web by the platform.
    import './src/helper' // src/helper.native.ts starts it; src/helper.ts (web) does nothing
    import 'expo-router/entry'
    ```
@@ -26,7 +28,11 @@ pickers, camera, notifications) and the screenshots.
    An app can keep the helper out of its store build altogether: resolve `@trazo/agent-react-native` to an empty
    module in Metro outside the test build.
 
-3. Run with a speed profile that has `drive: agent`, or `TRAZO_DRIVE=agent`. Trazo listens on 8735 (an Android
+3. Build the test app with `EXPO_PUBLIC_TRAZO_HELPER=1` in its environment (Expo puts `EXPO_PUBLIC_` variables in
+   the bundle when it is built, `EXPO_PUBLIC_TRAZO_HELPER=1 bunx expo run:ios`): without it the helper never starts.
+   `TRAZO_DRIVE` below is read by Trazo when it runs, not by the build.
+
+4. Run with a speed profile that has `drive: agent`, or `TRAZO_DRIVE=agent`. Trazo listens on 8735 (an Android
    emulator reaches it through `adb reverse`, which Trazo sets up). A build without the helper runs through
    Maestro alone, and the run log says so.
 
@@ -37,4 +43,10 @@ pickers, camera, notifications) and the screenshots.
   it. An element with no `onPress` (a gesture handler, a native control) is tapped through the device.
 - Typing hands the text to the native field's `onChange`; a field the app does not control keeps its native
   text empty.
+- Typing keeps the field's `maxLength`, and the field must be on top at its center, as for a press.
+- A native alert (`Alert.alert`, `Alert.prompt`) is not in React's tree. The helper counts the ones up (it wraps
+  `Alert`; an alert without buttons gets React Native's own `OK`), and while one is, Trazo reads, taps and types
+  through the device.
+- Screens of a native stack under the top one stay mounted at full size; the helper leaves them out, as the
+  system's accessibility tree does, except under a transparent modal.
 - What the native side animates is not in its tree: Trazo checks the screenshots for that (`stillShots`).

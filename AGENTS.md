@@ -30,7 +30,9 @@ you touch before changing it.
 
 - Node 26 or newer runs the `.ts` files directly (type stripping). Library, and API code use
   erasable TypeScript only: no `enum`, no `namespace`, no constructor parameter properties.
-  Imports between `.ts` files carry the `.ts` extension.
+  Imports between `.ts` files carry the `.ts` extension. The one exception is an app's import of a module with
+  per-platform files (`./src/helper` in the sample's `index.ts`): Metro picks `helper.native.ts` or `helper.ts` by
+  platform, and an extension would pin one.
 - Bun manages the workspaces (`bun install`). Expo packages are added with `bunx expo install` so
   their versions match the SDK.
 - Native builds are local (`bunx expo run:ios`, `bunx expo run:android`), never a cloud build
