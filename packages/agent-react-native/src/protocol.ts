@@ -8,6 +8,7 @@ export interface AgentNode {
   role: string // the native view's name (`RCTView`, `RCTText`…), or its accessibility role
   id?: string // `testID`
   text?: string // the text it shows; a field's value; else its accessibility label
+  key?: string // screens and modals: their React key (a route's key), to tell them apart
   bounds: [x: number, y: number, w: number, h: number]
   children: AgentNode[]
 }

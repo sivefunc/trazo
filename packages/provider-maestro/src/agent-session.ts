@@ -36,11 +36,31 @@ function agentCan(a: Action): boolean {
 }
 
 /** The screens and modals on the screen (react-native-screens, React Native `Modal`), where they are. */
-export function shapeOf(n: AgentNode): string {
+export function shapeOf(n: AgentNode, keyboard?: number[] | null): string {
   const out: string[] = []
   const walk = (x: AgentNode) => {
     if (/Screen|Modal/.test(x.role))
-      out.push(`${x.role}#${x.id ?? ''}@${x.bounds.map(Math.round).join(',')}`)
+      out.push(`${x.role}#${x.id ?? ''}~${x.key ?? ''}@${x.bounds.map(Math.round).join(',')}`)
+    for (const c of x.children) walk(c)
+  }
+  walk(n)
+  // The keyboard rises and goes down on the native side too.
+  if (keyboard) out.push(`keyboard@${keyboard.map(Math.round).join(',')}`)
+  return out.join(' ')
+}
+
+/** iOS asks it when a link to an app's scheme comes from outside while the app is not in front. */
+const OPEN_IN = /^(Open in .+\?|¿Abrir en .+\?)$/is
+
+function textsOf(n: ElementNode): string[] {
+  return [...(n.text ? [n.text] : []), ...n.children.flatMap(textsOf)]
+}
+
+/** The ids on a screen, in order: what a link that arrived changes (not a list that is still loading). */
+const idsOf = (n: AgentNode): string => {
+  const out: string[] = []
+  const walk = (x: AgentNode) => {
+    if (x.id) out.push(x.id)
     for (const c of x.children) walk(c)
   }
   walk(n)
@@ -96,6 +116,7 @@ export class AgentSession implements Session {
   /** Opens a link of the app through the device (`xcrun simctl openurl`, `adb shell am start`). */
   private openLink: ((url: string) => Promise<void>) | undefined
   private scheme: string | undefined
+  private platform: 'ios' | 'android' | undefined
   private resetLink: string | undefined
   /** iOS `resetKeychain`: the whole simulator's keychain, before each flow. */
   private keychainReset: (() => Promise<void>) | undefined
@@ -113,6 +134,7 @@ export class AgentSession implements Session {
       scheme?: string
       resetLink?: string
       keychainReset?: () => Promise<void>
+      platform?: 'ios' | 'android'
     },
   ) {
     this.phone = phone
@@ -122,13 +144,17 @@ export class AgentSession implements Session {
     this.openLink = opts.openLink
     this.scheme = opts.scheme
     this.resetLink = opts.resetLink
+    this.platform = opts.platform
     this.keychainReset = opts.keychainReset
   }
 
   /** The helper's reads wait for a still screen: the runner reads once (speed spec 3.8). */
   get stillTree(): boolean {
-    return this.live && !this.native
+    return this.live && !this.native && this.lastReadStill
   }
+
+  /** The last screen read came from the helper and found the app idle. */
+  private lastReadStill = false
 
   get profile(): string {
     return this.phone.profile
@@ -147,9 +173,28 @@ export class AgentSession implements Session {
       this.phone.launchedOutside
     ) {
       const t0 = Date.now()
-      if (this.keychainReset) await this.keychainReset()
-      await this.openLink(`${this.scheme}://${this.resetLink.replace(/^\//, '')}`)
-      const hello = await this.agent.helloAfter(before, RESET_HELLO_MS)
+      // The app must be running: a link to a closed app starts it on the reset page, and that start's hello
+      // would come before the reset wiped anything.
+      const running = await this.agent.send({ cmd: 'ping' }, 1000).then(
+        () => true,
+        () => false,
+      )
+      const hello = running
+        ? await (async () => {
+            const link = this.openLink
+            if (!link || this.resetLink === undefined) return undefined
+            try {
+              if (this.keychainReset) await this.keychainReset()
+              await link(`${this.scheme}://${this.resetLink.replace(/^\//, '')}`)
+            } catch (e) {
+              this.log(
+                `the reset link could not be opened: ${e instanceof Error ? e.message : String(e)}`,
+              )
+              return undefined
+            }
+            return this.agent.helloAfter(before, RESET_HELLO_MS)
+          })()
+        : undefined
       if (hello) {
         await this.phone.launchedOutside({})
         this.native = false
@@ -158,15 +203,19 @@ export class AgentSession implements Session {
         return
       }
       this.log(
-        `reset through the helper: no new start of the app within ${RESET_HELLO_MS / 1000} s; relaunching`,
+        running
+          ? `reset through the helper: no new start of the app within ${RESET_HELLO_MS / 1000} s; relaunching`
+          : "reset through the helper: the app's helper does not answer (the app is not running); relaunching",
       )
     }
-    await this.phone.relaunch(start)
+    // A relaunch, not the provider's own reset in place.
+    await this.phone.relaunch(start?.reset ? { ...start, reset: false } : start)
     // A relaunch and a reset both start the app's code again: its hello says the helper is there.
     const hello = await this.agent.helloAfter(before, HELLO_MS)
     this.live = hello !== undefined
     this.native = false
     this.capturedShape = undefined
+    this.lastShape = undefined
     if (!this.live)
       this.log(
         `the app's helper did not say hello within ${HELLO_MS / 1000} s; this flow goes through Maestro alone`,
@@ -225,18 +274,20 @@ export class AgentSession implements Session {
     const started = Date.now()
     if (!this.openLink || this.scheme === undefined || step.open === undefined)
       return this.phone.step({ ...step, do: [], expect: [] }, values)
-    const shape = async () =>
-      JSON.stringify(((await this.send({ cmd: 'tree' }, 2000)) as { tree: AgentNode }).tree)
-    const before = await shape()
+    const ids = async () =>
+      idsOf(((await this.send({ cmd: 'tree', idleMs: 1000 }, 1000)) as { tree: AgentNode }).tree)
+    const before = await ids()
     await this.openLink(`${this.scheme}://${step.open.replace(/^\//, '')}`)
     const until = Date.now() + LINK_MS
     while (Date.now() < until) {
-      if ((await shape()) !== before) return { ok: true, ms: Date.now() - started }
+      if ((await ids()) !== before) return { ok: true, ms: Date.now() - started }
       await new Promise((r) => setTimeout(r, 100))
     }
     // The same screen: the link went to it, or iOS asked «Open in …?» because the app was not in front.
+    if (this.platform !== 'ios') return { ok: true, ms: Date.now() - started }
     const t = await this.phone.tree()
-    const answer = ['Open', 'Abrir'].find((w) => find(t, w) !== undefined)
+    const asked = textsOf(t).some((x) => OPEN_IN.test(x))
+    const answer = asked ? ['Open', 'Abrir'].find((w) => find(t, w) !== undefined) : undefined
     if (answer) {
       const { open: _o, expect: _e, ...rest } = step
       const r = await this.phone.step({ ...rest, do: [{ tap: answer }] }, values)
@@ -323,17 +374,27 @@ export class AgentSession implements Session {
 
   /** The screen once the app is idle (up to 3 s), from the app's own code; through Maestro after a native moment. */
   async tree(): Promise<ElementNode> {
-    if (!this.live || this.native) return this.phone.tree()
+    if (!this.live || this.native) {
+      // A read through Maestro: the next capture cannot trust what the helper saw before.
+      this.lastShape = undefined
+      this.lastReadStill = false
+      return this.phone.tree()
+    }
     try {
       const r = (await this.send({ cmd: 'tree', idleMs: TREE_IDLE_MS }, TREE_IDLE_MS)) as {
         tree: AgentNode
+        busy?: unknown
+        keyboard?: number[]
       }
-      this.lastShape = shapeOf(r.tree)
+      this.lastShape = shapeOf(r.tree, r.keyboard)
+      this.lastReadStill = r.busy === undefined
       return toElement(r.tree)
     } catch (e) {
       this.log(
         `the app's helper did not give the screen (${e instanceof Error ? e.message : String(e)}); read through Maestro`,
       )
+      this.lastShape = undefined
+      this.lastReadStill = false
       return this.phone.tree()
     }
   }
@@ -425,6 +486,7 @@ export async function withAgent(
   }
   return new AgentSession(phone, agent, {
     log: opts.log,
+    platform,
     ...(stopReverse ? { stopReverse } : {}),
     openLink,
     ...(opts.scheme === undefined ? {} : { scheme: opts.scheme }),

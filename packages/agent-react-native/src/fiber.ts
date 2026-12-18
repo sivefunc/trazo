@@ -52,6 +52,8 @@ export function hidden(type: unknown, props: Props): boolean {
   if (style.display === 'none' || style.opacity === 0) return true
   if (props.accessibilityElementsHidden === true || props['aria-hidden'] === true) return true
   if (props.importantForAccessibility === 'no-hide-descendants') return true
+  // A Modal stays mounted with `visible: false` until it is dismissed: closed, it covers nothing.
+  if (typeof type === 'string' && /ModalHostView/.test(type) && props.visible === false) return true
   return type === 'RNSScreen' && props.activityState === 0
 }
 
@@ -110,6 +112,16 @@ export function build(
       }
       const id = str(props.testID)
       if (id) node.id = id
+      // A screen's route key (react-native-screens): two screens in the same place are told apart.
+      if (typeof f.type === 'string' && /Screen|Modal/.test(f.type)) {
+        for (let up: Fiber | null = f; up; up = up.return) {
+          const k = (up as Fiber & { key?: unknown }).key
+          if (typeof k === 'string' && k !== '') {
+            node.key = k
+            break
+          }
+        }
+      }
       const label = str(props.accessibilityLabel) ?? str(props['aria-label'])
       const shown = isText(f.type)
         ? textsOf(f.child, []).join('')

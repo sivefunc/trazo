@@ -62,6 +62,8 @@ const t = (s: string): Fiber => ({
 function app(url: string, screen: () => Fiber) {
   let stopped = false
   let boots = 0
+  // A closed app's connections close with it.
+  let connections = new AbortController()
   const env: Env = {
     roots: () => [
       link(
@@ -100,7 +102,7 @@ function app(url: string, screen: () => Fiber) {
         platform: 'ios',
         window: { width: 400, height: 800, scale: 3 },
       },
-      fetch: (u, init) => fetch(u, init as RequestInit),
+      fetch: (u, init) => fetch(u, { ...(init as RequestInit), signal: connections.signal }),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       stop: () => stopped || boots !== mine,
       handle: async (cmd) => {
@@ -119,7 +121,17 @@ function app(url: string, screen: () => Fiber) {
       },
     })
   }
-  return { start, stop: () => (stopped = true) }
+  return {
+    start: () => {
+      stopped = false
+      connections = new AbortController()
+      start()
+    },
+    stop: () => {
+      stopped = true
+      connections.abort()
+    },
+  }
 }
 
 /** A fake Maestro session: it records what reaches it; `onRelaunch` starts the app's code again. */
@@ -327,6 +339,9 @@ test('a link goes through the device and the helper sees it arrive; captures of 
   }
   try {
     await s.relaunch()
+    // Still only once a helper read found the app idle.
+    assert.equal(s.stillTree, false)
+    await s.tree()
     assert.equal(s.stillTree, true)
     const r = await s.step(step({ open: '/trazo/entrar?token=x' }), {})
     assert.equal(r.ok, true, r.error)
@@ -358,11 +373,15 @@ test('a link the helper never sees arrive: Maestro answers «Open in …?»', as
   p.s.tree = async () => ({
     role: 'alert',
     bounds: [0, 0, 400, 800],
-    children: [{ role: 'button', text: 'Open', bounds: [200, 400, 100, 40], children: [] }],
+    children: [
+      { role: 'text', text: 'Open in “Example”?', bounds: [0, 300, 400, 40], children: [] },
+      { role: 'button', text: 'Open', bounds: [200, 400, 100, 40], children: [] },
+    ],
   })
   const s = new AgentSession(p.s, server, {
     log: () => {},
     scheme: 'example',
+    platform: 'ios',
     openLink: async () => {},
   })
   try {
@@ -370,6 +389,15 @@ test('a link the helper never sees arrive: Maestro answers «Open in …?»', as
     const r = await s.step(step({ open: '/chats' }), {})
     assert.equal(r.ok, true, r.error)
     assert.equal(p.calls.at(-1), 'step [{"tap":"Open"}]')
+    // An «Abrir» of the app itself, with no question, is never tapped.
+    p.s.tree = async () => ({
+      role: 'x',
+      bounds: [0, 0, 400, 800],
+      children: [{ role: 'button', text: 'Abrir', bounds: [0, 0, 100, 40], children: [] }],
+    })
+    const calls = p.calls.length
+    await s.step(step({ open: '/chats' }), {})
+    assert.equal(p.calls.length, calls)
   } finally {
     a.stop()
     await s.stop()
@@ -409,6 +437,43 @@ test("a reset in place is confirmed by the reloaded app's hello, with no relaunc
     assert.deepEqual(outside, ['launchedOutside'])
     assert.deepEqual(wiped, ['keychain'])
     assert.ok(logs.some((l) => /^reset in place through the helper in \d+ ms$/.test(l)))
+  } finally {
+    a.stop()
+    await s.stop()
+  }
+})
+
+test('a reset when the app is not running (its helper does not answer) relaunches instead', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const a = app(url, () =>
+    h('RCTView', {}, [0, 0, 400, 800], h('RCTText', { testID: 'x' }, [0, 0, 10, 10], t('x'))),
+  )
+  const p = phone(() => a.start())
+  const given: unknown[] = []
+  const relaunch = p.s.relaunch.bind(p.s)
+  p.s.relaunch = async (start) => {
+    given.push(start ?? null)
+    return relaunch(start)
+  }
+  const opened: string[] = []
+  const logs: string[] = []
+  const under = Object.assign(p.s, { launchedOutside: async () => {} })
+  const s = new AgentSession(under, server, {
+    log: (l) => logs.push(l),
+    scheme: 'example',
+    resetLink: '/test/reset',
+    openLink: async (u) => {
+      opened.push(u)
+    },
+  })
+  try {
+    await s.relaunch()
+    a.stop() // the app closed by a flow (a notification with the app closed)
+    await s.relaunch({ reset: true })
+    assert.deepEqual(opened, [], 'no reset link to a closed app')
+    assert.deepEqual(given, [null, { reset: false }])
+    assert.ok(logs.some((l) => l.includes('the app is not running')))
   } finally {
     a.stop()
     await s.stop()

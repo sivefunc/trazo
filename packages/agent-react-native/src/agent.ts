@@ -236,7 +236,12 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
       return { ...env.about?.(), window: env.window(), nodes: count(screen(env).node) }
     case 'tree': {
       const busy = c.idleMs === undefined ? undefined : await idle(env, c.idleMs)
-      return { tree: screen(env).node, ...(busy ? { busy } : {}) }
+      const k = env.keyboard()
+      return {
+        tree: screen(env).node,
+        ...(busy ? { busy } : {}),
+        ...(k ? { keyboard: [k.x, k.y, k.width, k.height] } : {}),
+      }
     }
     case 'idle':
       return { busy: (await idle(env, c.ms)) ?? null }

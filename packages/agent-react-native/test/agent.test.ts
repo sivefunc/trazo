@@ -389,3 +389,22 @@ test('a row in a Modal is on top of the tab bar that comes later in the tree', a
   )
   await assert.rejects(tap(env(under), { id: 'debajo' }, 200), /covered/)
 })
+
+test('a Modal still mounted but closed (visible false, iOS until it is dismissed) covers nothing', async () => {
+  let pressed = 0
+  const closed = h(
+    'RCTModalHostView',
+    { visible: false },
+    [0, 0, 400, 800],
+    h('RCTView', { testID: 'hoja' }, [0, 0, 400, 800]),
+  )
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    button('debajo', () => pressed++, [0, 100, 400, 60]),
+    closed,
+  )
+  await tap(env(root), { id: 'debajo' }, 200)
+  assert.equal(pressed, 1)
+})
