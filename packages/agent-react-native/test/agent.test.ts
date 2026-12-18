@@ -161,6 +161,24 @@ test('a tap presses the nearest onPress up from where the finger lands, with the
   // By its text, too.
   await tap(env(root), 'seguir', 1000)
   assert.equal(said.filter((s) => s === 'press').length, 2)
+  // A label that takes no touches: the finger lands on its button, which it presses.
+  let pressed = 0
+  const emoji = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    c(
+      { onPress: () => pressed++ },
+      h(
+        'RCTView',
+        {},
+        [10, 10, 40, 40],
+        h('RCTText', { pointerEvents: 'none' }, [14, 14, 32, 32], t('😀')),
+      ),
+    ),
+  )
+  await tap(env(emoji), '😀', 1000)
+  assert.equal(pressed, 1)
 })
 
 test('a covered button fails, naming what covers it; a sheet that leaves in time lets the tap through', async () => {

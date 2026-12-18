@@ -226,7 +226,9 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
     if (k && at.x >= k.x && at.x < k.x + k.width && at.y >= k.y && at.y < k.y + k.height)
       return `${name(selector)} is under the keyboard`
     const hit = hitTest(root, at.x, at.y)
-    if (!hit || !within(hit, item))
+    // The finger lands on the element, on something in it, or on what holds it when the element itself takes no
+    // touches (a label inside its button): anything else there covers it.
+    if (!hit || !(within(hit, item) || within(item, hit)))
       return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`
     handler = pressHandlerOf(hit)
     if (handler && disabled(handler)) return `${name(selector)} is disabled`
