@@ -33,6 +33,20 @@ if (!built.success) throw new AggregateError(built.logs, 'The command could not 
 cpSync(join(repo, 'packages/store/src/schema.sql'), join(out, 'schema.sql'))
 cpSync(join(repo, 'packages/viewer/dist'), join(out, 'viewer'), { recursive: true })
 cpSync(join(repo, 'packages/format/schema'), join(out, 'schema'), { recursive: true })
+
+// The helper an app starts in its test build (`@sivefunc/trazo/agent`): its source as it is, for the app's Metro
+// to bundle (React Native's own Babel preset strips the types). Not compiled here: a bundler would turn its
+// `require('react-native')` into a call Metro cannot see. Its types come from a declaration of its own, so an app's
+// `tsc` does not check this source.
+mkdirSync(join(out, 'agent'))
+const agent = join(repo, 'packages/agent-react-native/src')
+for (const file of readdirSync(agent)) cpSync(join(agent, file), join(out, 'agent', file))
+writeFileSync(
+  join(out, 'agent/index.d.ts'),
+  `/** Starts Trazo's helper inside the app: call it first in the app's entry, in its test build only. */
+export declare function startTrazoAgent(opts: { url: string }): void
+`,
+)
 mkdirSync(join(out, 'docs'))
 for (const file of ['docs/getting-started.md', 'docs/agents.md', 'docs/viewer.md', 'LICENSE'])
   cpSync(join(repo, file), join(out, file))
@@ -65,10 +79,17 @@ const published = {
   repository: { type: 'git', url: 'git+https://github.com/sivefunc/trazo.git' },
   type: 'module',
   bin: { trazo: 'main.js' },
-  exports: { './schema/*': './schema/*', './package.json': './package.json' },
+  exports: {
+    './agent': { types: './agent/index.d.ts', default: './agent/index.ts' },
+    './schema/*': './schema/*',
+    './package.json': './package.json',
+  },
   engines: { node: '>=26' },
   publishConfig: { access: 'public' },
   dependencies,
+  // The helper runs inside the app: the app's React and React Native, never ones of its own.
+  peerDependencies: { react: '*', 'react-native': '*' },
+  peerDependenciesMeta: { react: { optional: true }, 'react-native': { optional: true } },
 }
 writeFileSync(join(out, 'package.json'), `${JSON.stringify(published, null, 2)}\n`)
 console.log(`${name} ${version}: ${out}`)

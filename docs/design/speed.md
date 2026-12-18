@@ -334,9 +334,12 @@ targets:
 ### 3.8 A helper inside the app (`drive: agent`, the default)
 
 Maestro drives the app from outside: to know that a tap landed it compares screenshots, and to find a button it
-reads the whole accessibility tree. The app's own code knows both at once. A trial, not yet a config key:
+reads the whole accessibility tree. The app's own code knows both at once.
 
-- `@trazo/agent-react-native` goes in a React Native app's test build only. The app's entry calls
+- The helper ships in the published package as `@sivefunc/trazo/agent` (in this repository its source is
+  `packages/agent-react-native`): its TypeScript source, which the app's Metro bundles, with React and React Native
+  as the app's own (optional peers). It goes in a React Native app's test build only; Metro resolves it to an
+  empty module in any other build (README of the package, and the sample app's `metro.config.js`). The app's entry calls
   `startTrazoAgent({ url: 'http://127.0.0.1:8735' })` before its first import; a build that only imports it is
   unchanged. It reads React's committed tree through the developer-tools hook (release builds call it too),
   measures each native view through React Native's DOM module, and answers Trazo's commands over HTTP: the app

@@ -48,4 +48,7 @@ The package installs its [runtime dependencies](docs/getting-started.md#runtime-
 | iOS and Android    | [Maestro](https://maestro.dev) 2.13+ (2.x), Java 17+, Xcode for iOS or Android Studio for Android |
 | Backend            | HTTP requests or local commands                                                                   |
 
+A React Native app runs faster on a phone with Trazo's helper in its test build: it comes with the package as
+`@sivefunc/trazo/agent` ([how to add it](docs/getting-started.md#the-helper-inside-a-react-native-app)).
+
 Trazo is in 0.x. The format can change. See [native setup](docs/getting-started.md#run-on-a-phone), [run the sample](docs/development.md), or [work on the website](docs/development.md#website).

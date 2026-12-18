@@ -1,4 +1,4 @@
-# @trazo/agent-react-native
+# Trazo's helper (`@sivefunc/trazo/agent`)
 
 A helper that a React Native app includes in its test build only, so Trazo can drive the app from inside
 (speed spec 3.8, `drive: agent`): it gives Trazo the screen's elements (role, text, `testID`, box), presses and
@@ -7,7 +7,9 @@ pickers, camera, notifications) and the screenshots.
 
 ## Use it in an app
 
-1. Add the package to the app (in this repository the example app takes it from the workspace).
+1. Add Trazo to the app: `bun add -d @sivefunc/trazo`. The helper is its subpath `@sivefunc/trazo/agent`: its
+   source, which the app's Metro bundles, with the app's own React and React Native. (In this repository its
+   source is this package, `packages/agent-react-native`; the sample app imports it by the published name.)
 2. Start it from the app's entry, before anything else, in the test build only:
 
    ```ts
@@ -20,13 +22,21 @@ pickers, camera, notifications) and the screenshots.
 
    ```ts
    // src/helper.native.ts
-   import { startTrazoAgent } from '@trazo/agent-react-native'
+   import { startTrazoAgent } from '@sivefunc/trazo/agent'
    if (process.env.EXPO_PUBLIC_TRAZO_HELPER === '1')
      startTrazoAgent({ url: 'http://127.0.0.1:8735' })
    ```
 
-   An app can keep the helper out of its store build altogether: resolve `@trazo/agent-react-native` to an empty
-   module in Metro outside the test build.
+   Keep it out of every other build (the store's, the web's) by resolving it to an empty module in Metro:
+
+   ```js
+   // metro.config.js
+   const resolve = config.resolver.resolveRequest
+   config.resolver.resolveRequest = (context, name, platform) =>
+     name === '@sivefunc/trazo/agent' && process.env.EXPO_PUBLIC_TRAZO_HELPER !== '1'
+       ? { type: 'empty' }
+       : (resolve ?? context.resolveRequest)(context, name, platform)
+   ```
 
 3. Build the test app with `EXPO_PUBLIC_TRAZO_HELPER=1` in its environment (Expo puts `EXPO_PUBLIC_` variables in
    the bundle when it is built, `EXPO_PUBLIC_TRAZO_HELPER=1 bunx expo run:ios`): without it the helper never starts.
