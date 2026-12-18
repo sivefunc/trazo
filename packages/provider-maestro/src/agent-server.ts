@@ -26,6 +26,9 @@ interface Waiting {
 export class AgentServer {
   private server: Server
   private hello: AgentHello | undefined
+  /** Starts of the app a later one replaced: they never come back (their code is gone), so one that does is
+   * another copy of the app (left running by an earlier run) and must not take the link back. */
+  private replaced = new Set<string>()
   private helloWaiters: ((h: AgentHello) => void)[] = []
   private queue: (AgentCommand & { id: number })[] = []
   private poll: ServerResponse | undefined
@@ -110,6 +113,7 @@ export class AgentServer {
     })
   }
 
+  /** Stops at once: what the helper is still sending is cut, so restoring the device does not wait on it. */
   close(): Promise<void> {
     for (const [, w] of this.waiting) {
       clearTimeout(w.timer)
@@ -117,7 +121,10 @@ export class AgentServer {
     }
     this.waiting.clear()
     this.answerPoll(204)
-    return new Promise((r) => this.server.close(() => r()))
+    return new Promise((r) => {
+      this.server.close(() => r())
+      this.server.closeAllConnections()
+    })
   }
 
   private flush(): void {
@@ -150,7 +157,13 @@ export class AgentServer {
     const boot = url.searchParams.get('boot') ?? undefined
     if (req.method === 'POST' && url.pathname === '/agent/hello') {
       const hello = JSON.parse(await body(req)) as AgentHello
+      if (this.replaced.has(hello.boot)) {
+        res.statusCode = 410
+        res.end()
+        return
+      }
       if (this.hello && this.hello.boot !== hello.boot) {
+        this.replaced.add(this.hello.boot)
         // The app's code started again: what the old start was handed will never be answered. What it was
         // not handed yet stays queued for the new start.
         for (const id of this.sent) {
@@ -161,7 +174,7 @@ export class AgentServer {
           this.waiting.delete(id)
         }
         this.sent.clear()
-        this.answerPoll(409)
+        this.answerPoll(410) // the old start's ask: it is replaced
       }
       this.hello = hello
       for (const w of [...this.helloWaiters]) w(hello)
@@ -169,8 +182,9 @@ export class AgentServer {
       return
     }
     if (req.method === 'GET' && url.pathname === '/agent/next') {
-      if (boot !== this.hello?.boot) {
-        res.statusCode = 409
+      // 409: no hello from this start (yet); 410: a later start replaced it.
+      if (!this.hello || boot !== this.hello.boot) {
+        res.statusCode = boot !== undefined && this.replaced.has(boot) ? 410 : 409
         res.end()
         return
       }
@@ -186,8 +200,9 @@ export class AgentServer {
     if (req.method === 'POST' && url.pathname === '/agent/result') {
       const result = JSON.parse(await body(req)) as AgentResult
       res.end()
-      if (boot !== this.hello?.boot) return
-      const w = this.waiting.get(result.id)
+      if (!this.hello || boot !== this.hello.boot) return
+      // Only a command this start was handed: a result kept from another server's command has an id of its own.
+      const w = this.sent.has(result.id) ? this.waiting.get(result.id) : undefined
       if (!w) return
       this.waiting.delete(result.id)
       this.sent.delete(result.id)

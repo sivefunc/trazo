@@ -24,26 +24,47 @@ const json = (body: unknown) => ({
   body: JSON.stringify(body),
 })
 
+/** How long a helper whose start Trazo saw replaced waits before it says hello again (to a later run). */
+export const REPLACED_MS = 5000
+
 export async function serve(link: Link): Promise<void> {
   const { url, hello } = link
+  const boot = encodeURIComponent(hello.boot)
   let said = false
+  // A command's result not yet taken by Trazo: posted again before the next ask, never run twice.
+  let result: AgentResult | undefined
   while (!link.stop?.()) {
     try {
       if (!said) {
-        await link.fetch(`${url}/agent/hello`, json(hello))
+        const r = await link.fetch(`${url}/agent/hello`, json(hello))
+        if (r.status === 410) {
+          // Trazo heard a later start of the app than this one: it is not this run's app. A later run may be.
+          result = undefined
+          await link.sleep(REPLACED_MS)
+          continue
+        }
+        if (r.status !== 200) throw new Error(`hello: ${r.status}`)
         said = true
       }
-      const r = await link.fetch(`${url}/agent/next?boot=${encodeURIComponent(hello.boot)}`)
+      if (result) {
+        const r = await link.fetch(`${url}/agent/result?boot=${boot}`, json(result))
+        // 409, 410: that start is not Trazo's any more; nobody waits for the result.
+        if (r.status !== 200 && r.status !== 409 && r.status !== 410)
+          throw new Error(`result: ${r.status}`)
+        result = undefined
+      }
+      const r = await link.fetch(`${url}/agent/next?boot=${boot}`)
       if (r.status === 204) continue
-      if (r.status === 409) {
-        // Trazo heard another start of the app since: say hello again.
+      if (r.status === 409 || r.status === 410) {
+        // 409: Trazo does not know this start (it started after the hello): say hello again. 410: it heard a later
+        // start of the app, which is the one it drives now: do not take it back.
         said = false
+        if (r.status === 410) await link.sleep(REPLACED_MS)
         continue
       }
       if (r.status !== 200) throw new Error(`next: ${r.status}`)
       const c = (await r.json()) as AgentCommand & { id: number }
-      const result = await link.handle(c)
-      await link.fetch(`${url}/agent/result?boot=${encodeURIComponent(hello.boot)}`, json(result))
+      result = await link.handle(c)
     } catch {
       said = false
       await link.sleep(1000)

@@ -262,19 +262,56 @@ test('a new start of the app keeps the commands it was not handed yet', async ()
       method: 'POST',
       body: JSON.stringify({ boot, platform: 'ios', window: { width: 1, height: 1, scale: 1 } }),
     })
-  await hello('old')
-  const answer = server.send({ cmd: 'ping' }, 5000)
-  // The app starts again before it asked for the command: the new start gets it.
-  await hello('new')
-  const next = await fetch(`${url}/agent/next?boot=new`)
-  const c = (await next.json()) as { id: number; cmd: string }
-  assert.equal(c.cmd, 'ping')
-  await fetch(`${url}/agent/result?boot=new`, {
-    method: 'POST',
-    body: JSON.stringify({ id: c.id, ok: true, value: 'pong' }),
-  })
-  assert.equal(await answer, 'pong')
-  await server.close()
+  try {
+    await hello('old')
+    const answer = server.send({ cmd: 'ping' }, 5000)
+    answer.catch(() => {}) // a failed assertion below must not leave it unhandled
+    // The app starts again before it asked for the command: the new start gets it.
+    await hello('new')
+    const next = await fetch(`${url}/agent/next?boot=new`)
+    const c = (await next.json()) as { id: number; cmd: string }
+    assert.equal(c.cmd, 'ping')
+    await fetch(`${url}/agent/result?boot=new`, {
+      method: 'POST',
+      body: JSON.stringify({ id: c.id, ok: true, value: 'pong' }),
+    })
+    assert.equal(await answer, 'pong')
+  } finally {
+    await server.close()
+  }
+})
+
+// Silent if wrong: two copies of the app (one left running by an earlier run) take the link from each other in
+// turn, and each takeover fails the step under way.
+test('a replaced start cannot take the link back, a later server takes it; nothing before a hello is heard', async () => {
+  const server = await AgentServer.open(0)
+  const url = `http://127.0.0.1:${server.port}`
+  const hello = (boot: string, at = url) =>
+    fetch(`${at}/agent/hello`, {
+      method: 'POST',
+      body: JSON.stringify({ boot, platform: 'ios', window: { width: 1, height: 1, scale: 1 } }),
+    })
+  let later: AgentServer | undefined
+  try {
+    // Before any hello: no ask for a command and no result is taken.
+    assert.equal((await fetch(`${url}/agent/next`)).status, 409)
+    const queued = server.send({ cmd: 'ping' }, 300)
+    queued.catch(() => {})
+    assert.equal((await fetch(`${url}/agent/next`)).status, 409)
+    await assert.rejects(queued, /did not answer/)
+    assert.equal((await hello('stale')).status, 200)
+    assert.equal((await hello('current')).status, 200)
+    // The stale copy asks again, or says hello again: it is told it was replaced, and the link stays.
+    assert.equal((await fetch(`${url}/agent/next?boot=stale`)).status, 410)
+    assert.equal((await hello('stale')).status, 410)
+    assert.equal(server.boot, 'current')
+    // A later run's server knows nothing of it: the same start is taken there.
+    later = await AgentServer.open(0)
+    assert.equal((await hello('stale', `http://127.0.0.1:${later.port}`)).status, 200)
+  } finally {
+    await server.close()
+    await later?.close()
+  }
 })
 
 test('a build without the helper: the flow goes through Maestro alone', async () => {
