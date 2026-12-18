@@ -713,24 +713,22 @@ test('typing: a field that shows up while it is looked for gets the device tap; 
   const server = await AgentServer.open(0)
   const url = `http://127.0.0.1:${server.port}`
   let shown = false
+  let late = false
   let typed = ''
+  let typedLate = ''
+  const field = (id: string, at: number, heard: (text: string) => void) =>
+    h(
+      'RCTSinglelineTextInputView',
+      { testID: id, onChange: (e: { nativeEvent: { text: string } }) => heard(e.nativeEvent.text) },
+      [0, at, 400, 50],
+    )
   const screen = () =>
     h(
       'RCTView',
       {},
       [0, 0, 400, 800],
-      ...(shown
-        ? [
-            h(
-              'RCTSinglelineTextInputView',
-              {
-                testID: 'tarde',
-                onChange: (e: { nativeEvent: { text: string } }) => (typed = e.nativeEvent.text),
-              },
-              [0, 100, 400, 50],
-            ),
-          ]
-        : []),
+      ...(shown ? [field('tarde', 100, (t) => (typed = t))] : []),
+      ...(late ? [field('nunca', 200, (t) => (typedLate = t))] : []),
     )
   const a = app(url, screen)
   const p = phone(() => a.start())
@@ -742,7 +740,9 @@ test('typing: a field that shows up while it is looked for gets the device tap; 
     assert.equal(r.ok, true, r.error)
     assert.deepEqual(p.calls.slice(1), ['step [{"tap":{"id":"tarde"}}]'])
     assert.equal(typed, 'hola')
-    // Right after a native moment (an upload), a field that never shows: the device types, the helper does not look.
+    // Right after a native moment (an upload), a field that does not show within the look (it comes 1.5 s later):
+    // the device types it, and no second look by the helper types it from code.
+    setTimeout(() => (late = true), 1500)
     const before = p.calls.length
     await s.step(
       step({
@@ -757,6 +757,8 @@ test('typing: a field that shows up while it is looked for gets the device tap; 
       'step [{"upload":{"into":{"id":"x"},"file":"x.png"}}]',
       'step [{"type":{"into":{"id":"nunca"},"text":"x"}}]',
     ])
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.equal(typedLate, '', 'the helper typed nothing into it')
   } finally {
     a.stop()
     await s.stop()
