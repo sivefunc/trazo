@@ -548,6 +548,9 @@ export class PhoneSession implements Session {
       return `opening ${link}: ${firstLine(e)}`
     }
     let answered = false
+    // The answer to «Open in …?», while Maestro runs it: a relaunch after a failed reset waits for it, as the
+    // Maestro client does not queue its calls.
+    let answering: Promise<unknown> | undefined
     const shows = async (deadline: number) => {
       const raw = await this.m.inspect()
       // A look that came back past its wait answers nothing: the caller has given up on it (it may be relaunching).
@@ -555,7 +558,8 @@ export class PhoneSession implements Session {
       // The app was not in front after all: iOS asks «Open in …?». Answered, the link reaches the app.
       if (platform === 'ios' && !answered && showsText(raw, OPEN_IN_QUESTION)) {
         answered = true
-        await this.run([OPEN_IN_ANSWER])
+        answering = this.run([OPEN_IN_ANSWER])
+        await answering
         return false
       }
       return showsId(raw, RESET_ID)
@@ -573,16 +577,20 @@ export class PhoneSession implements Session {
       if (this.now() > deadline) throw new Error('late')
       return seen
     }
+    const failed = async (why: string) => {
+      await answering?.catch(() => {})
+      return why
+    }
     const seenBy = this.now() + RESET_SHOW_MS
     while (!(await by(seenBy).catch(() => false))) {
       if (this.now() >= seenBy)
-        return `\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s`
+        return failed(`\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s`)
       await this.sleep(RESET_POLL_MS)
     }
     const goneBy = this.now() + RESET_GONE_MS
     while (await by(goneBy).catch(() => true)) {
       if (this.now() >= goneBy)
-        return `\`${RESET_ID}\` was still on the screen after ${RESET_GONE_MS / 1000} s`
+        return failed(`\`${RESET_ID}\` was still on the screen after ${RESET_GONE_MS / 1000} s`)
       await this.sleep(RESET_POLL_MS)
     }
     this.screen = undefined

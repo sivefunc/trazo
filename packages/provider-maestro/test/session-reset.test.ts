@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TargetConfig } from '@trazo/format'
 import { parse } from 'yaml'
-import { PhoneSession, RESET_ID, RESET_SHOW_MS } from '../src/index.ts'
+import { PhoneSession, RESET_ID, RESET_POLL_MS, RESET_SHOW_MS } from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
@@ -16,6 +16,8 @@ function session(
   screens: (boolean | 'open-in')[],
   resetLink?: string,
   readMs: (read: number) => number = () => 150,
+  /** How long, in real time, a Maestro command takes: its event is kept when it ends. */
+  runMs = 0,
 ) {
   const events: string[] = []
   const logs: string[] = []
@@ -23,6 +25,7 @@ function session(
   let shown = 0
   const maestro = {
     async run(yaml: string) {
+      if (runMs && !yaml.includes('launchApp')) await new Promise((r) => setTimeout(r, runMs))
       events.push(`maestro ${JSON.stringify(parse(yaml.split('---\n')[1] ?? ''))}`)
     },
     async inspect() {
@@ -131,4 +134,19 @@ test('a read that answers past its wait counts as not seen: the reset relaunches
   await lateGone.s.relaunch({ reset: true })
   assert.equal(launched(lateGone.events), 1)
   assert.match(lateGone.logs.join('\n'), /was still on the screen after 10 s/)
+})
+
+test('a reset given up while «Open in …?» is being answered relaunches only once the answer is done', async () => {
+  // The question shows on the second look, 5 ms before the wait to show ends; answering takes 100 ms.
+  const { s, events } = session(
+    'ios',
+    [false, 'open-in', false],
+    '/test/reset',
+    (i) => (i === 0 ? RESET_SHOW_MS - 5 - RESET_POLL_MS : 0),
+    100,
+  )
+  await s.relaunch({ reset: true })
+  const answer = events.findIndex((e) => e.includes('tapOn'))
+  const launch = events.findIndex((e) => e.includes('launchApp'))
+  assert.ok(answer >= 0 && launch > answer, events.join('\n'))
 })
