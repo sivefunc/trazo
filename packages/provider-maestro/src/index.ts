@@ -551,10 +551,12 @@ export class PhoneSession implements Session {
     // The answer to «Open in …?», while Maestro runs it: a relaunch after a failed reset waits for it, as the
     // Maestro client does not queue its calls.
     let answering: Promise<unknown> | undefined
+    let givenUp = false
     const shows = async (deadline: number) => {
       const raw = await this.m.inspect()
-      // A look that came back past its wait answers nothing: the caller has given up on it (it may be relaunching).
-      if (this.now() > deadline) return false
+      // A look that came back at or past its wait, or after the reset was given up, answers nothing: the caller
+      // may be relaunching.
+      if (givenUp || this.now() >= deadline) return false
       // The app was not in front after all: iOS asks «Open in …?». Answered, the link reaches the app.
       if (platform === 'ios' && !answered && showsText(raw, OPEN_IN_QUESTION)) {
         answered = true
@@ -578,6 +580,7 @@ export class PhoneSession implements Session {
       return seen
     }
     const failed = async (why: string) => {
+      givenUp = true
       await answering?.catch(() => {})
       return why
     }

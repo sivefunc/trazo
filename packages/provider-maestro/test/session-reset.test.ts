@@ -150,3 +150,10 @@ test('a reset given up while «Open in …?» is being answered relaunches only 
   const launch = events.findIndex((e) => e.includes('launchApp'))
   assert.ok(answer >= 0 && launch > answer, events.join('\n'))
 })
+
+test('a look that answers exactly at the end of its wait answers no «Open in …?»', async () => {
+  const { s, events } = session('ios', ['open-in', false], '/test/reset', () => RESET_SHOW_MS)
+  await s.relaunch({ reset: true })
+  assert.equal(events.filter((e) => e.includes('tapOn')).length, 0, events.join('\n'))
+  assert.equal(events.filter((e) => e.includes('launchApp')).length, 1)
+})
