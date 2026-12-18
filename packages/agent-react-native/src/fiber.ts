@@ -233,7 +233,8 @@ const inside = ([x, y, w, h]: AgentNode['bounds'], px: number, py: number) =>
   px >= x && px < x + w && py >= y && py < y + h
 
 /** A React Native `Modal`: the system draws it in a window of its own, over everything else. */
-const isModal = (i: Item) => typeof i.fiber.type === 'string' && /ModalHostView/.test(i.fiber.type)
+export const isModal = (i: Item) =>
+  typeof i.fiber.type === 'string' && /ModalHostView/.test(i.fiber.type)
 
 /**
  * The item a finger at (px, py) lands on: open modals first (each in a window above the app that takes

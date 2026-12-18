@@ -6,7 +6,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TargetConfig } from '@trazo/format'
 import { parse } from 'yaml'
-import { PhoneSession, RESET_ID, RESET_POLL_MS, RESET_SHOW_MS } from '../src/index.ts'
+import {
+  PhoneSession,
+  RESET_GONE_MS,
+  RESET_ID,
+  RESET_POLL_MS,
+  RESET_SHOW_MS,
+} from '../src/index.ts'
 import type { Maestro } from '../src/mcp.ts'
 import { DevicePrep } from '../src/prep.ts'
 
@@ -156,4 +162,12 @@ test('a look that answers exactly at the end of its wait answers no Â«Open in â€
   await s.relaunch({ reset: true })
   assert.equal(events.filter((e) => e.includes('tapOn')).length, 0, events.join('\n'))
   assert.equal(events.filter((e) => e.includes('launchApp')).length, 1)
+})
+
+test('a look that comes back exactly when the wait to go ends, with the reset still up, relaunches', async () => {
+  const { s, events } = session('android', [true, true], '/test/reset', (i) =>
+    i === 0 ? 150 : RESET_GONE_MS,
+  )
+  await s.relaunch({ reset: true })
+  assert.equal(events.filter((e) => e.includes('launchApp')).length, 1, events.join('\n'))
 })

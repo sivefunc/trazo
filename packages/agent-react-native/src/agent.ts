@@ -9,6 +9,7 @@ import {
   type Fiber,
   findItems,
   isInput,
+  isModal,
   hitTest,
   inputPropsOf,
   type Item,
@@ -245,8 +246,11 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
     if (!hit || !own(hit))
       return `${name(selector)} is covered at its center by ${hit ? describe(hit) : 'nothing that takes touches'}`
     handler = pressHandlerOf(hit)
-    if (handler && disabled(handler)) return `${name(selector)} is disabled`
     landed = hit
+    // With the keyboard up a finger may only close it (below): then a disabled button is no matter.
+    if (env.keyboard() && !isInput(hit.fiber.type) && onlyClosesKeyboard(hit, handler))
+      return undefined
+    if (handler && disabled(handler)) return `${name(selector)} is disabled`
     return undefined
   })
   // With the keyboard up, a finger outside the text field, in a scroll view that keeps React Native's default
@@ -282,15 +286,20 @@ export async function tap(env: Env, selector: AgentSelector, ms: number): Promis
 function onlyClosesKeyboard(item: Item, handler: Record<string, unknown> | undefined): boolean {
   for (let i: Item | undefined = item; i; i = i.parent) {
     const t = i.fiber.type
-    if (typeof t !== 'string' || !/ScrollView$/.test(t)) continue
-    const props = (typeof i.fiber.memoizedProps === 'object' && i.fiber.memoizedProps) as Record<
-      string,
-      unknown
-    >
-    const keep = props.keyboardShouldPersistTaps
-    if (keep === 'always' || keep === true) return false
-    if (keep === 'handled') return handler === undefined
-    return true
+    if (typeof t === 'string' && /ScrollView$/.test(t)) {
+      const props = (typeof i.fiber.memoizedProps === 'object' && i.fiber.memoizedProps) as Record<
+        string,
+        unknown
+      >
+      // React Native: with its pan responder off, the scroll view lets every touch through to what it holds.
+      if (props.disableScrollViewPanResponder === true) return false
+      const keep = props.keyboardShouldPersistTaps
+      if (keep === 'always' || keep === true) return false
+      if (keep === 'handled') return handler === undefined
+      return true
+    }
+    // A modal is a window of its own: a scroll view that holds it in React's tree does not get its touches.
+    if (isModal(i)) return false
   }
   return false
 }

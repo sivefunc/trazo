@@ -739,3 +739,36 @@ test('with the keyboard up, a tap in a scroll view that keeps the default only c
   await tap(env(label()), { id: 'rotulo' }, 100)
   assert.deepEqual([pressed, dismissed], [2, 1])
 })
+
+test('the keyboard rule stops at a modal, at a scroll view that lets touches through, and passes a disabled button', async () => {
+  let pressed = 0
+  let dismissed = 0
+  const keyboardUp = {
+    keyboard: () => ({ x: 0, y: 500, width: 400, height: 300 }),
+    dismissKeyboard: () => dismissed++,
+  }
+  const inScroll = (props: Record<string, unknown>, inner: ReturnType<typeof h>) =>
+    h('RCTView', {}, [0, 0, 400, 800], h('RCTScrollView', props, [0, 0, 400, 500], inner))
+  const boton = (more: Record<string, unknown> = {}) =>
+    c({ onPress: () => pressed++, ...more }, h('RCTView', { testID: 'boton' }, [10, 100, 200, 40]))
+  // A modal held inside the scroll view: its own window, its button pressed.
+  await tap(
+    env(
+      inScroll({}, h('RCTModalHostView', { visible: true }, [0, 0, 400, 800], boton())),
+      keyboardUp,
+    ),
+    { id: 'boton' },
+    100,
+  )
+  assert.deepEqual([pressed, dismissed], [1, 0])
+  // A scroll view with its pan responder off lets the touch through.
+  await tap(
+    env(inScroll({ disableScrollViewPanResponder: true }, boton()), keyboardUp),
+    { id: 'boton' },
+    100,
+  )
+  assert.deepEqual([pressed, dismissed], [2, 0])
+  // A disabled button under the default rule: the finger only closes the keyboard.
+  await tap(env(inScroll({}, boton({ disabled: true })), keyboardUp), { id: 'boton' }, 100)
+  assert.deepEqual([pressed, dismissed], [2, 1])
+})
