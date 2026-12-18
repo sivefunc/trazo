@@ -41,6 +41,7 @@ interface RawFlow {
   environments?: string[]
   permissions?: FlowPermissions
   fontScale?: number
+  after?: 'relaunch'
   steps: Omit<Step, 'at'>[]
 }
 
@@ -92,6 +93,7 @@ export function parseFlow(
     flow.permissions = raw.permissions
     pos.permissions = positionOf(doc, lines, ['permissions'])
   }
+  if (raw.after !== undefined) flow.after = raw.after
   if (raw.fontScale !== undefined) {
     flow.fontScale = raw.fontScale
     pos.fontScale = positionOf(doc, lines, ['fontScale'])

@@ -36,6 +36,7 @@ import {
   isPhoto,
   label,
   launchApp,
+  OPEN_IN_ANSWER,
   OPEN_IN_QUESTION,
   type Piece,
   type PhonePlatform,
@@ -77,6 +78,7 @@ import {
 } from './picker.ts'
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
+import { withAgent } from './agent-session.ts'
 import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
@@ -199,7 +201,7 @@ export function maestroProvider(): Provider {
         await restore(platform, device, saved, left).catch(() => {})
         throw e
       }
-      return new PhoneSession(maestro, {
+      const phone = new PhoneSession(maestro, {
         platform,
         device: opts.device,
         appId,
@@ -215,6 +217,25 @@ export function maestroProvider(): Provider {
         prep,
         quick: opts.speed?.settle === 'quick',
       })
+      // A trial (speed spec 4): the helper inside the app's test build drives what it can.
+      // The speed profile's `drive` (or TRAZO_DRIVE, speed spec 3.1).
+      if (opts.speed?.drive !== 'agent') return phone
+      try {
+        return await withAgent(phone, {
+          platform,
+          device,
+          appId,
+          ...(target.scheme === undefined ? {} : { scheme: target.scheme }),
+          ...(target.resetLink === undefined ? {} : { resetLink: target.resetLink }),
+          keychain,
+          stillShots: opts.speed.stillShots ?? 'changed',
+          log: opts.log,
+          exec: out,
+        })
+      } catch (e) {
+        await phone.stop().catch(() => {})
+        throw e
+      }
     },
   }
 }
@@ -320,6 +341,16 @@ export const START_WAIT_MS = 5000
 export const LINK_AFTER_CLOSE_MS = 1500
 /** How often the device is asked meanwhile, in ms. */
 export const DEVICE_POLL_MS = 250
+/**
+ * `start: reset` (speed spec 3.7): how long after the reset link the app's `trazo-reset` element may take to
+ * show, and then to go once the app reloads, in ms. Not seen in time: the flow relaunches as before.
+ */
+export const RESET_SHOW_MS = 3000
+export const RESET_GONE_MS = 10000
+/** The element a test build shows while its `resetLink` runs (speed spec 3.7). */
+export const RESET_ID = 'trazo-reset'
+/** Between two reads of the screen while waiting for the reset: a read itself takes 0.1 to 0.3 s. */
+export const RESET_POLL_MS = 50
 
 /**
  * The notifications of `appId` that Android shows now: the `NotificationRecord` lines of
@@ -430,10 +461,36 @@ export class PhoneSession implements Session {
     return this.m.run(flowYaml(this.setup.appId, commands))
   }
 
-  async relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void> {
+  async relaunch(start?: {
+    permissions?: FlowPermissions
+    fontScale?: number
+    reset?: boolean
+  }): Promise<void> {
+    let wiped = false // the keychain, already, by a reset in place that did not happen
+    // The flow before passed and both start alike: the app wipes itself in place (speed spec 3.7).
+    if (
+      start?.reset &&
+      this.setup.target.resetLink !== undefined &&
+      this.setup.target.scheme !== undefined &&
+      this.textScale === undefined
+    ) {
+      const began = this.now()
+      const why = await this.resetInPlace(this.setup.target.resetLink)
+      if (why === undefined) {
+        this.setup.log(`reset in place in ${this.now() - began} ms`)
+        this.typing = false // the app's code starts again, with no keyboard up
+        this.profile = this.setup.profile
+        // The replay file still starts the flow with a relaunch: the same start, with Maestro alone.
+        this.launches.push({})
+        this.textSizes.push(undefined)
+        return
+      }
+      this.setup.log(`reset in place did not happen (${why}); relaunching`)
+      wiped = this.setup.keychain
+    }
     // `clearState` leaves the app's keychain items: an app that keeps its session there would
     // start signed in. The reset wipes the whole simulator's keychain (said at session start).
-    if (this.setup.keychain) await resetKeychain(this.setup.device)
+    if (this.setup.keychain && !wiped) await resetKeychain(this.setup.device)
     // The flow's text size before the app starts, which reads it then; a flow without one gets the
     // device's own back. Its captures go under a profile of their own (`-text150`): the same screen
     // in large text is not compared with its default size.
@@ -465,6 +522,95 @@ export class PhoneSession implements Session {
             platform === 'ios' ? contentSizeFor(scale).category : String(scale),
           ).join(' '),
     )
+  }
+
+  /**
+   * Opens the target's `resetLink` with the app in front, straight through the device (`xcrun simctl
+   * openurl`, `adb shell am start`): with the app in front iOS does not ask «Open in …?». Then reads the
+   * screen until the app's `trazo-reset` element has shown and gone, so the next screen read is the
+   * reloaded app's. Returns why not, or undefined.
+   */
+  private async resetInPlace(path: string): Promise<string | undefined> {
+    const { platform, device, appId, target } = this.setup
+    const link = `${target.scheme}://${path.replace(/^\//, '')}`
+    // As before a relaunch: the reset link wipes the app's own keychain items, this the whole simulator's.
+    if (this.setup.keychain) await resetKeychain(device)
+    try {
+      if (platform === 'ios') await this.exec('xcrun', ['simctl', 'openurl', device, link])
+      else
+        await this.exec('adb', [
+          '-s',
+          device,
+          'shell',
+          `am start -a android.intent.action.VIEW -d '${link.replaceAll("'", "'\\''")}' ${appId}`,
+        ])
+    } catch (e) {
+      return `opening ${link}: ${firstLine(e)}`
+    }
+    let answered = false
+    // The answer to «Open in …?», while Maestro runs it: a relaunch after a failed reset waits for it, as the
+    // Maestro client does not queue its calls.
+    let answering: Promise<unknown> | undefined
+    let givenUp = false
+    const shows = async (deadline: number) => {
+      const raw = await this.m.inspect()
+      // A look that came back at or past its wait, or after the reset was given up, counts as not seen in either
+      // loop and answers nothing: the caller may be relaunching.
+      if (givenUp || this.now() >= deadline) throw new Error('late')
+      // The app was not in front after all: iOS asks «Open in …?». Answered, the link reaches the app.
+      if (platform === 'ios' && !answered && showsText(raw, OPEN_IN_QUESTION)) {
+        answered = true
+        answering = this.run([OPEN_IN_ANSWER])
+        await answering
+        return false
+      }
+      return showsId(raw, RESET_ID)
+    }
+    // Each look may take only what is left of its wait: a look that would answer later counts as not seen.
+    // None starts past its wait, and one that answers past it counts as not seen either.
+    const by = async (deadline: number) => {
+      if (this.now() >= deadline) throw new Error('late')
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('late')), Math.max(deadline - this.now(), 0))
+        timer.unref()
+      })
+      const seen = await Promise.race([shows(deadline), late]).finally(() => clearTimeout(timer))
+      if (this.now() >= deadline) throw new Error('late')
+      return seen
+    }
+    const failed = async (why: string) => {
+      givenUp = true
+      await answering?.catch(() => {})
+      return why
+    }
+    const seenBy = this.now() + RESET_SHOW_MS
+    while (!(await by(seenBy).catch(() => false))) {
+      if (this.now() >= seenBy)
+        return failed(`\`${RESET_ID}\` did not show within ${RESET_SHOW_MS / 1000} s`)
+      await this.sleep(RESET_POLL_MS)
+    }
+    const goneBy = this.now() + RESET_GONE_MS
+    while (await by(goneBy).catch(() => true)) {
+      if (this.now() >= goneBy)
+        return failed(`\`${RESET_ID}\` was still on the screen after ${RESET_GONE_MS / 1000} s`)
+      await this.sleep(RESET_POLL_MS)
+    }
+    this.screen = undefined
+    return undefined
+  }
+
+  /**
+   * For a start the provider did not do itself (the helper's reset in place, speed spec 3.8): what a relaunch
+   * keeps besides starting the app, so the replay file, the profile and the keyboard state stay as with
+   * `relaunch`.
+   */
+  async launchedOutside(permissions: FlowPermissions = {}): Promise<void> {
+    this.typing = false
+    this.screen = undefined
+    this.profile = this.setup.profile
+    this.launches.push(permissions)
+    this.textSizes.push(undefined)
   }
 
   async step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult> {

@@ -292,6 +292,104 @@ setting: it holds for every run.
 - **What this can miss.** A field that shows another text once focused, or a screen that changes by itself
   within the second after the read. Erasing more than the field holds is harmless; fewer would leave text.
 
+### 3.7 Reset in place between flows
+
+Each flow starts with the app fresh: on a phone, Maestro's `launchApp` with `clearState`, which ends the process,
+wipes the app's data and starts it again (measured at a median of 4.4 s on an iOS simulator and 2.6 s on an
+Android emulator, one per flow). An app's test build can do the same from inside, without ending the process:
+
+```yaml
+speed:
+  profiles:
+    fast: { start: reset }   # relaunch (the default, and `full`) | reset
+targets:
+  mobile:
+    kind: app
+    scheme: example
+    resetLink: /test/reset   # app only; opened through the scheme
+```
+
+- The link's page shows an element with the id `trazo-reset`, then empties what the app keeps (its storage, its
+  databases and files, keychain items, notifications, caches) and reloads the app's code, landing where a fresh
+  start lands. The page must stay on the screen for about 2 s: Trazo reads the screen to see it, and a read through Maestro takes
+  up to 1 s on Android. The reloaded
+  app goes to its first page, not to the link the process started with (`+native-intent` in an Expo Router app).
+- With `start: reset`, a flow is reset in place only when it and the flow before on the same app both start
+  as the provider's default (no `permissions:`, no `fontScale`) and the flow before passed. Anything else
+  relaunches: a permission answered or a text size set stays with the process, and a failed flow may have left
+  the app anywhere.
+- `after: relaunch` on a flow makes the flow after it relaunch, also with `start: reset`: for a flow that changes what
+  the system keeps for the app, such as a permission answered in a system dialog (iOS notifications granted in a flow
+  stayed granted after the reset, and the next flow's app skipped its own invitation, 18-dic). A flow that uses it
+  inherits it.
+- The Maestro provider opens the link straight through the device (`xcrun simctl openurl`, `adb shell am start`):
+  with the app in front, iOS does not ask «Open in …?». It waits up to 3 s for `trazo-reset` to show and 10 s for
+  it to go. When it does not show (the app was not in front, the link went nowhere), the flow relaunches as
+  before and the run log says why. `resetKeychain` still wipes the simulator's keychain first.
+- The replay file keeps a `launchApp` for each flow: run by hand with Maestro alone, it starts each flow as a
+  relaunch does.
+- What the reset leaves is the app's to prove: a round with `start: reset` must give the same captures as one
+  without. A capture that differs is a finding, as in 3.1.
+
+### 3.8 Trial: a helper inside the app (`TRAZO_DRIVE=agent`)
+
+Maestro drives the app from outside: to know that a tap landed it compares screenshots, and to find a button it
+reads the whole accessibility tree. The app's own code knows both at once. A trial, not yet a config key:
+
+- `@trazo/agent-react-native` goes in a React Native app's test build only. The app's entry calls
+  `startTrazoAgent({ url: 'http://127.0.0.1:8735' })` before its first import; a build that only imports it is
+  unchanged. It reads React's committed tree through the developer-tools hook (release builds call it too),
+  measures each native view through React Native's DOM module, and answers Trazo's commands over HTTP: the app
+  asks `GET /agent/next` (held up to 20 s) and posts `POST /agent/result`, so the phone opens no port; an
+  Android emulator reaches the computer through `adb reverse`.
+- `tap` presses where a finger at the element's center lands: the element must be on top there (a covered one
+  fails, naming what covers it; under the keyboard too), and the press goes to the nearest `onPress` up from
+  there, as React Native's responder bubbles. No `onPress` (a gesture handler, a native control): the device taps
+  it through Maestro. `type` takes a field on top at its center, focuses it and hands the text, cut to its
+  `maxLength`, to the native field's `onChange`. A child outside a parent with `overflow: hidden` takes no press.
+- The tree leaves out the screens of a native stack under its top one (they stay mounted at full size) except
+  under a transparent modal, as the system's accessibility tree does. A native alert is not in React's tree: the
+  helper wraps `Alert.alert` and `Alert.prompt` to count those up, and while one is, `tree`, `tap` and `type`
+  answer `native`, so Trazo reads, taps and checks through Maestro.
+- `tree` answers once the app is idle (no request in flight, no timer under 1 s (React Native 0.88 has no `InteractionManager` in release builds),
+  the tree the same a frame apart), up to 3 s. Animations run by the native side are not seen; the screenshot is
+  still the device's.
+- With `TRAZO_DRIVE=agent` the Maestro provider wraps its session: taps, typing, waits and expectations go to
+  the helper; links, relaunches and resets, system dialogs (an id with `:` or `/`), pickers, the camera,
+  notifications, the back key and screenshots stay with Maestro. After such a native moment the screen is read
+  through Maestro until the next action the helper does. After a relaunch or reset the helper's hello (a new id
+  per start of the app's code) says it is there; without it the flow goes through Maestro alone. A start that
+  a later one replaced (a copy of the app another run left running) is answered 410 and does not take the link
+  back; it says hello again 5 s later, for a later run's server. The helper keeps a result until Trazo has it.
+  A second phone target in the same run finds the port taken and goes through Maestro alone.
+- Speed-ups measured on 17-dic (three flows, against Maestro with the same build: −17 % on the iPhone, −19 % on
+  Android), and after them: the session says `stillTree` while the helper drives, so the runner reads the screen
+  once instead of reading again to compare; a capture waits for two equal device screenshots only when a screen
+  or a modal came or went since the last capture (what the native side slides: a screen caught half way on
+  Android), else it takes one; `open:` goes straight through the device with the app in front, the helper's
+  screen confirming it arrived (Maestro looks for «Open in …?» only when it did not); every helper call and
+  every capture wait is in the run log (`agent tree 12 ms`, `still 2 shots 640 ms`).
+- With the helper, `start: reset` is confirmed by the reloaded app's hello (a new start of its code, which wipes
+  what the app keeps before anything of it runs) instead of reading the screen for `trazo-reset`; no hello within
+  10 s: the relaunch, as before.
+- What the trial does not prove: a press through `onPress` skips the native touch path (a ripple, a native
+  button's own handling), and typing into a field the app does not control leaves the field's native text empty.
+
+### 3.10 Every speed-up, its default and how to change it
+
+A profile names what it changes; the rest is as in `full`. An environment variable changes one key for one run,
+whatever the profile says (a value the key does not take is a usage error).
+
+| Key | Values (default first) | Variable | What it does | Why the default |
+| --- | --- | --- | --- | --- |
+| `shortcuts` | `never`, `once`, `always` | – | `use:` takes the flow's shortcut (3.2) | the full path is what a person does |
+| `animations` | `on`, `off` | – | device animations off (3.3) | `full` changes nothing on the device |
+| `settle` | `normal`, `quick` | – | shorter waits after a tap (3.4) | as above |
+| `start` | `relaunch`, `reset` | `TRAZO_START` | the app wiped in place between flows that start alike (3.7) | measured: −1 % of an Android round (a reset cost what a relaunch costs, 2.3 s), and it keeps what the system holds for the app (a permission answered in a flow) |
+| `drive` | `maestro`, `agent` | `TRAZO_DRIVE` | the helper in the app's test build taps and reads (3.8) | it needs the app to include the helper; with it, three flows went −38 % on an iPhone simulator and −29 % on an Android emulator, with the same captures |
+| `stillShots` | `changed`, `always` | `TRAZO_STILL_SHOTS` | with `drive: agent`, two equal screenshots only after a push or pop in a stack, a modal or the keyboard, and not after a push or modal the helper saw still for 700 ms; `always`: every capture | a tab switch is not slid by JS tabs; `always` for an app whose tabs animate |
+| `captureSave` | `background`, `inline` | `TRAZO_CAPTURE_SAVE` | a step goes on while its screenshot is written as lossless WebP; the run waits for them at its end | the encode of an iPhone screenshot took ~1 s and changes no capture; `inline` writes each before the next step |
+
 ## 4. What is measured before and after
 
 A round of all flows per platform, `full` and `fast`, same commits, same machine. Per platform: minutes, steps,

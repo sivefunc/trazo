@@ -33,7 +33,8 @@ export interface StartOptions {
    * the device's animations down in its prep, `settle: quick` shortens a tap's wait. Left out: on,
    * normal.
    */
-  speed?: Pick<SpeedProfile, 'animations' | 'settle'>
+  speed?: Pick<SpeedProfile, 'animations' | 'settle'> &
+    Partial<Pick<SpeedProfile, 'drive' | 'stillShots'>>
 }
 
 export interface Provider {
@@ -71,12 +72,29 @@ export interface Session {
    * `permissions` are the running flow's (spec 6.4), for this start only: left out, a phone app
    * gets every permission and a browser none, as before. A phone app's `fontScale` is the running
    * flow's system text size (spec 6.4), set before the app starts; left out, the device's own.
+   * `reset` (speed spec 3.7): the flow before on this session passed and both start alike, so a
+   * phone app may be wiped in place by its target's `resetLink` instead; a provider without one
+   * relaunches.
    */
-  relaunch(start?: { permissions?: FlowPermissions; fontScale?: number }): Promise<void>
+  relaunch(start?: {
+    permissions?: FlowPermissions
+    fontScale?: number
+    reset?: boolean
+  }): Promise<void>
   /** Runs `open`, `do` and `expect` of one step, with `${name}` already substituted or in `values`. */
   step(step: ResolvedStep, values: Record<string, string>): Promise<StepResult>
   screenshot(): Promise<Uint8Array> // PNG
   tree(): Promise<ElementNode>
+  /**
+   * True while `tree()` answers only once the screen is still (the app's own helper waits for it): the runner
+   * then takes the first read as settled instead of reading again to compare (speed spec 3.8).
+   */
+  readonly stillTree?: boolean
+  /**
+   * The screen as the device shows it, when `tree()` comes from inside the app (speed spec 3.8): a system
+   * question over the app is not in the app's tree. The runner asks it once before failing a step's landmarks.
+   */
+  deviceTree?(): Promise<ElementNode>
   /** For `save:`; '' when the element has no text. Throws when the element is not found. */
   read(selector: Selector): Promise<string>
   /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */

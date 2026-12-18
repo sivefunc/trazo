@@ -730,6 +730,47 @@ test('notify and tapNotification: phones only; Android needs the link; on iOS on
       configErrors("{ kind: site, url: 'http://127.0.0.1:1', notificationLink: '/n?p={payload}' }"),
       [['notification-link-kind', '`notificationLink:` is for app targets, and `t` is a site.']],
     )
+    // The reset link (speed 3.7) is a path of an app with a scheme.
+    assert.deepEqual(configErrors('{ kind: app, scheme: example, resetLink: /test/reset }'), [])
+    assert.deepEqual(configErrors('{ kind: app, resetLink: /test/reset }'), [
+      [
+        'reset-link-scheme',
+        'The reset link opens the app through its `scheme`, and `t` has none; add it.',
+      ],
+    ])
+    assert.deepEqual(configErrors('{ kind: app, scheme: example, resetLink: test/reset }'), [
+      [
+        'schema-pattern',
+        'Target `t`, `resetLink` is not valid: a `resetLink` is a path of the app, such as `/test/reset`.',
+      ],
+    ])
+    assert.deepEqual(
+      configErrors("{ kind: site, url: 'http://127.0.0.1:1', resetLink: /test/reset }"),
+      [['reset-link-kind', '`resetLink:` is for app targets, and `t` is a site.']],
+    )
+    // With environments, the target each one runs: the scheme may come from it, and a link it adds needs one.
+    const envs = (dev: string, prod: string) =>
+      configErrors(
+        `{ kind: app, resetLink: /test/reset }\nenvironments:\n  dev:\n    default: true\n    targets:\n      t: ${dev}\n  prod:\n    targets:\n      t: ${prod}`,
+      )
+    assert.deepEqual(envs('{ scheme: dev }', '{ scheme: prod }'), [])
+    assert.deepEqual(envs('{ scheme: dev }', '{ build: { ios: a.app } }'), [
+      [
+        'reset-link-scheme',
+        'The reset link opens the app through its `scheme`, and `t` has none in the environment `prod`; add it.',
+      ],
+    ])
+    assert.deepEqual(
+      configErrors(
+        '{ kind: app }\nenvironments:\n  dev:\n    default: true\n    targets:\n      t: { resetLink: /test/reset }',
+      ),
+      [
+        [
+          'reset-link-scheme',
+          'The reset link opens the app through its `scheme`, and `t` has none in the environment `dev`; add it.',
+        ],
+      ],
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -46,6 +46,42 @@ export const FULL: SpeedProfile = {
   shortcuts: 'never',
   animations: 'on',
   settle: 'normal',
+  start: 'relaunch',
+  drive: 'maestro',
+  stillShots: 'changed',
+  captureSave: 'background',
+}
+
+/**
+ * The environment variables that change a profile's key for one run, whatever the profile says (speed spec 3.1):
+ * a value outside the key's own throws.
+ */
+export const SPEED_ENV = {
+  start: { name: 'TRAZO_START', values: ['relaunch', 'reset'] },
+  drive: { name: 'TRAZO_DRIVE', values: ['maestro', 'agent'] },
+  stillShots: { name: 'TRAZO_STILL_SHOTS', values: ['changed', 'always'] },
+  captureSave: { name: 'TRAZO_CAPTURE_SAVE', values: ['background', 'inline'] },
+} as const
+
+/** The profile with the environment's overrides (`SPEED_ENV`). */
+export function withSpeedEnv(
+  profile: SpeedProfile,
+  env: Record<string, string | undefined> = process.env,
+): SpeedProfile {
+  let out = profile
+  for (const [key, { name, values }] of Object.entries(SPEED_ENV) as [
+    keyof typeof SPEED_ENV,
+    (typeof SPEED_ENV)[keyof typeof SPEED_ENV],
+  ][]) {
+    const v = env[name]
+    if (v === undefined || v === '') continue
+    if (!(values as readonly string[]).includes(v))
+      throw new Error(
+        `${name}=${v} is not a value of \`${key}\`; it takes ${values.map((x) => `\`${x}\``).join(' or ')}.`,
+      )
+    out = { ...out, [key]: v }
+  }
+  return out
 }
 
 /**
@@ -55,13 +91,13 @@ export const FULL: SpeedProfile = {
  */
 export function speedProfile(config: Config, name?: string): SpeedProfile {
   const wanted = name ?? config.speed?.default ?? FULL.name
-  if (wanted === FULL.name) return FULL
+  if (wanted === FULL.name) return withSpeedEnv(FULL)
   const profile = config.speed?.profiles[wanted]
   if (!profile)
     throw new Error(
       `There is no speed profile named \`${wanted}\`; the config has ${[FULL.name, ...Object.keys(config.speed?.profiles ?? {})].map((p) => `\`${p}\``).join(', ')}.`,
     )
-  return profile
+  return withSpeedEnv(profile)
 }
 
 /** `~/x` → the home folder's `x`; any other path as it is. */
@@ -158,7 +194,7 @@ export function loadConfig(file: string): Config {
       key === undefined ? positionOf(doc, lines, at) : keyPosition(doc, lines, at.map(String), key)
     errors.push({ file: path, ...pos, severity: 'error', code, message })
   }
-  /** `build:`, `resetKeychain:`, `screens:` and `notificationLink:` are for app targets only. */
+  /** `build:`, `resetKeychain:`, `screens:`, `notificationLink:` and `resetLink:` are for app targets only. */
   const appOnly = (
     at: string[],
     name: string,
@@ -170,6 +206,7 @@ export function loadConfig(file: string): Config {
       resetKeychain: 'keychain-kind',
       screens: 'screens-kind',
       notificationLink: 'notification-link-kind',
+      resetLink: 'reset-link-kind',
     } as const
     for (const key of Object.keys(codes) as (keyof typeof codes)[])
       if (t[key] !== undefined && kind !== 'app')
@@ -182,6 +219,27 @@ export function loadConfig(file: string): Config {
   }
   for (const [name, t] of Object.entries(raw.targets)) appOnly(['targets', name], name, t, t.kind)
   const envs = Object.entries(raw.environments ?? {})
+  // The reset link opens through the scheme, as `open:` does on a phone: checked on the target each run uses,
+  // with its environment's changes when there are environments (a run always takes one then).
+  const schemeless = new Set<string>()
+  for (const [envName, e] of envs.length > 0 ? envs : [[undefined, undefined] as const])
+    for (const [name, base] of Object.entries(raw.targets)) {
+      const over = e?.targets?.[name]
+      const t = { ...base, ...over }
+      if (base.kind !== 'app' || t.resetLink === undefined || t.scheme !== undefined) continue
+      const at =
+        over?.resetLink !== undefined && envName !== undefined
+          ? ['environments', envName, 'targets', name]
+          : ['targets', name]
+      if (schemeless.has(at.join('.'))) continue
+      schemeless.add(at.join('.'))
+      add(
+        at,
+        'resetLink',
+        'reset-link-scheme',
+        `The reset link opens the app through its \`scheme\`, and \`${name}\` has none${envName === undefined ? '' : ` in the environment \`${envName}\``}; add it.`,
+      )
+    }
   if (envs.length > 0) {
     const defaults = envs.filter(([, e]) => e.default === true)
     if (defaults.length === 0)

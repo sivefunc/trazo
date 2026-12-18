@@ -339,6 +339,11 @@ export const flowSchema = {
       additionalProperties: false,
       minProperties: 1,
     },
+    after: {
+      description:
+        '`after: relaunch` makes the flow after this one start with a relaunch: the flow changes what the system keeps for the app',
+      enum: ['relaunch'],
+    },
     fontScale: {
       description:
         "`fontScale` sets the phone's text size for the flow, as a multiple of the default 1: from 0.8 to 3.2, such as 1.5",
@@ -397,6 +402,11 @@ const targetKeys = {
     additionalProperties: false,
   },
   deepLinkGuard: { type: 'boolean' },
+  resetLink: {
+    description: 'a `resetLink` is a path of the app, such as `/test/reset`',
+    type: 'string',
+    pattern: '^/',
+  },
   notificationLink: {
     description:
       'a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`',
@@ -566,6 +576,10 @@ export const configSchema = {
               shortcuts: { enum: ['once', 'always', 'never'] },
               animations: { enum: ['on', 'off'] },
               settle: { enum: ['normal', 'quick'] },
+              start: { enum: ['relaunch', 'reset'] },
+              drive: { enum: ['maestro', 'agent'] },
+              stillShots: { enum: ['changed', 'always'] },
+              captureSave: { enum: ['background', 'inline'] },
             },
             additionalProperties: false,
           },

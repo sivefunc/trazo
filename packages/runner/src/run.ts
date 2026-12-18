@@ -93,6 +93,12 @@ export interface StoreWriter {
   dir: string
   put(bytes: Uint8Array, ext: string): string // the object's hash
   putImage(png: Uint8Array): Promise<string> // a screenshot; its name
+  /**
+   * Optional, for speed: a screenshot's name at once, its file finished in the background
+   * (`@trazo/store` keeps the PNG at once and writes the WebP later). `flushImages` waits for them.
+   */
+  keepImage?(png: Uint8Array): string
+  flushImages?(): Promise<void>
   createRun(run: {
     id: string
     started: string
@@ -219,6 +225,25 @@ export function needsCaller(flow: Flow, flows: ReadonlyMap<string, Flow>): strin
   return `\`${flow.name}\` needs ${values} from a flow that uses it; ${list.length ? `run one of those: ${list.join(', ')}` : 'no flow uses it yet'}.`
 }
 
+/**
+ * Whether the flow, or a flow it pulls in through `use:` or `from:` (at any depth), has `after: relaunch`. A flow
+ * that only uses others has no step of its own in the resolved list, so its flag is looked up here.
+ */
+export function relaunchAfter(flows: ReadonlyMap<string, Flow>, name: string): boolean {
+  const seen = new Set<string>()
+  const queue = [name]
+  for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
+    if (seen.has(n)) continue
+    seen.add(n)
+    const f = flows.get(n)
+    if (!f) continue
+    if (f.after === 'relaunch') return true
+    if (f.from) queue.push(f.from.flow)
+    for (const st of f.steps) if (st.use !== undefined) queue.push(st.use)
+  }
+  return false
+}
+
 const ARRIVAL_MS = 5000
 const SETTLE_MS = 3000
 const SETTLE_POLL_MS = 150
@@ -267,7 +292,7 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   if (opts.env !== undefined) log(`environment ${opts.env}`)
   const speed = opts.speed ?? FULL
   log(
-    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}`,
+    `speed ${speed.name}: shortcuts ${speed.shortcuts}, animations ${speed.animations}, settle ${speed.settle}, start ${speed.start}, drive ${speed.drive}, stillShots ${speed.stillShots}, captureSave ${speed.captureSave}`,
   )
   const quick = speed.settle === 'quick'
 
@@ -290,9 +315,28 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   // With `network.allow` the run always says what it blocked, also when nothing.
   if (config.network) result.blocked = { requests: 0, hosts: {} }
 
-  // Ending: the replay files, then every session and server, once, on any way out.
+  // Per app target, how the flow before that relaunched it started (`''`: as the provider's default) and
+  // whether it passed: with `start: reset`, a flow that starts alike after one that passed is reset in place
+  // (speed spec 3.7).
+  const lastStart = new Map<string, { start: string; ok: boolean }>()
+
+  // Ending: the replay files, then every session and server, once, on any way out. With a limit (a signal),
+  // each wait of the ending lasts at most that long, also one that began before the signal came.
   let ending: Promise<void> | undefined
+  let cut: number | undefined
+  let signalled = () => {}
+  const signal = new Promise<void>((r) => {
+    signalled = r
+  })
+  const bounded = async (p: Promise<unknown>) => {
+    if (cut === undefined) await Promise.race([p, signal])
+    if (cut !== undefined) await Promise.race([p, new Promise((r) => setTimeout(r, cut).unref())])
+  }
   const end = (limit?: number) => {
+    if (limit !== undefined && cut === undefined) {
+      cut = limit
+      signalled()
+    }
     ending ??= (async () => {
       for (const [name, open] of sessions) {
         if (!open.session) continue
@@ -310,14 +354,16 @@ export async function run(opts: RunOptions): Promise<RunResult> {
         } catch (e) {
           log(`replay for ${name} not written: ${message(e)}`)
         }
-        const stopped = open.session
-          .stop()
-          .catch((e: unknown) => log(`stop ${name}: ${message(e)}`))
-        await (limit === undefined
-          ? stopped
-          : Promise.race([stopped, new Promise((r) => setTimeout(r, limit).unref())]))
+        await bounded(open.session.stop().catch((e: unknown) => log(`stop ${name}: ${message(e)}`)))
       }
-      await servers.stop()
+      await servers.stop().catch((e: unknown) => log(`servers not stopped: ${message(e)}`))
+      // The screenshots' WebP still being written: the step rows already name them, and each is
+      // on disk as its PNG until then, so a cut here loses nothing. A PNG left behind is only bigger.
+      const images = store.flushImages?.()
+      if (images)
+        await bounded(
+          images.catch((e: unknown) => log(`screenshots not all made WebP: ${message(e)}`)),
+        )
     })()
     return ending
   }
@@ -414,7 +460,12 @@ export async function run(opts: RunOptions): Promise<RunResult> {
           configDir: config.dir,
           physical: config.devices?.physical ?? 'allow',
           ...(config.network ? { network: config.network } : {}),
-          speed: { animations: speed.animations, settle: speed.settle },
+          speed: {
+            animations: speed.animations,
+            settle: speed.settle,
+            drive: speed.drive,
+            stillShots: speed.stillShots,
+          },
         }
         open.session = await provider.start(
           target,
@@ -557,7 +608,19 @@ export async function run(opts: RunOptions): Promise<RunResult> {
               if (!relaunched.has(target.name)) {
                 relaunched.add(target.name)
                 last.delete(target.name)
-                await session.relaunch(target.kind === 'app' ? start : undefined)
+                // Only a flow with no start of its own: a permission answered or a text size set by the flow
+                // before stays with the process, so a different start needs the relaunch.
+                const before = lastStart.get(target.name)
+                const reset =
+                  target.kind === 'app' &&
+                  speed.start === 'reset' &&
+                  start === undefined &&
+                  before?.start === '' &&
+                  before.ok
+                lastStart.set(target.name, { start: start ? JSON.stringify(start) : '', ok: false })
+                await session.relaunch(
+                  target.kind !== 'app' ? undefined : reset ? { reset: true } : start,
+                )
                 open.ran.push([])
               }
               // The replay file never sees a secret: the step as it ran, its secrets hidden.
@@ -667,7 +730,10 @@ export async function run(opts: RunOptions): Promise<RunResult> {
                 reading = false
                 if (capture) {
                   const png = await session.screenshot()
-                  record.image = await store.putImage(png)
+                  record.image =
+                    store.keepImage && speed.captureSave === 'background'
+                      ? store.keepImage(png)
+                      : await store.putImage(png)
                   // Masks are kept in image pixels, scaled from the tree's units.
                   if (filled.mask?.length)
                     record.masks = maskRects(tree, imageSize(png)?.[0] ?? 0, filled.mask)
@@ -745,6 +811,15 @@ export async function run(opts: RunOptions): Promise<RunResult> {
       }
 
       const flowResult: 'ok' | 'failed' = failed ? 'failed' : 'ok'
+      // The next flow may reset in place only the apps this one started and passed with, and not after a flow
+      // (or one it uses) that changes what the system keeps for the app (`after: relaunch`).
+      const leavesSystem =
+        relaunchAfter(flows, name) ||
+        [...new Set(steps.map((s) => s.flow))].some((f) => flows.get(f)?.after === 'relaunch')
+      for (const name of relaunched) {
+        const s = lastStart.get(name)
+        if (s) s.ok = !failed && !leavesSystem
+      }
       check()
       store.finishFlowRun(flowRunId, flowResult)
       flowRunNow = undefined
@@ -797,6 +872,12 @@ async function arrival(
     const missing = landmarks.find((l) => !findBy(tree, l))
     if (changed && missing === undefined) return tree
     if (Date.now() > until) {
+      // From inside the app a system question over it is not seen: when a landmark is missing, the device looks
+      // once, and it counts only with all of them; a screen read another way differs in text, so it proves no change.
+      if (session.deviceTree && missing !== undefined) {
+        const seen = await session.deviceTree()
+        if (landmarks.every((l) => findBy(seen, l))) return seen
+      }
       if (!changed)
         fail('The screen did not change after this step; a tap may have landed on something else.')
       else if (missing !== undefined)
@@ -827,6 +908,8 @@ async function settle(
   log: (line: string) => void,
   quick = false,
 ): Promise<ElementNode> {
+  // The session's own read already waited for a still screen.
+  if (session.stillTree) return first
   const until = Date.now() + waitMs
   let tree = first
   let shape = JSON.stringify(tree)

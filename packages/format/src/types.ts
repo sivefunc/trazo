@@ -157,6 +157,12 @@ export interface Flow {
    * `trazo run` sets it, as `permissions`; the next flow has the device's own size again. Phones only.
    */
   fontScale?: number
+  /**
+   * `relaunch`: the flow after this one starts with a relaunch, also with `start: reset` (speed spec 3.7). For a
+   * flow that changes what the system keeps for the app (a permission answered in a system dialog), which a reset
+   * in place cannot undo. A flow that uses it (`use:`, `from:`) inherits it.
+   */
+  after?: 'relaunch'
   steps: Step[]
   file: string
   hash: string // sha256 of the file's bytes
@@ -190,6 +196,12 @@ export interface TargetConfig {
    * the payload in base64url; the link opens through the target's `scheme`.
    */
   notificationLink?: string
+  /**
+   * App only, for `start: reset` (speed spec 3.7): a link of a test build of the app, such as
+   * `/test/reset`, that shows an element with the id `trazo-reset`, then wipes what the app keeps and
+   * reloads it, landing where a fresh start lands. Opened through the target's `scheme`.
+   */
+  resetLink?: string
 }
 
 /** A value an environment gives to every flow: text, or read from an environment variable (a secret). */
@@ -245,6 +257,10 @@ export interface SpeedProfile {
   shortcuts: 'once' | 'always' | 'never' // when a `use:` takes its flow's shortcut (3.2)
   animations: 'on' | 'off' // off: the device prep turns animations down (3.3)
   settle: 'normal' | 'quick' // quick: shorter waits after a tap (3.4)
+  start: 'relaunch' | 'reset' // reset: between flows that start alike, the app's `resetLink` (3.7)
+  drive: 'maestro' | 'agent' // phones: agent = the helper inside the app's test build taps and reads (3.8)
+  stillShots: 'changed' | 'always' // agent: two equal screenshots only after a push, a modal or the keyboard (3.8)
+  captureSave: 'background' | 'inline' // background: a step goes on while its screenshot is written as WebP (3.10)
 }
 
 export interface Config {

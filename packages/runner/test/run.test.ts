@@ -6,12 +6,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { applyEnvironment, loadConfig, loadFlows, type ResolvedStep } from '@trazo/format'
+import {
+  applyEnvironment,
+  type Flow,
+  loadConfig,
+  loadFlows,
+  type ResolvedStep,
+} from '@trazo/format'
 import type { ElementNode, Provider, Session } from '@trazo/provider-api'
 import {
   allowedOn,
   type FlowOutcome,
   phoneTextOnly,
+  relaunchAfter,
   run,
   type StepRecord,
   type StoreWriter,
@@ -201,6 +208,33 @@ test('arrival: a landmark that is not on the screen fails the step', async () =>
   assert.deepEqual(brief(steps), [
     '1 start ok',
     '2 form failed: Landed on the wrong screen: "Sign in" is missing.',
+  ])
+})
+
+test('arrival: a landmark the app cannot see (a system question) passes when the device shows it', async () => {
+  const config = project({
+    f: [step('form', "    landmarks: ['Don’t Allow']\n"), step('done')],
+  })
+  const { store, steps } = fakeStore()
+  const providers = fakeProvider({ 'f:3': 'stay' })
+  const started = await providers.playwright.start({} as never)
+  const seen: ElementNode = {
+    role: 'group',
+    bounds: [0, 0, 100, 100],
+    children: [{ role: 'button', text: 'Don’t Allow', bounds: [0, 0, 50, 10], children: [] }],
+  }
+  let looks = 0
+  started.deviceTree = async () => {
+    looks++
+    return seen
+  }
+  await run({ ...quick, config, flows: ['f'], providers, store })
+  assert.equal(looks, 1, 'only for the step with landmarks')
+  assert.deepEqual(brief(steps), [
+    '1 start ok',
+    '2 form ok',
+    // No landmarks: the device's screen proves nothing, so an unchanged screen still fails.
+    '3 done failed: The screen did not change after this step; a tap may have landed on something else.',
   ])
 })
 
@@ -396,7 +430,16 @@ test('settle: quick still keeps two reads a pause apart when a read is instant (
     flows: ['f'],
     providers: fakeProvider({ 'f:2': 'loads' }),
     store,
-    speed: { name: 'fast', shortcuts: 'once', animations: 'off', settle: 'quick' },
+    speed: {
+      name: 'fast',
+      shortcuts: 'once',
+      animations: 'off',
+      settle: 'quick',
+      start: 'relaunch',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
+    },
   })
   assert.equal(r.result, 'ok')
   const settled = JSON.parse(new TextDecoder().decode(puts.at(-1))) as ElementNode
@@ -743,6 +786,10 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
     shortcuts: 'once',
     animations: 'off',
     settle: 'quick',
+    start: 'relaunch',
+    drive: 'maestro',
+    stillShots: 'changed',
+    captureSave: 'background',
   } as const
   const r = await run({
     ...quick,
@@ -763,11 +810,16 @@ test('shortcuts once: the run signs in in full once, then through the shortcut; 
   )
   assert.deepEqual(r.speed, speedProfile)
   assert.equal(speed, 'fast')
-  assert.deepEqual(given, { animations: 'off', settle: 'quick' })
+  assert.deepEqual(given, {
+    animations: 'off',
+    settle: 'quick',
+    drive: 'maestro',
+    stillShots: 'changed',
+  })
   const log = readFileSync(join(r.runDir, 'run.log'), 'utf8')
   assert.match(
     log.split('\n')[0] ?? '',
-    /speed fast: shortcuts once, animations off, settle quick$/,
+    /speed fast: shortcuts once, animations off, settle quick, start relaunch, drive maestro, stillShots changed, captureSave background$/,
   )
   assert.match(log, /use: sign-in in full \(the first in this run; later ones take sign-in-quick\)/)
   assert.equal(
@@ -850,6 +902,111 @@ test('the permissions of a flow go to its own relaunch only; the next flow start
       'flow denied: permissions camera deny, location unset',
       'flow denied: permissions camera deny, location unset',
     ],
+  )
+})
+
+// Silent if wrong: a flow reset in place after one that failed, or after one that changed what the process
+// keeps (a permission, a text size), would start from that flow's leftovers.
+// Silent if wrong: a reset in place after a flow that granted a permission in a system dialog starts the next
+// flow with the permission granted.
+test('after: relaunch makes the next flow relaunch, also with start: reset', async () => {
+  const config = project(
+    { a: [step('form')], grants: [step('form')], b: [step('form')], c: [step('form')] },
+    {
+      grants: 'after: relaunch\n',
+    },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  await run({
+    ...quick,
+    config,
+    flows: ['a', 'grants', 'b', 'c'],
+    providers: fakeProvider({}, calls),
+    store,
+    speed: {
+      name: 'fast',
+      shortcuts: 'never',
+      animations: 'on',
+      settle: 'normal',
+      start: 'reset',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
+    },
+  })
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    ['relaunch null', 'relaunch {"reset":true}', 'relaunch null', 'relaunch {"reset":true}'],
+  )
+})
+
+// Silent if wrong: a flow marked `after: relaunch` made only of `use:` steps owns no resolved step, and the next flow
+// would be reset in place with what the used flows left in the system.
+test('after: relaunch holds on a flow of use: steps only, and through from: and use: at any depth', () => {
+  const f = (name: string, more: Partial<Flow>) =>
+    [name, { name, title: name, steps: [], ...more } as unknown as Flow] as const
+  const flows = new Map([
+    f('grants', { steps: [{ on: 'mobile' }] as Flow['steps'] }),
+    f('wrapper', { after: 'relaunch', steps: [{ use: 'grants' }] as Flow['steps'] }),
+    f('outer', { steps: [{ use: 'wrapper' }] as Flow['steps'] }),
+    f('later', { from: { flow: 'outer', screen: 'x' } } as Partial<Flow>),
+  ])
+  assert.equal(relaunchAfter(flows, 'wrapper'), true)
+  assert.equal(relaunchAfter(flows, 'outer'), true)
+  assert.equal(relaunchAfter(flows, 'later'), true)
+  assert.equal(relaunchAfter(flows, 'grants'), false)
+})
+
+test('start: reset replaces the relaunch only after a passing flow, and only between flows that start alike', async () => {
+  const config = project(
+    {
+      a: [step('form')],
+      b: [step('form')],
+      denied: [step('form')],
+      c: [step('form')],
+      d: [step('form')],
+    },
+    { denied: 'permissions: { camera: deny }\n' },
+  )
+  const { store } = fakeStore()
+  const calls: string[] = []
+  const r = await run({
+    ...quick,
+    config,
+    flows: ['a', 'b', 'denied', 'c', 'd', 'a', 'b'],
+    providers: fakeProvider({ 'd:1': 'fail' }, calls),
+    store,
+    speed: {
+      name: 'fast',
+      shortcuts: 'never',
+      animations: 'on',
+      settle: 'normal',
+      start: 'reset',
+      drive: 'maestro',
+      stillShots: 'changed',
+      captureSave: 'background',
+    },
+  })
+  assert.equal(r.result, 'failed')
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    [
+      'relaunch null', // a: the session's first flow
+      'relaunch {"reset":true}', // b after a
+      'relaunch {"permissions":{"camera":"deny"}}', // denied: a start of its own
+      'relaunch null', // c after denied
+      'relaunch {"reset":true}', // d after c
+      'relaunch null', // a after d, which failed
+      'relaunch {"reset":true}', // b after a
+    ],
+  )
+  // Without `start: reset` every flow relaunches, as before.
+  calls.length = 0
+  await run({ ...quick, config, flows: ['a', 'b'], providers: fakeProvider({}, calls), store })
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('relaunch')),
+    ['relaunch null', 'relaunch null'],
   )
 })
 

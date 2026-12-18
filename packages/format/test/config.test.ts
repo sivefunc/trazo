@@ -9,6 +9,7 @@ import {
   type Diagnostic,
   expandVars,
   FULL,
+  withSpeedEnv,
   loadConfig,
   selectEnvironment,
   speedProfile,
@@ -458,6 +459,10 @@ test('speed profiles: what a profile leaves out is as in `full`; the run picks o
     shortcuts: 'once',
     animations: 'off',
     settle: 'normal',
+    start: 'relaunch',
+    drive: 'maestro',
+    stillShots: 'changed',
+    captureSave: 'background',
   })
   assert.deepEqual(speedProfile(config, 'full'), FULL)
   assert.throws(
@@ -478,4 +483,17 @@ test('speed: `full` cannot be redefined, `default` must name a profile, values a
   assert.equal(bad.length, 1)
   assert.match(bad[0] ?? '', /^5 /)
   assert.match(bad[0] ?? '', /shortcuts/)
+})
+
+test('speed: an environment variable changes a key for one run; a value the key does not take throws', () => {
+  const p = { ...FULL, name: 'fast', drive: 'maestro' as const }
+  assert.equal(withSpeedEnv(p, { TRAZO_DRIVE: 'agent' }).drive, 'agent')
+  assert.equal(withSpeedEnv(p, { TRAZO_STILL_SHOTS: 'always' }).stillShots, 'always')
+  assert.equal(withSpeedEnv(p, { TRAZO_CAPTURE_SAVE: 'inline' }).captureSave, 'inline')
+  assert.equal(withSpeedEnv(p, { TRAZO_START: 'reset' }).start, 'reset')
+  assert.deepEqual(withSpeedEnv(p, {}), p)
+  assert.throws(
+    () => withSpeedEnv(p, { TRAZO_DRIVE: 'detox' }),
+    /TRAZO_DRIVE=detox is not a value of `drive`; it takes `maestro` or `agent`\./,
+  )
 })
