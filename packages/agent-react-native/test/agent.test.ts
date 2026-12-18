@@ -253,6 +253,21 @@ test("type leaves the text through the native field's onChange, after focusing i
   assert.equal(heard.length, 1)
   assert.equal((heard[0] as { nativeEvent: { text: string } }).nativeEvent.text, 'Lucía Ensayo')
   await assert.rejects(type(env(root), 'otro', 'x', 100), /"otro" is not on the screen/)
+  // Boxes over a hidden field: not a field, so the device taps them and types, at once.
+  const boxes = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h('RCTView', { testID: 'pin-casillas' }, [0, 100, 400, 60]),
+    h('RCTSinglelineTextInputView', { testID: 'pin', onChange: () => {} }, [0, 0, 1, 1]),
+  )
+  const e = env(boxes)
+  const at = e.clock()
+  await assert.rejects(
+    type(e, { id: 'pin-casillas' }, '1234', 5000),
+    (x: unknown) => x instanceof AgentError && x.native && /is not a text field/.test(x.message),
+  )
+  assert.equal(e.clock(), at, 'no wait')
 })
 
 test('idle waits for requests, short timers and a still tree; after its time it says what kept it busy', async () => {

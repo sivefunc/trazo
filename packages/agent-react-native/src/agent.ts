@@ -8,6 +8,7 @@ import {
   disabled,
   type Fiber,
   findItems,
+  isInput,
   hitTest,
   inputPropsOf,
   type Item,
@@ -249,6 +250,14 @@ export async function type(
   ms: number,
 ): Promise<void> {
   noAlert(env)
+  // What it names is on the screen but holds no field of its own (boxes over a hidden field, say): the device
+  // taps it and types into what that focuses, as a person would.
+  const named = findItems(screen(env), selector, env.window())
+  if (named.length > 0 && !named.some((i) => isInput(i.fiber.type)))
+    throw new AgentError(
+      `${name(selector)} is not a text field; the device types into what it focuses.`,
+      true,
+    )
   let props: Record<string, unknown> | undefined
   const { item } = await look(env, selector, ms, (item, root) => {
     props = inputPropsOf(item)

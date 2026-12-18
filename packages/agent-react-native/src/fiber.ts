@@ -86,7 +86,7 @@ function seenScreens(stack: Item): void {
 
 const isText = (type: unknown) =>
   typeof type === 'string' && /Text/.test(type) && !/TextInput/.test(type)
-const isInput = (type: unknown) => typeof type === 'string' && /TextInput/.test(type)
+export const isInput = (type: unknown) => typeof type === 'string' && /TextInput/.test(type)
 
 /** Every string a fiber's subtree shows, in order. */
 function textsOf(f: Fiber | null, out: string[]): string[] {
