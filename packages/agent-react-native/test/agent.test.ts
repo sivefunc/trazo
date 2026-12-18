@@ -841,3 +841,21 @@ test('settling stops at once when the app is not in front (a system dialog pause
   assert.ok(frames <= 2, `frames: ${frames}`)
   assert.equal(e.clock(), before)
 })
+
+test('a text field is marked as one in the tree, whatever its accessibility role', () => {
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    h(
+      'RCTSinglelineTextInputView',
+      { testID: 'buscar', accessibilityRole: 'search' },
+      [0, 0, 400, 50],
+    ),
+    h('RCTView', { testID: 'caja' }, [0, 60, 400, 50]),
+  )
+  const kids = screen(env(root)).node.children[0]?.children ?? []
+  assert.equal(kids[0]?.role, 'search')
+  assert.equal(kids[0]?.input, true)
+  assert.equal(kids[1]?.input, undefined)
+})

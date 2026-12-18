@@ -412,7 +412,9 @@ export async function run(env: Env, c: AgentCommand): Promise<unknown> {
         // A finger on the field brings the keyboard up before the text goes in; from code it comes a moment later,
         // and the next press then lands while it slides in. Wait for it, as typing by hand would.
         const until = env.now() + KEYBOARD_WAIT_MS
-        while (!env.keyboard() && !env.keyboardMoving?.() && env.now() < until) await env.frame()
+        // Not once the app left the front (a system screen over it): on Android a paused app gets no frame.
+        while (!env.keyboard() && !env.keyboardMoving?.() && !env.away?.() && env.now() < until)
+          await env.frame()
       }
       // As Maestro after each command: the app settles before the next action looks at it.
       const { busy, waited } = await settled(env, ACTION_SETTLE_MS, ACTION_QUIET_FRAMES)

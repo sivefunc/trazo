@@ -123,10 +123,14 @@ const idsOf = (n: AgentNode): string => {
   return out.join(' ')
 }
 
+/** The helper's node each element came from: what the element does not carry (a text field's mark). */
+const fromHelper = new WeakMap<ElementNode, AgentNode>()
+
 function toElement(n: AgentNode): ElementNode {
   const e: ElementNode = { role: n.role, bounds: n.bounds, children: n.children.map(toElement) }
   if (n.id !== undefined) e.id = n.id
   if (n.text !== undefined) e.text = n.text
+  fromHelper.set(e, n)
   return e
 }
 
@@ -303,7 +307,8 @@ export class AgentSession implements Session {
     try {
       const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
       const n = find(toElement(r.tree), selector)
-      return n !== undefined && /TextInput/.test(n.role)
+      // The helper marks a text field whatever its accessibility role; a helper from before the mark, by its role.
+      return n !== undefined && (fromHelper.get(n)?.input === true || /TextInput/.test(n.role))
     } catch {
       return false
     }

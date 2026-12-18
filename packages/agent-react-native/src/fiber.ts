@@ -137,6 +137,7 @@ export function build(
         bounds: r ? [r.x, r.y, r.width, r.height] : [0, 0, 0, 0],
         children: [],
       }
+      if (isInput(f.type)) node.input = true
       const id = str(props.testID)
       if (id) node.id = id
       // A screen's route key (react-native-screens): two screens in the same place are told apart.
