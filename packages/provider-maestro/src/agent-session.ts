@@ -301,14 +301,22 @@ export class AgentSession implements Session {
   private absent = false
   private absentBoot: string | undefined
 
-  /** Whether the selector names a text field in the app's tree now (a read with no wait). */
-  private async isTextField(selector: Selector): Promise<boolean> {
+  /**
+   * Whether the selector names a text field in the app's tree, waiting for it as the helper's own lookup does
+   * (`ms`): a field that shows up later still gets the finger's tap before its text.
+   */
+  private async isTextField(selector: Selector, ms: number): Promise<boolean> {
     if (!this.live) return false
+    const end = Date.now() + ms
     try {
-      const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
-      const n = find(toElement(r.tree), selector)
-      // The helper marks a text field whatever its accessibility role; a helper from before the mark, by its role.
-      return n !== undefined && (fromHelper.get(n)?.input === true || /TextInput/.test(n.role))
+      for (;;) {
+        const r = (await this.send({ cmd: 'tree' }, 0, 2000)) as { tree: AgentNode }
+        const n = find(toElement(r.tree), selector)
+        // The helper marks a text field whatever its accessibility role; a helper from before the mark, by its role.
+        if (n !== undefined) return fromHelper.get(n)?.input === true || /TextInput/.test(n.role)
+        if (Date.now() >= end) return false
+        await new Promise((r) => setTimeout(r, 100))
+      }
     } catch {
       return false
     }
@@ -351,7 +359,11 @@ export class AgentSession implements Session {
         // scroll views lifted the screen 7 px less (where the caret went differed), and Android's keyboard did not
         // come up at all; the text then goes in through the helper.
         // Only a real text field: boxes over a hidden one (a PIN) go to the device whole, as Maestro types them.
-        if (typeof a === 'object' && 'type' in a && (await this.isTextField(a.type.into))) {
+        if (
+          typeof a === 'object' &&
+          'type' in a &&
+          (await this.isTextField(a.type.into, this.native ? AFTER_NATIVE_LOOK_MS : LOOK_MS))
+        ) {
           const { open: _o, expect: _e, ...rest } = step
           if (helperActed) await this.stillBeforeTheDevice()
           const r = await this.phone.step({ ...rest, do: [{ tap: a.type.into }] }, values)
