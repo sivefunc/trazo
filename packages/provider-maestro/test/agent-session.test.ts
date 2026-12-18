@@ -605,6 +605,10 @@ test('two shots only where the native side slides: a push or pop in a stack, a m
   assert.equal(needsStillShots(chats, typing, 5000), true, 'the keyboard')
   assert.equal(needsStillShots(undefined, chats, 5000), true, 'nothing captured yet')
   assert.equal(needsStillShots(chats, chats, undefined), false, 'the same')
+  // A photo that came on the same screen may still be decoding: two shots, however still the tree is.
+  const photo = shapeOf(tabs('chats', 'lista', [node('ViewManagerAdapter_ExpoImage', undefined)]))
+  assert.equal(needsStillShots(chats, photo, 5000), true, 'a new image')
+  assert.equal(needsStillShots(photo, photo, undefined), false, 'the same image')
 })
 
 // Silent if wrong: an expectation passes on a value Maestro would refuse, quotes a screen that is kept nowhere,

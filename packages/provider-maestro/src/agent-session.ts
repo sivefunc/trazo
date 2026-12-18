@@ -46,12 +46,15 @@ export interface Shape {
   stacks: Record<string, string> // stack key → its top screen's key
   modals: string // the open modals, where they are
   keyboard: string
+  images?: string // the images on the screen, where they are: one that is new may still be decoding (native)
 }
 
 export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
   const stacks: Record<string, string> = {}
   const modals: string[] = []
+  const images: string[] = []
   const walk = (x: AgentNode) => {
+    if (/Image/.test(x.role)) images.push(`${x.id ?? ''}@${x.bounds.map(Math.round).join(',')}`)
     if (x.role === 'RNSScreenStack') {
       const screens = x.children.filter((c) => /Screen/.test(c.role))
       const top = screens.at(-1)
@@ -68,6 +71,7 @@ export function shapeOf(n: AgentNode, keyboard?: number[] | null): Shape {
     stacks,
     modals: modals.join(' '),
     keyboard: keyboard ? keyboard.map(Math.round).join(',') : '',
+    images: images.join(' '),
   }
 }
 
@@ -100,6 +104,8 @@ export function needsStillShots(
   now: Shape | undefined,
   stillMs: number | undefined,
 ): boolean {
+  // An image that is new since the last capture may still be decoding, natively, however still the tree is.
+  if (before && now && (before.images ?? '') !== (now.images ?? '')) return true
   if (!mayMove(before, now)) return false
   if (!before || !now || before.keyboard !== now.keyboard) return true
   return stillMs === undefined || stillMs < SLIDE_MS
