@@ -2,16 +2,17 @@
   "name": "trazo-example-mobile",
   "version": "1.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
     "check": "tsc --noEmit",
-    "build:ios": "export LANG=en_US.UTF-8 && expo prebuild -p ios && xcodebuild -workspace ios/TrazoExample.xcworkspace -scheme TrazoExample -configuration Release -sdk iphonesimulator -derivedDataPath ios/DerivedData -quiet",
-    "build:android": "expo prebuild -p android && cd android && ./gradlew assembleRelease -q"
+    "build:ios": "export LANG=en_US.UTF-8 EXPO_PUBLIC_TRAZO_HELPER=1 && expo prebuild -p ios && xcodebuild -workspace ios/TrazoExample.xcworkspace -scheme TrazoExample -configuration Release -sdk iphonesimulator -derivedDataPath ios/DerivedData -quiet",
+    "build:android": "export EXPO_PUBLIC_TRAZO_HELPER=1 && expo prebuild -p android && cd android && ./gradlew assembleRelease -q"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",
+    "@trazo/agent-react-native": "workspace:*",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.22",

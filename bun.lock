@@ -21,6 +21,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@expo/metro-runtime": "~58.0.18",
+        "@trazo/agent-react-native": "workspace:*",
         "expo": "~58.1.1",
         "expo-constants": "~58.0.16",
         "expo-dev-client": "~58.0.22",
