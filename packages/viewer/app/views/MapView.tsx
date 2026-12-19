@@ -794,8 +794,22 @@ function MapInner() {
     }
   }
   const nAnchors = anchors().length
-  // the routes no flow reached: last in the list and folded, so the flows come first
-  const [unvOpen, setUnvOpen] = useState(false)
+  // the routes no flow reached: last in the list, folded until the viewer opens them (kept in this browser)
+  const [unvOpen, setUnvOpen] = useState(() => {
+    try {
+      return localStorage.getItem('trazo-map-unvisited') === 'open'
+    } catch {
+      return false /* storage blocked */
+    }
+  })
+  const toggleUnv = () => {
+    setUnvOpen(!unvOpen)
+    try {
+      localStorage.setItem('trazo-map-unvisited', unvOpen ? 'closed' : 'open')
+    } catch {
+      /* storage blocked */
+    }
+  }
 
   return (
     <div className="mapv">
@@ -903,7 +917,7 @@ function MapInner() {
                 type="button"
                 className="cath"
                 aria-expanded={unvOpen}
-                onClick={() => setUnvOpen(!unvOpen)}
+                onClick={toggleUnv}
                 title="Listed routes no flow reached"
               >
                 <span className="fold" aria-hidden="true">
