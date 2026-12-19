@@ -292,7 +292,7 @@ export interface Config {
    * writes a picture of the map and the link preview tags that point at it (an absolute address).
    */
   publishUrl?: string
-  /** The viewer's first view when its address names none; default `overview`. */
+  /** The viewer's first view when its address names none; default `overview`. `map` is the whole map. */
   startView?: View
   /** The config's `speed:`: its profiles (never `full`, which is built in) and the default. */
   speed?: { default: string; profiles: Record<string, SpeedProfile> }

@@ -22,6 +22,8 @@ export interface AppState {
   drawer: boolean
   /* the map shows the picked flow as a strip; "whole map" shows every screen */
   mapWhole: boolean
+  /* the whole map opens fitted to every screen, not to its first change (`#map?whole&all`, the link preview) */
+  mapAll: boolean
   /* screen */
   screen: string
   mode: DiffMode

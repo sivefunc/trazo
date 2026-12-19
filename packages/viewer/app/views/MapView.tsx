@@ -530,7 +530,7 @@ function MapInner() {
     })
   }, [scene, ready, cmp, dir, st])
 
-  const pendingFit = useRef<Fit | null>(whole ? 'first' : 'all')
+  const pendingFit = useRef<Fit | null>(whole && !s.mapAll ? 'first' : 'all')
   const [fitTick, bump] = useReducer((x: number) => x + 1, 0)
   /* a fit is asked for or still moving the view: the page says it is busy (`data-busy`), so
      `trazo shot` does not picture the canvas before the nodes are in view */
@@ -1100,8 +1100,8 @@ function MapInner() {
                 setHookCard(null)
               }}
             >
-              {/* the flow strips fit the canvas whole, so the minimap would only cover screens; keep it for the whole map */}
-              {whole && (
+              {/* the flow strips fit the canvas whole, so the minimap would only cover screens; keep it for the whole map, unless it is fitted whole already (the link preview) */}
+              {whole && !s.mapAll && (
                 <MiniMap
                   pannable
                   zoomable

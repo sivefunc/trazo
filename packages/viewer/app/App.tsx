@@ -104,6 +104,7 @@ function initial(): AppState {
     dir: loadDir(),
     drawer: false,
     mapWhole: false,
+    mapAll: false,
     screen: CHANGES.at(-1)?.screen ?? M.screens[0]?.key ?? '',
     mode: 'highlight',
     fade: 50,
@@ -119,16 +120,20 @@ function initial(): AppState {
 
 /**
  * The view the address names: `#map`, and for a picture of one view (`trazo shot`) a few options
- * after `?`: `#map?whole`, `#map?flow=<flow>`, `#screen?screen=<target/screen>`.
+ * after `?`: `#map?whole` (`&all`: fitted to every screen), `#map?flow=<flow>`, `#screen?screen=<target/screen>`.
  */
 function fromAddress(): Partial<AppState> {
   const [name = '', query = ''] = location.hash.slice(1).split('?')
-  const view = VIEWS.includes(name as View) ? (name as View) : (M.start ?? 'overview')
+  const named = VIEWS.includes(name as View)
+  const view = named ? (name as View) : (M.start ?? 'overview')
   const q = new URLSearchParams(query)
   const out: Partial<AppState> = { view }
+  // The config's `startView: map` opens the whole map: a flow strip shows one flow, which can be empty.
+  if (!named && view === 'map') out.mapWhole = true
   const flow = q.get('flow')
   if (flow && FLOWS.some((f) => f.id === flow)) out.flow = flow
   if (q.has('whole')) out.mapWhole = true
+  if (q.has('all')) out.mapAll = true
   const screen = q.get('screen')
   if (screen && SC[screen]) out.screen = screen
   return out

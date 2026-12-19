@@ -30,8 +30,8 @@ trazo serve [--port 4300]
 ```
 
 Open http://127.0.0.1:4300/. The viewer opens on the overview, or on the view the config's
-`startView:` names (`map`, `review`, `flows`, `runs` or `agent`), here and in an export; an address
-with a view after `#` opens that one. The server listens on `127.0.0.1` only, answers only requests addressed
+`startView:` names (`map`, `review`, `flows`, `runs` or `agent`), here and in an export; `map` opens
+the whole map. An address with a view after `#` opens that one. The server listens on `127.0.0.1` only, answers only requests addressed
 to `127.0.0.1` or `localhost` (so a page on another site that points its name at this machine gets
 nothing), and takes writes only from its own page. Runs made while it is up, and labels written with
 `trazo label`, show when the page is reloaded: each time the page asks for the model, `serve`
@@ -191,8 +191,8 @@ publishUrl: https://example.org/trazo/ # at the top, or in an environment, whose
 ```
 
 With it, `publish` opens the export it just wrote in headless Chromium (served from the folder, so
-the picture shows only what the export holds, redacted and cut) and saves the whole map at
-1200 × 630 as `preview.jpg`, the size these cards use. Without it the card has text and no
+the picture shows only what the export holds, redacted and cut) and saves the whole map, fitted to
+every screen, at 1200 × 630 as `preview.jpg`, the size these cards use. Without it the card has text and no
 picture. Chat apps keep a card for a while: a new export may take days to show in a link already
 shared.
 
@@ -265,8 +265,8 @@ It starts the viewer on a free port, read-only, opens the view in headless Chrom
 (1280 by default, 800 px high), waits until the page says it is ready (`data-ready` on `<html>`,
 once the map is laid out and fitted to the window, and the images in sight have loaded), writes the PNG and stops both. The
 picture stays on the machine: nothing is uploaded. The view is what the address shows after `#`
-(`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole`,
-`map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The picture has the published look: no Accept or
+(`overview`, `map`, `review`, `screen`, `flows`, `runs`, `agent`), with `map?whole` (`map?whole&all`: fitted to
+every screen, as the link preview is), `map?flow=<flow>` or `screen?screen=<target/screen>` to pick what it shows. The picture has the published look: no Accept or
 Label buttons, and the viewer it starts refuses every write.
 
 ## Not in the viewer yet

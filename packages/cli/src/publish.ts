@@ -48,7 +48,7 @@ export async function publishCommand(args: PublishArgs): Promise<number> {
     const served = await serveFolder(out)
     try {
       await shootPage({
-        url: `${served.url}#map?whole`,
+        url: `${served.url}#map?whole&all`,
         out: join(out, PREVIEW),
         width: 1200,
         height: 630,

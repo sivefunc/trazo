@@ -17,7 +17,7 @@ export const VIEWS = ['overview', 'map', 'review', 'screen', 'flows', 'runs', 'a
 
 export const SHOT_USAGE =
   'Usage: trazo shot <view> --out <file.png> [--width 1280] [--env name] [--config path] [--json]\n' +
-  `  <view> is one of ${VIEWS.join(', ')}, with options after "?": map?whole, map?flow=<flow>, screen?screen=<target/screen>`
+  `  <view> is one of ${VIEWS.join(', ')}, with options after "?": map?whole, map?whole&all (fitted to every screen), map?flow=<flow>, screen?screen=<target/screen>`
 
 export interface ShotArgs {
   view: string // the address after the viewer's root, such as `#map?whole`
