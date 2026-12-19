@@ -495,6 +495,13 @@ const publishSince = {
   minLength: 1,
 } as const
 
+/** `publishUrl`: where the export will be served; the link preview needs an absolute address. */
+const publishUrl = {
+  description: 'a `publishUrl` is an http or https address, such as `https://example.org/trazo/`',
+  type: 'string',
+  pattern: '^https?://[^/?#\\s]+(/[^?#\\s]*)?$',
+} as const
+
 const environment = {
   type: 'object',
   properties: {
@@ -505,6 +512,7 @@ const environment = {
     network,
     redact,
     publishSince,
+    publishUrl,
     values: {
       type: 'object',
       propertyNames: {
@@ -556,6 +564,11 @@ export const configSchema = {
     network,
     redact,
     publishSince,
+    publishUrl,
+    startView: {
+      description: 'the viewer opens on this view when its address names none',
+      enum: ['overview', 'map', 'review', 'flows', 'runs', 'agent'],
+    },
     speed: {
       type: 'object',
       properties: {

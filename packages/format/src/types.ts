@@ -229,6 +229,7 @@ export interface EnvironmentConfig {
   network?: { allow: string[] } // replaces the top `network:` for this environment's runs
   redact?: RedactRule[] // replaces the top `redact:` for this environment's exports
   publishSince?: string // replaces the top `publishSince:` for this environment's exports
+  publishUrl?: string // replaces the top `publishUrl:` for this environment's exports
   values: Record<string, ValueSource>
   targets: Record<string, Partial<Omit<TargetConfig, 'name' | 'kind'>>> // overrides of existing targets
 }
@@ -263,6 +264,9 @@ export interface SpeedProfile {
   captureSave: 'background' | 'inline' // background: a step goes on while its screenshot is written as WebP (3.10)
 }
 
+/** The viewer's views, as its address names them after `#`. */
+export type View = 'overview' | 'map' | 'review' | 'screen' | 'flows' | 'runs' | 'agent'
+
 export interface Config {
   file: string
   dir: string
@@ -283,6 +287,13 @@ export interface Config {
    * it). Older runs are left out of the export. Left out, every run.
    */
   publishSince?: string
+  /**
+   * Where the export will be served, such as `https://example.org/trazo/`. With it, `trazo publish`
+   * writes a picture of the map and the link preview tags that point at it (an absolute address).
+   */
+  publishUrl?: string
+  /** The viewer's first view when its address names none; default `overview`. */
+  startView?: View
   /** The config's `speed:`: its profiles (never `full`, which is built in) and the default. */
   speed?: { default: string; profiles: Record<string, SpeedProfile> }
 }

@@ -48,5 +48,6 @@ export type {
   Step,
   TargetConfig,
   ValueSource,
+  View,
 } from './types.ts'
 export { actionKind, held, isJsonObject, selectorKinds, validate, valuesUsed } from './validate.ts'

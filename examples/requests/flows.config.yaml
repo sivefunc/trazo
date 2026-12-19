@@ -125,6 +125,8 @@ environments:
       - { target: backoffice, screens: ['inbox?tab=new'], text: '\d' }
     # Its exports start at this run (an id, or an ISO date-time): older ones are left out.
     publishSince: 20260105-101500-ab12
+    # Where its exports are served: a link to it in a chat shows a picture of the map.
+    publishUrl: https://example.org/trazo/
     values:
       staffName: staff
       staffPin: { fromEnv: TRAZO_EXAMPLE_STAFF_PIN }

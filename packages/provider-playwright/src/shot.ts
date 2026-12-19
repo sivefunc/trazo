@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 
 export interface PageShot {
   url: string
-  out: string // the PNG's path
+  out: string // the picture's path: `.jpg` writes a JPEG, anything else a PNG
   width: number // CSS pixels
   height: number
   /** A selector that is there once the page is ready to be pictured. */
@@ -14,7 +14,7 @@ export interface PageShot {
   timeoutMs?: number
 }
 
-/** Opens `url`, waits for `ready`, writes the PNG and closes the browser on every way out. */
+/** Opens `url`, waits for `ready`, writes the picture and closes the browser on every way out. */
 export async function shootPage(s: PageShot): Promise<void> {
   const browser = await chromium.launch({ headless: true })
   try {
@@ -27,7 +27,9 @@ export async function shootPage(s: PageShot): Promise<void> {
         `The page at ${s.url} did not say it was ready (${s.ready}) within ${Math.round((s.timeoutMs ?? 60_000) / 1000)} s.`,
       )
     }
-    await page.screenshot({ path: s.out, type: 'png' })
+    // A JPEG for a link preview: chat apps take a small picture, and a map's PNG is several times larger.
+    if (/\.jpe?g$/i.test(s.out)) await page.screenshot({ path: s.out, type: 'jpeg', quality: 85 })
+    else await page.screenshot({ path: s.out, type: 'png' })
   } finally {
     await browser.close()
   }

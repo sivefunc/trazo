@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -43,6 +44,45 @@ export interface Published {
   redacted?: number
   /** Where the export starts (`publishSince` or `--since`); absent when it has every run. */
   since?: { at: string; run?: string }
+}
+
+/** The link preview's picture (`publishUrl`), written next to `index.html` by the command line. */
+export const PREVIEW = 'preview.jpg'
+
+const attr = (text: string) =>
+  text.replace(
+    /[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c,
+  )
+
+/**
+ * The tags a chat app or a social site reads to preview a link to the export: its title and a line
+ * on what it holds, and with `url` (the config's `publishUrl`) the address and the picture, which
+ * must be absolute.
+ */
+export function previewTags(model: Model, url?: string): string {
+  const named = model.targets.filter((t) => t.kind !== 'backend').map((t) => t.title)
+  const title = `Trazo${named.length ? `: ${named.join(', ')}` : ''}`
+  const last = model.runs.at(-1)?.started.slice(0, 10)
+  const description = `${model.screens.length} screens in ${model.flows.length} flows${last ? `, last run on ${last}` : ''}. Read-only.`
+  const tags: [string, string, string][] = [
+    ['property', 'og:type', 'website'],
+    ['property', 'og:site_name', 'Trazo'],
+    ['property', 'og:title', title],
+    ['property', 'og:description', description],
+    ['name', 'description', description],
+  ]
+  if (url) {
+    const base = url.endsWith('/') ? url : `${url}/`
+    tags.push(
+      ['property', 'og:url', base],
+      ['property', 'og:image', new URL(PREVIEW, base).href],
+      ['property', 'og:image:width', '1200'],
+      ['property', 'og:image:height', '630'],
+      ['name', 'twitter:card', 'summary_large_image'],
+    )
+  } else tags.push(['name', 'twitter:card', 'summary'])
+  return tags.map(([k, n, v]) => `<meta ${k}="${n}" content="${attr(v)}" />`).join('\n    ')
 }
 
 /** Marks a folder as written by `publish`, so the next export may replace it. */
@@ -132,6 +172,14 @@ export async function publish(opts: PublishOptions): Promise<Published> {
   prepare(out)
   cpSync(appDir, out, { recursive: true })
   writeFileSync(join(out, MARK), 'Written by `trazo publish`; the next export replaces it.\n')
+  const index = join(out, 'index.html')
+  writeFileSync(
+    index,
+    readFileSync(index, 'utf8').replace(
+      '</title>',
+      `</title>\n    ${previewTags(model, config.publishUrl)}`,
+    ),
+  )
   let bytes = 0
 
   const { thumbs, full } = imagesOf(model)

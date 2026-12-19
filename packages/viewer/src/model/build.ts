@@ -405,6 +405,7 @@ async function fromDb(
     readOnly: opts.readOnly,
     built: new Date().toISOString(),
     ...(cut ? { since: { at: cut.at, ...(cut.run ? { run: cut.run } : {}) } } : {}),
+    ...(config.startView ? { start: config.startView } : {}),
     targets: Object.values(config.targets).map((t) => ({
       name: t.name,
       kind: t.kind,

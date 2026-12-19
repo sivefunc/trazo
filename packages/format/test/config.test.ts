@@ -386,6 +386,34 @@ test("`publishSince`: text, and an environment's own replaces the top one", () =
   )
 })
 
+test("`publishUrl` and `startView`: checked, and an environment's address replaces the top one", () => {
+  const yaml = [
+    'publishUrl: https://example.org/trazo/',
+    'startView: map',
+    'targets:',
+    '  site: { kind: site, url: http://127.0.0.1:4010/ }',
+    'environments:',
+    '  local: { default: true }',
+    '  live: { publishUrl: https://example.org/live/ }',
+    '',
+  ].join('\n')
+  const { config, diagnostics } = load(yaml)
+  assert.deepEqual(diagnostics, [])
+  assert.ok(config)
+  assert.equal(config.startView, 'map')
+  assert.equal(selectEnvironment(config, undefined).config.publishUrl, 'https://example.org/trazo/')
+  assert.equal(selectEnvironment(config, 'live').config.publishUrl, 'https://example.org/live/')
+  assert.match(
+    load(yaml.replace('https://example.org/trazo/', 'example.org/trazo')).diagnostics[0]?.message ??
+      '',
+    /publishUrl/,
+  )
+  assert.match(
+    load(yaml.replace('startView: map', 'startView: maps')).diagnostics[0]?.message ?? '',
+    /startView/,
+  )
+})
+
 test("a target's openTimeout: checked, and an environment can raise it", () => {
   const yaml = [
     'targets:',

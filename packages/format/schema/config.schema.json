@@ -177,6 +177,11 @@
           "deepLinkGuard": {
             "type": "boolean"
           },
+          "resetLink": {
+            "description": "a `resetLink` is a path of the app, such as `/test/reset`",
+            "type": "string",
+            "pattern": "^/"
+          },
           "notificationLink": {
             "description": "a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`",
             "type": "string",
@@ -294,6 +299,15 @@
       "type": "string",
       "minLength": 1
     },
+    "publishUrl": {
+      "description": "a `publishUrl` is an http or https address, such as `https://example.org/trazo/`",
+      "type": "string",
+      "pattern": "^https?://[^/?#\\s]+(/[^?#\\s]*)?$"
+    },
+    "startView": {
+      "description": "the viewer opens on this view when its address names none",
+      "enum": ["overview", "map", "review", "flows", "runs", "agent"]
+    },
     "speed": {
       "type": "object",
       "properties": {
@@ -319,6 +333,18 @@
               },
               "settle": {
                 "enum": ["normal", "quick"]
+              },
+              "start": {
+                "enum": ["relaunch", "reset"]
+              },
+              "drive": {
+                "enum": ["maestro", "agent"]
+              },
+              "stillShots": {
+                "enum": ["changed", "always"]
+              },
+              "captureSave": {
+                "enum": ["background", "inline"]
               }
             },
             "additionalProperties": false
@@ -400,6 +426,11 @@
             "description": "a `publishSince` is a run id, such as `20260105-101500-ab12`, or an ISO date-time, such as `2026-01-05T10:00:00Z`",
             "type": "string",
             "minLength": 1
+          },
+          "publishUrl": {
+            "description": "a `publishUrl` is an http or https address, such as `https://example.org/trazo/`",
+            "type": "string",
+            "pattern": "^https?://[^/?#\\s]+(/[^?#\\s]*)?$"
           },
           "values": {
             "type": "object",
@@ -578,6 +609,11 @@
                 },
                 "deepLinkGuard": {
                   "type": "boolean"
+                },
+                "resetLink": {
+                  "description": "a `resetLink` is a path of the app, such as `/test/reset`",
+                  "type": "string",
+                  "pattern": "^/"
                 },
                 "notificationLink": {
                   "description": "a `notificationLink` is a path of the app with `{payload}` in it, such as `/test/notify?payload={payload}`",

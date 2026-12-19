@@ -1,6 +1,8 @@
 // The viewer's model: everything the app shows, built from the store, the config and the flow
 // files. One JSON file; `serve` builds it on start, `publish` writes it next to the app.
 
+import type { View } from '@trazo/format'
+
 export interface Model {
   readOnly: boolean
   built: string // ISO time
@@ -10,6 +12,8 @@ export interface Model {
   redacted?: boolean
   /** An export cut with `publishSince` (or `--since`): runs before it are left out. */
   since?: { at: string; run?: string }
+  /** The config's `startView`: the first view when the address names none. */
+  start?: View
   targets: { name: string; kind: 'app' | 'site' | 'backend'; title: string }[] // from flows.config.yaml
   /** from the steps' profiles; `size`: the screenshots' size in pixels, from the first one */
   profiles: {

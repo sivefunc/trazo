@@ -75,6 +75,10 @@
       "additionalProperties": false,
       "minProperties": 1
     },
+    "after": {
+      "description": "`after: relaunch` makes the flow after this one start with a relaunch: the flow changes what the system keeps for the app",
+      "enum": ["relaunch"]
+    },
     "fontScale": {
       "description": "`fontScale` sets the phone's text size for the flow, as a multiple of the default 1: from 0.8 to 3.2, such as 1.5",
       "type": "number",

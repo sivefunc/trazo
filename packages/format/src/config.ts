@@ -12,6 +12,7 @@ import type {
   SpeedProfile,
   TargetConfig,
   ValueSource,
+  View,
 } from './types.ts'
 
 export class ConfigError extends Error {
@@ -37,6 +38,8 @@ interface RawConfig {
   network?: { allow: string[] }
   redact?: RedactRule[]
   publishSince?: string
+  publishUrl?: string
+  startView?: View
   speed?: { default?: string; profiles?: Record<string, Partial<Omit<SpeedProfile, 'name'>>> }
 }
 
@@ -367,6 +370,8 @@ export function loadConfig(file: string): Config {
   if (raw.network) config.network = { allow: [...new Set(raw.network.allow.map(hostOnly))] }
   if (raw.redact) config.redact = raw.redact
   if (raw.publishSince !== undefined) config.publishSince = raw.publishSince
+  if (raw.publishUrl !== undefined) config.publishUrl = raw.publishUrl
+  if (raw.startView !== undefined) config.startView = raw.startView
   if (raw.speed)
     config.speed = {
       default: wanted ?? FULL.name,
@@ -389,6 +394,7 @@ export function loadConfig(file: string): Config {
       if (e.network) env.network = { allow: [...new Set(e.network.allow.map(hostOnly))] }
       if (e.redact) env.redact = e.redact
       if (e.publishSince !== undefined) env.publishSince = e.publishSince
+      if (e.publishUrl !== undefined) env.publishUrl = e.publishUrl
       for (const [target, override] of Object.entries(e.targets ?? {})) {
         env.targets[target] = { ...override }
         if (override.build) env.targets[target].build = builds(override.build, dir)
@@ -445,6 +451,7 @@ export function selectEnvironment(config: Config, name: string | undefined): Sel
   // The same for `redact`: an environment that lists its own rules publishes with those only.
   if (env.redact) applied.redact = env.redact
   if (env.publishSince !== undefined) applied.publishSince = env.publishSince
+  if (env.publishUrl !== undefined) applied.publishUrl = env.publishUrl
   const storeDir = resolve(config.dir, store)
   const selected: Selected = { config: applied, env: env.name, storeDir }
   // A store made before the config had environments sits at the root, where nothing reads it

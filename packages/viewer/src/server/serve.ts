@@ -466,3 +466,28 @@ export async function serve(opts: ServeOptions): Promise<Served> {
     close: () => new Promise<void>((ok) => server.close(() => ok())),
   }
 }
+
+/**
+ * A published folder as plain files on a free port of 127.0.0.1, as a host would serve it: `trazo
+ * publish` takes the link preview's picture of it, so the picture shows what the export shows.
+ */
+export async function serveFolder(dir: string): Promise<Served> {
+  const server = createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)
+    const rel = normalize(path === '/' ? '/index.html' : path).replace(/^[/\\]+/, '')
+    const file = join(dir, rel)
+    if (rel.split(sep).includes('..') || !existsSync(file) || !statSync(file).isFile())
+      return send(res, 404, 'Not found.', 'text/plain')
+    return send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream')
+  })
+  await new Promise<void>((ok, fail) => {
+    server.once('error', fail)
+    server.listen(0, '127.0.0.1', () => ok())
+  })
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () => new Promise<void>((ok) => server.close(() => ok())),
+  }
+}

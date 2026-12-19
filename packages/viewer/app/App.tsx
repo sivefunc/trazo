@@ -123,7 +123,7 @@ function initial(): AppState {
  */
 function fromAddress(): Partial<AppState> {
   const [name = '', query = ''] = location.hash.slice(1).split('?')
-  const view = VIEWS.includes(name as View) ? (name as View) : 'overview'
+  const view = VIEWS.includes(name as View) ? (name as View) : (M.start ?? 'overview')
   const q = new URLSearchParams(query)
   const out: Partial<AppState> = { view }
   const flow = q.get('flow')

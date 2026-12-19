@@ -14,6 +14,8 @@ const sample = join(import.meta.dirname, '../../../examples/requests')
 const notShown: Record<string, string> = {
   'config: providers': 'each platform has one provider so far, and it is the default',
   'config: publishSince': 'the sample cuts only its production exports, in that environment',
+  'config: publishUrl': 'only production is hosted, and it names its own address',
+  'config: startView': 'the sample opens on the overview, the default',
   'config: targets.*.resetKeychain': 'the sample keeps nothing in the keychain',
   'flow: permissions.calendar': 'the app asks only for photos and the camera',
   'flow: permissions.contacts': 'the app asks only for photos and the camera',

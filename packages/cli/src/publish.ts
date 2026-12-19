@@ -1,8 +1,11 @@
 // `trazo publish --out <dir>`: the viewer as a static, read-only folder (the app, the model, the
 // screenshots it shows). It does not upload: where the folder is hosted is up to the project.
+// With `publishUrl` in the config it also writes the link preview's picture: the export's own map,
+// so redacted screens and the cut show as the export has them.
 
-import { resolve } from 'node:path'
-import { checkOut, publish } from '@trazo/viewer'
+import { join, resolve } from 'node:path'
+import { shootPage } from '@trazo/provider-playwright/shot'
+import { checkOut, PREVIEW, publish, serveFolder } from '@trazo/viewer'
 import { open } from './context.ts'
 import { EXIT, printJson, UsageError } from './output.ts'
 
@@ -39,6 +42,21 @@ export async function publishCommand(args: PublishArgs): Promise<number> {
     if (/neither a run|No run of this store/.test((e as Error).message))
       throw new UsageError((e as Error).message)
     throw e
+  }
+  if (config.publishUrl) {
+    console.error('Taking the link preview picture of the map…')
+    const served = await serveFolder(out)
+    try {
+      await shootPage({
+        url: `${served.url}#map?whole`,
+        out: join(out, PREVIEW),
+        width: 1200,
+        height: 630,
+        ready: 'html[data-ready]',
+      })
+    } finally {
+      await served.close()
+    }
   }
   if (args.json) printJson({ ok: true, ...done })
   else

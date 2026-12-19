@@ -29,7 +29,9 @@ bun run --cwd packages/viewer build
 trazo serve [--port 4300]
 ```
 
-Open http://127.0.0.1:4300/. The server listens on `127.0.0.1` only, answers only requests addressed
+Open http://127.0.0.1:4300/. The viewer opens on the overview, or on the view the config's
+`startView:` names (`map`, `review`, `flows`, `runs` or `agent`), here and in an export; an address
+with a view after `#` opens that one. The server listens on `127.0.0.1` only, answers only requests addressed
 to `127.0.0.1` or `localhost` (so a page on another site that points its name at this machine gets
 nothing), and takes writes only from its own page. Runs made while it is up, and labels written with
 `trazo label`, show when the page is reloaded: each time the page asks for the model, `serve`
@@ -91,6 +93,7 @@ The folder holds:
 - `objects/<hash>.webp`, the full screenshots and the highlight images the screen page shows (`.png` for
   the ones the store has as PNG)
 - `.trazo-export`, which marks the folder as an export
+- `preview.jpg`, with `publishUrl:` in the config (below)
 
 `model.json` holds what the app shows, made safer to share in two ways:
 
@@ -175,6 +178,23 @@ folder, and a folder that holds the store, is refused before anything is built.
 
 Every path in the app is relative, so the folder works from any host that serves static files,
 under any path. `publish` does not upload: where the folder is hosted is the project's call.
+
+### Link previews
+
+A link to the export pasted in a chat or a social site shows a card. `index.html` carries its tags
+(`og:` and `twitter:`): the targets' names as the title, and as the description how many screens
+and flows the export has and the day of its last run. The picture needs the address where the folder
+will be served, which `publish` cannot know:
+
+```yaml
+publishUrl: https://example.org/trazo/ # at the top, or in an environment, whose value replaces it
+```
+
+With it, `publish` opens the export it just wrote in headless Chromium (served from the folder, so
+the picture shows only what the export holds, redacted and cut) and saves the whole map at
+1200 × 630 as `preview.jpg`, the size these cards use. Without it the card has text and no
+picture. Chat apps keep a card for a while: a new export may take days to show in a link already
+shared.
 
 ### What is read-only when hosted
 
