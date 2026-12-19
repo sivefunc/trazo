@@ -794,6 +794,8 @@ function MapInner() {
     }
   }
   const nAnchors = anchors().length
+  // the routes no flow reached: last in the list and folded, so the flows come first
+  const [unvOpen, setUnvOpen] = useState(false)
 
   return (
     <div className="mapv">
@@ -829,30 +831,6 @@ function MapInner() {
             <span className="t1">Whole map</span>
             <span className="cnt">{nScreens} screens</span>
           </button>
-          {whole && model.unvisited.length > 0 && (
-            <div className="unvl">
-              <div className="cath" aria-hidden="true">
-                <span className="cn">Not visited</span>
-                <span className="cc">{model.unvisited.length}</span>
-              </div>
-              <ol className="steps">
-                {model.unvisited.map((u) => (
-                  <li key={u.id}>
-                    <button
-                      type="button"
-                      className="stp"
-                      title={`${u.target}: no step reached ${u.route} up to run ${to}`}
-                      onClick={() =>
-                        rf.fitView({ nodes: [{ id: u.id }], duration: 300, maxZoom: 1 })
-                      }
-                    >
-                      <span className="sn mono">{u.route}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
           {CATEGORIES.map((c) => {
             const fl = flowsShown.filter((f) => f.cat === c)
             if (!fl.length) return null
@@ -919,6 +897,41 @@ function MapInner() {
               </div>
             )
           })}
+          {whole && model.unvisited.length > 0 && (
+            <div className="unvl">
+              <button
+                type="button"
+                className="cath"
+                aria-expanded={unvOpen}
+                onClick={() => setUnvOpen(!unvOpen)}
+                title="Listed routes no flow reached"
+              >
+                <span className="fold" aria-hidden="true">
+                  {unvOpen ? '▾' : '▸'}
+                </span>
+                <span className="cn">Not visited</span>
+                <span className="cc">{model.unvisited.length}</span>
+              </button>
+              {unvOpen && (
+                <ol className="steps">
+                  {model.unvisited.map((u) => (
+                    <li key={u.id}>
+                      <button
+                        type="button"
+                        className="stp"
+                        title={`${u.target}: no step reached ${u.route} up to run ${to}`}
+                        onClick={() =>
+                          rf.fitView({ nodes: [{ id: u.id }], duration: 300, maxZoom: 1 })
+                        }
+                      >
+                        <span className="sn mono">{u.route}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
           {!flowsShown.length && <div className="empty">No flow matches “{search}”.</div>}
         </div>
       </aside>
