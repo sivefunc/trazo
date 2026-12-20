@@ -31,7 +31,7 @@ trazo serve [--port 4300]
 
 Open http://127.0.0.1:4300/. The viewer opens on the overview, or on the view the config's
 `startView:` names (`map`, `review`, `flows`, `runs` or `agent`), here and in an export; `map` opens
-the whole map. An address with a view after `#` opens that one. The server listens on `127.0.0.1` only, answers only requests addressed
+the whole map fitted to every screen, also from a `#map` link (`#map?flow=<flow>` opens a flow). An address with a view after `#` opens that one. The server listens on `127.0.0.1` only, answers only requests addressed
 to `127.0.0.1` or `localhost` (so a page on another site that points its name at this machine gets
 nothing), and takes writes only from its own page. Runs made while it is up, and labels written with
 `trazo label`, show when the page is reloaded: each time the page asks for the model, `serve`

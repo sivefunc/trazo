@@ -1101,7 +1101,7 @@ function MapInner() {
               }}
             >
               {/* the flow strips fit the canvas whole, so the minimap would only cover screens; keep it for the whole map, unless it is fitted whole already (the link preview) */}
-              {whole && !s.mapAll && (
+              {whole && !s.mapBare && (
                 <MiniMap
                   pannable
                   zoomable

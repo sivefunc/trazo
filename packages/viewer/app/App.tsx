@@ -105,6 +105,7 @@ function initial(): AppState {
     drawer: false,
     mapWhole: false,
     mapAll: false,
+    mapBare: false,
     screen: CHANGES.at(-1)?.screen ?? M.screens[0]?.key ?? '',
     mode: 'highlight',
     fade: 50,
@@ -124,16 +125,22 @@ function initial(): AppState {
  */
 function fromAddress(): Partial<AppState> {
   const [name = '', query = ''] = location.hash.slice(1).split('?')
-  const named = VIEWS.includes(name as View)
-  const view = named ? (name as View) : (M.start ?? 'overview')
+  const view = VIEWS.includes(name as View) ? (name as View) : (M.start ?? 'overview')
   const q = new URLSearchParams(query)
   const out: Partial<AppState> = { view }
-  // The config's `startView: map` opens the whole map: a flow strip shows one flow, which can be empty.
-  if (!named && view === 'map') out.mapWhole = true
   const flow = q.get('flow')
   if (flow && FLOWS.some((f) => f.id === flow)) out.flow = flow
+  // With `startView: map` the map opens whole, also from a `#map` link: a flow strip shows one flow, which can be
+  // empty. A link that names a flow opens it.
+  else if (view === 'map' && M.start === 'map') {
+    out.mapWhole = true
+    out.mapAll = true
+  }
   if (q.has('whole')) out.mapWhole = true
-  if (q.has('all')) out.mapAll = true
+  if (q.has('all')) {
+    out.mapAll = true
+    out.mapBare = true
+  }
   const screen = q.get('screen')
   if (screen && SC[screen]) out.screen = screen
   return out
