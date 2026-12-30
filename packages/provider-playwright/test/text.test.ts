@@ -218,3 +218,60 @@ test('a text is found whatever spaces the page writes it with, after one that ha
       )
   })
 })
+
+const icon = '<svg width="16" height="16"><title>Drawing</title></svg>'
+
+test('a control that shows no text is found by the name the page gives it, one that shows some is not', async () => {
+  const page = `<b id="far" hidden>Archive</b><span title="Print it">Later</span>
+<button aria-label="Save the draft" onclick="hit('wrong')">Save</button>
+<div aria-hidden="true"><button aria-label="Send" onclick="hit('hidden')">${icon}</button></div>
+<button aria-label="Send" title="Ctrl + Enter" onclick="hit('send')">${icon}</button>
+<button title="Approve all" onclick="hit('approve')"><i aria-hidden="true">done</i></button>
+<button aria-labelledby="far" aria-label="Other" onclick="hit('archive')">\u{e123}</button>
+<input aria-label="Amount" value="5" oninput="hit(this.value)">`
+  await onPage(pressed(page), async (step) => {
+    for (const [name, hit] of [
+      ['send', 'send'],
+      ['Approve all', 'approve'],
+      ['Archive', 'archive'],
+    ])
+      assert.equal(
+        await step({
+          do: [{ tap: name as string }],
+          expect: [{ text: { of: { id: 'hit' }, equals: hit as string } }],
+        }),
+        'ok',
+      )
+    assert.equal(
+      await step({
+        do: [{ type: { into: 'Amount', text: '7' } }],
+        expect: [
+          { text: { of: { id: 'hit' }, equals: '7' } },
+          ...['Save the draft', 'Ctrl + Enter', 'Other', 'Print it'].map((notVisible) => ({
+            notVisible,
+          })),
+        ],
+      }),
+      'ok',
+    )
+  })
+})
+
+test('a name never takes a tap from what shows the text: a button that comes later, a tab, a field', async () => {
+  const named = `<button aria-label="Search" onclick="hit('icon')">${icon}</button>`
+  await taps(
+    pressed(named, `<button onclick="hit('button')">Search</button>`, 600),
+    'Search',
+    'button',
+  )
+  await taps(
+    pressed(`${named}<button onclick="hit('tab')">Search <b>3</b></button>`),
+    'Search',
+    'tab',
+  )
+  await taps(
+    pressed(`${named}<input placeholder="Search" onclick="hit('field')">`),
+    'Search',
+    'field',
+  )
+})

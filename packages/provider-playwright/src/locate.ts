@@ -98,6 +98,9 @@ export const LISTED_TEXT = 'trazo-listed-text'
  *   Playwright normalizes a page's spaces for a string, not for the regular expression of `textPattern`.
  * - `field`: an empty field, by the placeholder it shows (`:placeholder-shown`), as a phone gives a
  *   field's hint. Once something is typed nobody reads it, and it is no longer a match.
+ * - `name`: a control that shows no text (a button that is an icon, a field), by the name the page gives it:
+ *   `aria-labelledby`, else `aria-label`, else `title`. A phone finds its accessibility label the same way.
+ *   One that shows a text is found by that alone. Not in the tree: it lists what shows.
  *
  * `grace`: how many ms they have to be there, looked for all along, before they are answered. A page
  * still loading can show its search box before the button that says the same, and a tap must not take
@@ -106,23 +109,54 @@ export const LISTED_TEXT = 'trazo-listed-text'
  */
 export function listedText() {
   const same = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const hidden = '[aria-hidden="true"]'
+  /** Whether a person reads something in it: not an icon font's glyph, nor what is kept from screen readers. */
+  const shows = (el: Element) => {
+    if (el.matches('input, textarea, select'))
+      return el.matches('[type=submit], [type=button], [type=reset]')
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    while (texts.nextNode()) {
+      const { data, parentElement } = texts.currentNode as Text
+      if (
+        /[^\s\p{Co}]/u.test(data) &&
+        parentElement?.checkVisibility() &&
+        !parentElement.closest(hidden)
+      )
+        return true
+    }
+    return false
+  }
+  const nameOf = (el: Element) => {
+    const label = (el.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => (id === '' ? null : document.getElementById(id)))
+      .map((by) => by?.getAttribute('aria-label') ?? by?.textContent ?? '')
+      .join(' ')
+    return [label, el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? '']
+      .map(same)
+      .find((name) => name !== '')
+  }
   const asked = new Map<string, { since: number; last: number }>()
   const all = (root: Element | Document, body: string) => {
     const [kind, grace, encoded = ''] = body.split(',')
     const text = same(decodeURIComponent(encoded))
     if (text === '') return []
     const found =
-      kind === 'field'
-        ? [...root.querySelectorAll(':placeholder-shown')].filter(
-            (el) => same(el.getAttribute('placeholder') ?? '') === text,
+      kind === 'name'
+        ? [...root.querySelectorAll('[aria-labelledby], [aria-label], [title]')].filter(
+            (el) => nameOf(el) === text && !el.closest(hidden) && !shows(el),
           )
-        : [...root.querySelectorAll('*')].filter((el) =>
-            el.children.length === 0
-              ? same(el.textContent ?? '') === text
-              : [...el.childNodes].some(
-                  (n) => n.nodeType === Node.TEXT_NODE && same(n.textContent ?? '') === text,
-                ),
-          )
+        : kind === 'field'
+          ? [...root.querySelectorAll(':placeholder-shown')].filter(
+              (el) => same(el.getAttribute('placeholder') ?? '') === text,
+            )
+          : [...root.querySelectorAll('*')].filter((el) =>
+              el.children.length === 0
+                ? same(el.textContent ?? '') === text
+                : [...el.childNodes].some(
+                    (n) => n.nodeType === Node.TEXT_NODE && same(n.textContent ?? '') === text,
+                  ),
+            )
     if (Number(grace) === 0) return found
     if (found.length === 0) {
       asked.delete(body)
@@ -158,27 +192,30 @@ export function byId(page: Page, id: string): Locator {
 export const LISTED_GRACE_MS = 1000
 
 /** A selector of `listedText`, its text encoded: `>>` and quotes mean something in a selector string. Half an emoji cannot be encoded. */
-export const listed = (kind: 'piece' | 'field', grace: number, text: string) =>
+export const listed = (kind: 'piece' | 'field' | 'name', grace: number, text: string) =>
   `${LISTED_TEXT}=${kind},${grace},${encodeURIComponent(text.replace(/\p{Surrogate}/gu, '\ufffd')).replaceAll("'", '%27')}`
 
 /**
  * An element by its whole text; with none a person can see, by a piece the tree lists; with none
- * either, a field by its placeholder. With a search box that says "Search" above a button that says
+ * either, a field by its placeholder; and last, a control that shows no text by its name. With a search box that says "Search" above a button that says
  * "Search", the text is the button's, as it always was.
  */
 function anyText(page: Page, text: string, grace: number): Locator {
   const whole = page.getByText(textPattern(text))
   const piece = page.locator(listed('piece', grace, text))
   const field = page.locator(listed('field', grace, text))
+  const name = page.locator(listed('name', grace, text))
   // Those there at all, late or not: with none, nothing more is looked for (a page can be long).
   const pieceNow = page.locator(listed('piece', 0, text))
   const fieldNow = page.locator(listed('field', 0, text))
+  const nameNow = page.locator(listed('name', 0, text))
   const noWhole = page
     .locator(':root')
-    .filter({ has: pieceNow.or(fieldNow) })
+    .filter({ has: pieceNow.or(fieldNow).or(nameNow) })
     .filter({ hasNot: shown(page, whole) })
   const noPiece = noWhole.filter({ hasNot: shown(page, pieceNow) })
-  return whole.or(noWhole.locator(piece)).or(noPiece.locator(field))
+  const noField = noPiece.filter({ hasNot: shown(page, fieldNow) })
+  return whole.or(noWhole.locator(piece)).or(noPiece.locator(field)).or(noField.locator(name))
 }
 
 /** `grace`: for what acts on the element, which must be the right one; 0 to say only whether it shows. */

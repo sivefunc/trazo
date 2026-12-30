@@ -45,7 +45,9 @@ Prefer `{ id: … }` (the app's `testID`, the sites' `data-testid`). On the web 
 an id often has no text of its own; its text is in the group under it. A text of the list is found also
 when no element holds it whole: an element with text beside a child (a tab with its count in a badge) by its
 own piece as well as by its whole text, and an empty field by the placeholder it shows (once something is
-typed, by its id). An element that reads the text whole goes first, so what acts on one of those two waits a second
+typed, by its id). A control that shows no text (a button that is an icon) is found by its `aria-label`, its
+`aria-labelledby` or its `title`, though the list does not show it: write it in an action or in `expect:`, not in
+`landmarks:`. An element that reads the text whole goes first, so what acts on one of those three waits a second
 for it; a `testID` waits for nothing.
 
 On the web a selector finds only what a person can reach: visible, across the window, not inside an
