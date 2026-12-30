@@ -15,6 +15,9 @@ import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import {
   blurPassword,
   isPassword,
+  LISTED_GRACE_MS,
+  LISTED_TEXT,
+  listedText,
   ON_SCREEN,
   onScreen,
   toItsHolder,
@@ -35,11 +38,13 @@ export interface ReplaySetup {
 
 const j = (v: unknown) => JSON.stringify(v)
 
-function loc(selector: Selector): string {
-  if (typeof selector === 'string') return `byText(${j(selector)})`
-  if (!('id' in selector)) return `byText(${j(selector.text)})`
+/** `grace`: for what acts on the element, as `locate` has it. */
+function loc(selector: Selector, grace = 0): string {
+  const wait = grace ? `, ${grace}` : ''
+  if (typeof selector === 'string') return `byText(${j(selector)}${wait})`
+  if (!('id' in selector)) return `byText(${j(selector.text)}${wait})`
   if (selector.text === undefined) return `byId(${j(selector.id)})`
-  return `(await either(${j(selector.id)}, ${j(selector.text)}))`
+  return `(await either(${j(selector.id)}, ${j(selector.text)}${wait}))`
 }
 
 /** A secret reaches the replay hidden as `<secret NAME>`: the file reads it from the environment instead. */
@@ -60,31 +65,33 @@ function action(
   join: (path: string) => string,
 ): string {
   if (a === 'back' || 'back' in a) return 'await page.goBack()'
-  if ('tap' in a) return `await tapOn(${loc(a.tap)})`
-  if ('click' in a) return `await tapOn(${loc(a.click)})`
+  if ('tap' in a) return `await tapOn(${loc(a.tap, LISTED_GRACE_MS)})`
+  if ('click' in a) return `await tapOn(${loc(a.click, LISTED_GRACE_MS)})`
   if ('longPress' in a) {
     const { on, hold = HOLD_MS } = held(a.longPress)
-    return `await tapOn(${loc(on)}, ${hold})`
+    return `await tapOn(${loc(on, LISTED_GRACE_MS)}, ${hold})`
   }
   if ('swipe' in a) {
     if (typeof a.swipe === 'object')
-      return `await swipe(${loc(a.swipe.on)}, ${j(a.swipe.direction)})`
+      return `await swipe(${loc(a.swipe.on, LISTED_GRACE_MS)}, ${j(a.swipe.direction)})`
     // A bare swipe up or down scrolls, as in the run: the wheel, a swipe up moving the page down.
     if (a.swipe === 'up' || a.swipe === 'down')
       return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.swipe === 'up' ? '' : '-'}${Math.round(height * 0.8)})`
     return `await swipe(null, ${j(a.swipe)})`
   }
-  if ('type' in a) return `await typeInto(${loc(a.type.into)}, ${typed(a.type.text)})`
+  if ('type' in a)
+    return `await typeInto(${loc(a.type.into, LISTED_GRACE_MS)}, ${typed(a.type.text)})`
   if ('scroll' in a) {
-    if (typeof a.scroll === 'object') return `await ${loc(a.scroll.to)}.scrollIntoViewIfNeeded()`
+    if (typeof a.scroll === 'object')
+      return `await ${loc(a.scroll.to, LISTED_GRACE_MS)}.scrollIntoViewIfNeeded()`
     return `await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, ${a.scroll === 'down' ? '' : '-'}${Math.round(height * 0.8)})`
   }
   if ('upload' in a) {
     const file = uploadPath(configDir, a.upload.file)
-    return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into)})])`
+    return `await Promise.all([page.waitForEvent('filechooser').then((c) => c.setFiles(${j(file)})), tapOn(${loc(a.upload.into, LISTED_GRACE_MS)})])`
   }
   if ('drop' in a)
-    return `await dropOn(${loc(a.drop.on)}, ${j(uploadPath(configDir, a.drop.file))})`
+    return `await dropOn(${loc(a.drop.on, LISTED_GRACE_MS)}, ${j(uploadPath(configDir, a.drop.file))})`
   if ('restart' in a) return 'await newPage(base)'
   if ('link' in a) return `await newPage(${j(join(a.link.path))}, 'domcontentloaded')`
   if ('wait' in a) {
@@ -207,23 +214,36 @@ const base = ${j(setup.base)}
 // Only what a person can see across the window: a pager's other pages are mounted beside it, and a
 // visited tab can stay laid out under the one shown.
 await selectors.register(${j(ON_SCREEN)}, ${source(onScreen)})
+await selectors.register(${j(LISTED_TEXT)}, ${source(listedText)})
 const browser = await chromium.launch({ headless: process.env.TRAZO_HEADED !== '1' })
 let context
 let page
 
 const pattern = (t) => new RegExp('^' + t.replace(/[.*+?^\${}()|[\\]\\\\/]/g, '\\\\$&') + '$', 'i')
-const seen = (l) => l.and(page.locator(${j(`${ON_SCREEN}=*`)})).filter({ visible: true }).first()
+const shown = (l) => l.and(page.locator(${j(`${ON_SCREEN}=*`)})).filter({ visible: true })
+const seen = (l) => shown(l).first()
 const byId = (id) => seen(page.getByTestId(id))
-const byText = (t) => seen(page.getByText(pattern(t)))
-async function either(id, t) {
+// By its whole text; with none that shows, by a piece of an element's text; with none either, a field by its placeholder.
+// \`grace\`: how long those two have to be there before something acts on them, in case the whole one is still to come.
+const listed = (kind, grace, t) =>
+  page.locator(${j(`${LISTED_TEXT}=`)} + [kind, grace, encodeURIComponent(t.replace(/\\p{Surrogate}/gu, '\\ufffd')).replaceAll("'", '%27')].join(','))
+const anyText = (t, grace) => {
+  const whole = page.getByText(pattern(t))
+  const pieceNow = listed('piece', 0, t)
+  const noWhole = page.locator(':root').filter({ has: pieceNow.or(listed('field', 0, t)) }).filter({ hasNot: shown(whole) })
+  const noPiece = noWhole.filter({ hasNot: shown(pieceNow) })
+  return whole.or(noWhole.locator(listed('piece', grace, t))).or(noPiece.locator(listed('field', grace, t)))
+}
+const byText = (t, grace = 0) => seen(anyText(t, grace))
+async function either(id, t, grace = 0) {
   try {
     await byId(id).waitFor({ state: 'visible', timeout: 2000 })
     return byId(id)
   } catch {
-    return byText(t)
+    return byText(t, grace)
   }
 }
-const anyOf = (id, t) => seen(page.getByTestId(id).or(page.getByText(pattern(t))))
+const anyOf = (id, t) => seen(page.getByTestId(id).or(anyText(t, 0)))
 async function textEquals(locator, want, timeout) {
   const until = Date.now() + timeout
   for (;;) {
