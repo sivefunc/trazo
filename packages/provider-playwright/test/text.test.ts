@@ -194,3 +194,27 @@ test('a screen is not said to be gone while its field or its tab still shows', a
       assert.match(await step({ expect: [{ notVisible: text, timeout: 300 }] }), /still visible/)
   })
 })
+
+test('a text is found whatever spaces the page writes it with, after one that has it as it is', async () => {
+  const page = `<h1>Welcome&nbsp;back</h1><button onclick="hit('price')">
+  ($1&#8239;250)&nbsp;net
+</button><button onclick="hit('no-break')">Pay&nbsp;now</button><button onclick="hit('plain')">Pay now</button>`
+  await onPage(pressed(page), async (step) => {
+    for (const [text, hit] of [
+      ['($1 250) net', 'price'],
+      ['Pay\u00a0now', 'no-break'],
+      ['Pay now', 'plain'],
+    ] as const)
+      assert.equal(
+        await step({
+          do: [{ tap: text }],
+          expect: [
+            { text: { of: { id: 'hit' }, equals: hit } },
+            { visible: 'Welcome back' },
+            { notVisible: 'Welcomeback' },
+          ],
+        }),
+        'ok',
+      )
+  })
+})

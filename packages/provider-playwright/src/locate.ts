@@ -94,6 +94,8 @@ export const LISTED_TEXT = 'trazo-listed-text'
  * text encoded (`listed`), and the kind one of:
  * - `piece`: a text of the element's own beside a child. A tab reads "Orders 3" with the 3 in a badge
  *   inside it, and the tree lists "Orders" and "3".
+ *   Also a text with other spaces than the tree's plain ones: a no-break space, a new line and its indent.
+ *   Playwright normalizes a page's spaces for a string, not for the regular expression of `textPattern`.
  * - `field`: an empty field, by the placeholder it shows (`:placeholder-shown`), as a phone gives a
  *   field's hint. Once something is typed nobody reads it, and it is no longer a match.
  *
@@ -114,12 +116,12 @@ export function listedText() {
         ? [...root.querySelectorAll(':placeholder-shown')].filter(
             (el) => same(el.getAttribute('placeholder') ?? '') === text,
           )
-        : [...root.querySelectorAll('*')].filter(
-            (el) =>
-              el.children.length > 0 &&
-              [...el.childNodes].some(
-                (n) => n.nodeType === Node.TEXT_NODE && same(n.textContent ?? '') === text,
-              ),
+        : [...root.querySelectorAll('*')].filter((el) =>
+            el.children.length === 0
+              ? same(el.textContent ?? '') === text
+              : [...el.childNodes].some(
+                  (n) => n.nodeType === Node.TEXT_NODE && same(n.textContent ?? '') === text,
+                ),
           )
     if (Number(grace) === 0) return found
     if (found.length === 0) {
