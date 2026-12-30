@@ -85,20 +85,103 @@ export function onScreen() {
   }
 }
 
-/** Only what a person can see: visible to Playwright and on the screen across (`onScreen`). */
+/** The selector engine that finds the texts of the tree that no element holds whole (`listedText`). */
+export const LISTED_TEXT = 'trazo-listed-text'
+
+/**
+ * In the page, as a Playwright selector engine: the elements the tree (`tree.ts`) lists with a text,
+ * ignoring case, that Playwright's text match does not find. Its body is `<kind>,<grace>,<text>`, the
+ * text encoded (`listed`), and the kind one of:
+ * - `piece`: a text of the element's own beside a child. A tab reads "Orders 3" with the 3 in a badge
+ *   inside it, and the tree lists "Orders" and "3".
+ * - `field`: an empty field, by the placeholder it shows (`:placeholder-shown`), as a phone gives a
+ *   field's hint. Once something is typed nobody reads it, and it is no longer a match.
+ *
+ * `grace`: how many ms they have to be there, looked for all along, before they are answered. A page
+ * still loading can show its search box before the button that says the same, and a tap must not take
+ * the box because it came first. A text nobody asked for in the last 1.5 s starts again (Playwright
+ * looks every 0.5 s at most). Self-contained: the replay file writes its source.
+ */
+export function listedText() {
+  const same = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const asked = new Map<string, { since: number; last: number }>()
+  const all = (root: Element | Document, body: string) => {
+    const [kind, grace, encoded = ''] = body.split(',')
+    const text = same(decodeURIComponent(encoded))
+    if (text === '') return []
+    const found =
+      kind === 'field'
+        ? [...root.querySelectorAll(':placeholder-shown')].filter(
+            (el) => same(el.getAttribute('placeholder') ?? '') === text,
+          )
+        : [...root.querySelectorAll('*')].filter(
+            (el) =>
+              el.children.length > 0 &&
+              [...el.childNodes].some(
+                (n) => n.nodeType === Node.TEXT_NODE && same(n.textContent ?? '') === text,
+              ),
+          )
+    if (Number(grace) === 0) return found
+    if (found.length === 0) {
+      asked.delete(body)
+      return []
+    }
+    const now = performance.now()
+    const before = asked.get(body)
+    const since = before && now - before.last < 1500 ? before.since : now
+    asked.set(body, { since, last: now })
+    return now - since >= Number(grace) ? found : []
+  }
+  return {
+    query: (root: Element | Document, body: string) => all(root, body)[0] ?? null,
+    queryAll: all,
+  }
+}
+
+/** Every match a person can see: visible to Playwright and on the screen across (`onScreen`). */
+function shown(page: Page, locator: Locator): Locator {
+  return locator.and(page.locator(`${ON_SCREEN}=*`)).filter({ visible: true })
+}
+
+/** Only what a person can see, and the first of it. */
 function seen(page: Page, locator: Locator): Locator {
-  return locator
-    .and(page.locator(`${ON_SCREEN}=*`))
-    .filter({ visible: true })
-    .first()
+  return shown(page, locator).first()
 }
 
 export function byId(page: Page, id: string): Locator {
   return seen(page, page.getByTestId(id))
 }
 
-export function byText(page: Page, text: string): Locator {
-  return seen(page, page.getByText(textPattern(text)))
+/** How long a tap waits for a text no element shows whole, in case one that does is still to come, in ms. */
+export const LISTED_GRACE_MS = 1000
+
+/** A selector of `listedText`, its text encoded: `>>` and quotes mean something in a selector string. Half an emoji cannot be encoded. */
+export const listed = (kind: 'piece' | 'field', grace: number, text: string) =>
+  `${LISTED_TEXT}=${kind},${grace},${encodeURIComponent(text.replace(/\p{Surrogate}/gu, '\ufffd')).replaceAll("'", '%27')}`
+
+/**
+ * An element by its whole text; with none a person can see, by a piece the tree lists; with none
+ * either, a field by its placeholder. With a search box that says "Search" above a button that says
+ * "Search", the text is the button's, as it always was.
+ */
+function anyText(page: Page, text: string, grace: number): Locator {
+  const whole = page.getByText(textPattern(text))
+  const piece = page.locator(listed('piece', grace, text))
+  const field = page.locator(listed('field', grace, text))
+  // Those there at all, late or not: with none, nothing more is looked for (a page can be long).
+  const pieceNow = page.locator(listed('piece', 0, text))
+  const fieldNow = page.locator(listed('field', 0, text))
+  const noWhole = page
+    .locator(':root')
+    .filter({ has: pieceNow.or(fieldNow) })
+    .filter({ hasNot: shown(page, whole) })
+  const noPiece = noWhole.filter({ hasNot: shown(page, pieceNow) })
+  return whole.or(noWhole.locator(piece)).or(noPiece.locator(field))
+}
+
+/** `grace`: for what acts on the element, which must be the right one; 0 to say only whether it shows. */
+export function byText(page: Page, text: string, grace = 0): Locator {
+  return seen(page, anyText(page, text, grace))
 }
 
 /**
@@ -132,7 +215,11 @@ export async function clickAgain(locator: Locator, total: number, hold = 0): Pro
       // A text that takes no pointer (`pointer-events: none`, as a label inside a pressable on the web):
       // a finger on it presses what holds it, and Playwright would call that holder a cover and wait.
       const through = await locator.evaluate(toItsHolder, undefined, { timeout: Math.max(1, each) })
-      await locator.click({ delay: hold, timeout: Math.max(1, each), ...(through ? { force: true } : {}) })
+      await locator.click({
+        delay: hold,
+        timeout: Math.max(1, each),
+        ...(through ? { force: true } : {}),
+      })
       return
     } catch (e) {
       const timedOut = e instanceof Error && e.name === 'TimeoutError'
@@ -144,17 +231,17 @@ export async function clickAgain(locator: Locator, total: number, hold = 0): Pro
   }
 }
 
-/** `{ id, text }`: the id if it shows up within 2 s, else the text. */
-export async function locate(page: Page, selector: Selector): Promise<Locator> {
-  if (typeof selector === 'string') return byText(page, selector)
-  if (!('id' in selector)) return byText(page, selector.text)
+/** `{ id, text }`: the id if it shows up within 2 s, else the text. `grace`: see `byText`. */
+export async function locate(page: Page, selector: Selector, grace = 0): Promise<Locator> {
+  if (typeof selector === 'string') return byText(page, selector, grace)
+  if (!('id' in selector)) return byText(page, selector.text, grace)
   const id = byId(page, selector.id)
   if (selector.text === undefined) return id
   try {
     await id.waitFor({ state: 'visible', timeout: 2000 })
     return id
   } catch {
-    return byText(page, selector.text)
+    return byText(page, selector.text, grace)
   }
 }
 
@@ -163,7 +250,7 @@ export function either(page: Page, selector: Selector): Locator {
   if (typeof selector === 'string') return byText(page, selector)
   if (!('id' in selector)) return byText(page, selector.text)
   if (selector.text === undefined) return byId(page, selector.id)
-  return seen(page, page.getByTestId(selector.id).or(page.getByText(textPattern(selector.text))))
+  return seen(page, page.getByTestId(selector.id).or(anyText(page, selector.text, 0)))
 }
 
 export function label(selector: Selector): string {

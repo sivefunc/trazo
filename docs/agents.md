@@ -42,7 +42,11 @@ mobile/new-review web-390 (latest, run 20261208-041856-d1kn)
 ```
 
 Prefer `{ id: … }` (the app's `testID`, the sites' `data-testid`). On the web build a button with
-an id often has no text of its own; its text is in the group under it.
+an id often has no text of its own; its text is in the group under it. A text of the list is found also
+when no element holds it whole: an element with text beside a child (a tab with its count in a badge) by its
+own piece as well as by its whole text, and an empty field by the placeholder it shows (once something is
+typed, by its id). An element that reads the text whole goes first, so what acts on one of those two waits a second
+for it; a `testID` waits for nothing.
 
 On the web a selector finds only what a person can reach: visible, across the window, not inside an
 `[inert]` (a navigator marks so the tabs and screens it keeps mounted out of use), and, of several

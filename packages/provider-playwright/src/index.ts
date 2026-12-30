@@ -36,6 +36,9 @@ import {
   clickAgain,
   either,
   isPassword,
+  LISTED_GRACE_MS,
+  LISTED_TEXT,
+  listedText,
   ON_SCREEN,
   onScreen,
   label,
@@ -108,7 +111,9 @@ export function playwrightProvider(): Provider {
       const [lacks] = await this.missing(platform)
       if (lacks) throw new Error(lacks)
       // Before any context: the engine applies to the pages created after it is registered.
-      engines ??= selectors.register(ON_SCREEN, onScreen)
+      engines ??= selectors
+        .register(ON_SCREEN, onScreen)
+        .then(() => selectors.register(LISTED_TEXT, listedText))
       await engines
       // The runner owns Ctrl-C and SIGTERM: it marks the run interrupted, then stops the sessions.
       browser ??= chromium.launch({
@@ -344,7 +349,7 @@ class WebSession implements Session {
       await page.goBack().catch(fail('back'))
     } else if ('tap' in a || 'click' in a) {
       const sel = 'tap' in a ? a.tap : a.click
-      const loc = await locate(page, sel)
+      const loc = await locate(page, sel, LISTED_GRACE_MS)
       if (await loc.evaluate(isPassword).catch(fail(`tap ${label(sel)}`)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await clickAgain(loc, DEFAULT_TIMEOUT).catch(fail(`tap ${label(sel)}`))
@@ -352,7 +357,7 @@ class WebSession implements Session {
       // No long-press method: the button is held down (`HOLD_MS`, or the flow's `hold`).
       const { on, hold = HOLD_MS } = held(a.longPress)
       const what = `long press ${label(on)}`
-      const loc = await locate(page, on)
+      const loc = await locate(page, on, LISTED_GRACE_MS)
       if (await loc.evaluate(isPassword).catch(fail(what)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await clickAgain(loc, DEFAULT_TIMEOUT, hold).catch(fail(what))
@@ -370,7 +375,7 @@ class WebSession implements Session {
       }
       let from = { x: this.viewport.width / 2, y: this.viewport.height / 2 }
       if (on !== undefined) {
-        const loc = await locate(page, on)
+        const loc = await locate(page, on, LISTED_GRACE_MS)
         await loc.scrollIntoViewIfNeeded().catch(fail(what))
         const box = await loc.boundingBox().catch(fail(what))
         if (!box) throw new Error(`Action ${n}, ${what}: the element has no box on the page.`)
@@ -385,7 +390,7 @@ class WebSession implements Session {
       // nothing (seen on the first web run of a reply swipe, 2026-12-10).
       await page.evaluate(() => window.getSelection()?.removeAllRanges())
     } else if ('type' in a) {
-      const loc = await locate(page, a.type.into)
+      const loc = await locate(page, a.type.into, LISTED_GRACE_MS)
       const what = `type into ${label(a.type.into)}`
       // A password field gets its value set, never the focus; any other field is filled.
       if (!(await loc.evaluate(typeSecret, a.type.text).catch(fail(what))))
@@ -394,7 +399,7 @@ class WebSession implements Session {
       if (typeof a.scroll === 'object') {
         const to = a.scroll.to
         await (
-          await locate(page, to)
+          await locate(page, to, LISTED_GRACE_MS)
         )
           .scrollIntoViewIfNeeded()
           .catch(fail(`scroll to ${label(to)}`))
@@ -405,7 +410,7 @@ class WebSession implements Session {
     } else if ('upload' in a) {
       const file = uploadPath(this.opts.configDir, a.upload.file)
       if (!existsSync(file)) throw new Error(`Action ${n}: ${missingUpload(a.upload.file, file)}`)
-      const into = await locate(page, a.upload.into)
+      const into = await locate(page, a.upload.into, LISTED_GRACE_MS)
       if (await into.evaluate(isPassword).catch(fail(`upload into ${label(a.upload.into)}`)))
         throw new Error(`Action ${n}: Trazo never taps a password field; type into it.`)
       await Promise.all([
@@ -417,7 +422,7 @@ class WebSession implements Session {
       const what = `drop ${given} on ${label(on)}`
       const file = uploadPath(this.opts.configDir, given)
       if (!existsSync(file)) throw new Error(`Action ${n}: ${missingUpload(given, file, 'drop')}`)
-      const loc = await locate(page, on)
+      const loc = await locate(page, on, LISTED_GRACE_MS)
       await loc.scrollIntoViewIfNeeded().catch(fail(what))
       const box = await loc.boundingBox().catch(fail(what))
       if (!box) throw new Error(`Action ${n}, ${what}: the element has no box on the page.`)
@@ -484,7 +489,7 @@ class WebSession implements Session {
       const until = Date.now() + timeout
       let got = ''
       for (;;) {
-        got = await this.read(e.text.of, 1000).catch(() => '')
+        got = await this.read(e.text.of, 1000, 0).catch(() => '')
         if (got === e.text.equals) return
         if (Date.now() > until) break
         await new Promise((r) => setTimeout(r, 250))
@@ -513,8 +518,12 @@ class WebSession implements Session {
     return this.p.url()
   }
 
-  async read(selector: Selector, timeout = DEFAULT_TIMEOUT): Promise<string> {
-    const loc: Locator = await locate(this.p, selector)
+  async read(
+    selector: Selector,
+    timeout = DEFAULT_TIMEOUT,
+    grace = LISTED_GRACE_MS,
+  ): Promise<string> {
+    const loc: Locator = await locate(this.p, selector, grace)
     await loc.waitFor({ state: 'visible', timeout }).catch(() => {
       throw new Error(`${label(selector)} is not on the page, so it cannot be read.`)
     })

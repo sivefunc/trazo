@@ -194,7 +194,7 @@ test('the replay file types and taps only through the helpers, and writes localS
     assert.ok(!body.includes(call), `a step calls ${call} directly`)
   assert.match(body, /await typeInto\(byId\("login-pin"\), \(process\.env\["APP_PIN"\] \?\? ''\)\)/)
   assert.match(body, /await tapOn\(byId\("login-submit"\)\)/)
-  assert.match(body, /tapOn\(byText\("Add photo"\)\)\]\)/)
+  assert.match(body, /tapOn\(byText\("Add photo", 1000\)\)\]\)/)
   assert.match(body, /await guard\("Action 5"\)/)
   const lines = body.split('\n').map((l) => l.trim())
   const write = lines.indexOf(
