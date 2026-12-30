@@ -98,6 +98,10 @@ test('SIGTERM in the middle: the run and flow read interrupted, done steps stay,
     )
 
     assert.ok(existsSync(join(dir, 'stopped')), 'the session was stopped')
+    // An orphan once the run ends: on Linux its number is taken until init collects it, a moment later.
+    const until = Date.now() + 2000
+    while (alive(serverPid) && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 20))
     assert.equal(alive(serverPid), false, 'the server the run started was stopped')
     const store = openStore(join(dir, '.trazo'))
     const run = store.runs()[0]

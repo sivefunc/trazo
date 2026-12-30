@@ -56,7 +56,18 @@ test('a run: command that does not end is stopped, with what it started', async 
     assert.equal(r.ok, false)
     assert.match(r.error ?? '', /did not end within 0\.3 s and was stopped: started$/)
     const child = Number(readFileSync(join(dir, 'child'), 'utf8'))
-    assert.throws(() => process.kill(child, 0), { code: 'ESRCH' })
+    // Killed with its group, it is an orphan: on Linux its number is taken until init collects it, a
+    // moment later.
+    const until = Date.now() + 2000
+    const there = () => {
+      try {
+        return process.kill(child, 0)
+      } catch {
+        return false
+      }
+    }
+    while (there() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(there(), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

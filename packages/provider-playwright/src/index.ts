@@ -47,7 +47,7 @@ import {
   writeStorage,
 } from './locate.ts'
 import { dropFiles } from './drop.ts'
-import { HOLD_MS, SWIPE_STEPS, swipeEnd } from './gesture.ts'
+import { HOLD_MS, isScroll, noteScroll, SWIPE_STEPS, swipeEnd } from './gesture.ts'
 import { browserPermissions } from './permissions.ts'
 import { replayScript } from './replay.ts'
 import { domTree } from './tree.ts'
@@ -157,6 +157,8 @@ class WebSession implements Session {
   private context: BrowserContext | undefined
   private page: Page | undefined
   private console: string[] = []
+  /** The step's last action, waits left out, was a scroll: the page notes whether one moves anything. */
+  private scrolls = false
   private blockedHosts = new Map<string, number>()
   /** What each relaunch granted, in order: one per flow, for the replay script. */
   private launches: string[][] = []
@@ -306,7 +308,12 @@ class WebSession implements Session {
         }
         await this.guard('Opening the page')
       }
+      this.scrolls = false
       for (const [i, a] of (s.do ?? []).entries()) {
+        if (typeof a === 'string' || !('wait' in a)) {
+          this.scrolls = isScroll(a)
+          if (this.scrolls) await this.p.evaluate(noteScroll)
+        }
         await this.act(a, i + 1)
         await this.guard(`Action ${i + 1}`)
       }
@@ -511,6 +518,10 @@ class WebSession implements Session {
 
   async tree(): Promise<ElementNode> {
     return await domTree(this.p)
+  }
+
+  async scrolled(): Promise<boolean> {
+    return this.scrolls && (await this.p.evaluate(() => 'trazoScrolled' in window))
   }
 
   /** The address now: a client-side navigation a tap started has landed once the screen settled. */
