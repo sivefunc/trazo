@@ -868,7 +868,8 @@ async function arrival(
   const until = Date.now() + waitMs
   for (;;) {
     const tree = await session.tree()
-    const changed = previous === undefined || toText(tree) !== previous
+    const changed =
+      previous === undefined || toText(tree) !== previous || (await session.scrolled?.()) === true
     const missing = landmarks.find((l) => !findBy(tree, l))
     if (changed && missing === undefined) return tree
     if (Date.now() > until) {
