@@ -55,7 +55,15 @@ function project(
 }
 
 type Behavior =
-  'stay' | 'fail' | 'tree-throws' | 'shot-throws' | 'slides' | 'never-still' | 'loads' | 'caveat'
+  | 'scrolls'
+  | 'stay'
+  | 'fail'
+  | 'tree-throws'
+  | 'shot-throws'
+  | 'slides'
+  | 'never-still'
+  | 'loads'
+  | 'caveat'
 
 /**
  * A session whose screen is the text of the last named step. `behave` says what a step does
@@ -72,6 +80,7 @@ function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = [
   let moving = 0
   let loadsAt = 0
   let forever = false
+  let scrolls = false
   let x = 0
   const tree = (): ElementNode => {
     if (forever) x += 1
@@ -97,7 +106,9 @@ function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = [
       const b = behave[`${s.flow}:${s.index}`]
       broken = b === 'tree-throws' || b === 'shot-throws' ? b : undefined
       if (b === 'fail') return { ok: false, error: 'Next is not on the screen.', ms: 1 }
-      if (b !== 'stay' && s.screen !== undefined) screen = s.screen
+      // 'scrolls': the same tree, and the session says that it scrolled.
+      scrolls = b === 'scrolls'
+      if (b !== 'stay' && !scrolls && s.screen !== undefined) screen = s.screen
       moving = b === 'slides' ? 3 : 0
       forever = b === 'never-still'
       loadsAt = b === 'loads' ? Date.now() + 60 : 0
@@ -115,6 +126,9 @@ function fakeProvider(behave: Record<string, Behavior> = {}, calls: string[] = [
       calls.push('tree')
       if (broken === 'tree-throws') throw new Error('inspect_screen timed out')
       return tree()
+    },
+    async scrolled() {
+      return scrolls
     },
     async read() {
       calls.push('read')
@@ -199,6 +213,15 @@ test('arrival: a named step that leaves the screen as it was fails', async () =>
     '2 form ok',
     '3 done failed: The screen did not change after this step; a tap may have landed on something else.',
   ])
+})
+
+test('arrival: a screen that reads the same has changed when the session says it scrolled', async () => {
+  const config = project({ f: [step('list'), step('below')] })
+  const { store, steps } = fakeStore()
+  const providers = fakeProvider({ 'f:3': 'scrolls' })
+  const r = await run({ ...quick, config, flows: ['f'], providers, store })
+  assert.equal(r.result, 'ok')
+  assert.deepEqual(brief(steps), ['1 start ok', '2 list ok', '3 below ok'])
 })
 
 test('arrival: a landmark that is not on the screen fails the step', async () => {

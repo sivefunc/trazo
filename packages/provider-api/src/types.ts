@@ -95,6 +95,11 @@ export interface Session {
    * question over the app is not in the app's tree. The runner asks it once before failing a step's landmarks.
    */
   deviceTree?(): Promise<ElementNode>
+  /**
+   * True once the step's last action, waits left out, was a scroll that moved something (web). A long page reads
+   * the same scrolled or not, so its tree does not tell; the runner asks before it says the screen did not change.
+   */
+  scrolled?(): Promise<boolean>
   /** For `save:`; '' when the element has no text. Throws when the element is not found. */
   read(selector: Selector): Promise<string>
   /** One list per flow, in run order; each flow starts with a fresh app or a new site context. */
