@@ -223,16 +223,19 @@ const pattern = (t) => new RegExp('^' + t.replace(/[.*+?^\${}()|[\\]\\\\/]/g, '\
 const shown = (l) => l.and(page.locator(${j(`${ON_SCREEN}=*`)})).filter({ visible: true })
 const seen = (l) => shown(l).first()
 const byId = (id) => seen(page.getByTestId(id))
-// By its whole text; with none that shows, by a piece of an element's text; with none either, a field by its placeholder.
-// \`grace\`: how long those two have to be there before something acts on them, in case the whole one is still to come.
+// By its whole text; with none that shows, by a piece of an element's text; with none either, a field by its placeholder,
+// and last a control that shows no text by its name.
+// \`grace\`: how long those have to be there before something acts on them, in case the whole one is still to come.
 const listed = (kind, grace, t) =>
   page.locator(${j(`${LISTED_TEXT}=`)} + [kind, grace, encodeURIComponent(t.replace(/\\p{Surrogate}/gu, '\\ufffd')).replaceAll("'", '%27')].join(','))
 const anyText = (t, grace) => {
   const whole = page.getByText(pattern(t))
   const pieceNow = listed('piece', 0, t)
-  const noWhole = page.locator(':root').filter({ has: pieceNow.or(listed('field', 0, t)) }).filter({ hasNot: shown(whole) })
+  const fieldNow = listed('field', 0, t)
+  const noWhole = page.locator(':root').filter({ has: pieceNow.or(fieldNow).or(listed('name', 0, t)) }).filter({ hasNot: shown(whole) })
   const noPiece = noWhole.filter({ hasNot: shown(pieceNow) })
-  return whole.or(noWhole.locator(listed('piece', grace, t))).or(noPiece.locator(listed('field', grace, t)))
+  const noField = noPiece.filter({ hasNot: shown(fieldNow) })
+  return whole.or(noWhole.locator(listed('piece', grace, t))).or(noPiece.locator(listed('field', grace, t))).or(noField.locator(listed('name', grace, t)))
 }
 const byText = (t, grace = 0) => seen(anyText(t, grace))
 async function either(id, t, grace = 0) {
