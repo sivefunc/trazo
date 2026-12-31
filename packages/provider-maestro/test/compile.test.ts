@@ -527,3 +527,18 @@ test('the replay file says, above a flow run in large text, the command that set
   )
   assert.ok(first && second && !second.includes('fontScale'))
 })
+
+// Silent if wrong: a pattern that is any element passes every `visible`.
+test('contains is its piece with anything around it, line breaks too, and never a blank one', () => {
+  const pattern = (contains: string) => {
+    const [first] = commands(compileStep(step({ expect: [{ visible: { contains } }] }), ios)) as [
+      { extendedWaitUntil: { visible: string } },
+    ]
+    // As Maestro matches: the whole value, any case, `.` taking a line break.
+    return new RegExp(`^(?:${first.extendedWaitUntil.visible})$`, 'is')
+  }
+  const bubble = 'You.\n8:34 a. m.. Can you help (today)?\nIt is $5. Sent'
+  assert.match(bubble, pattern('can you help (today)? It is $5'))
+  assert.doesNotMatch(bubble, pattern('help .today'))
+  assert.throws(() => pattern(' '), /nothing to look for/)
+})

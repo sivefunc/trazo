@@ -42,6 +42,7 @@ const j = (v: unknown) => JSON.stringify(v)
 function loc(selector: Selector, grace = 0): string {
   const wait = grace ? `, ${grace}` : ''
   if (typeof selector === 'string') return `byText(${j(selector)}${wait})`
+  if ('contains' in selector) return `byPiece(${j(selector.contains)})`
   if (!('id' in selector)) return `byText(${j(selector.text)}${wait})`
   if (selector.text === undefined) return `byId(${j(selector.id)})`
   return `(await either(${j(selector.id)}, ${j(selector.text)}${wait}))`
@@ -238,6 +239,8 @@ const anyText = (t, grace) => {
   return whole.or(noWhole.locator(listed('piece', grace, t))).or(noPiece.locator(listed('field', grace, t))).or(noField.locator(listed('name', grace, t)))
 }
 const byText = (t, grace = 0) => seen(anyText(t, grace))
+// \`{ contains }\`: the smallest element that shows a text with the piece in it.
+const byPiece = (t) => seen(listed('holds', 0, t))
 async function either(id, t, grace = 0) {
   try {
     await byId(id).waitFor({ state: 'visible', timeout: 2000 })

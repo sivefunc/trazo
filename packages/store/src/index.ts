@@ -128,7 +128,8 @@ export interface AcceptedRow {
 }
 
 /** A landmark as the flow format writes it: visible text, or `{ id }`. */
-export type Selector = string | { id: string; text?: string } | { text: string }
+export type Selector =
+  string | { id: string; text?: string } | { text: string } | { contains: string }
 
 export interface LabelRow {
   target: string

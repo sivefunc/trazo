@@ -608,7 +608,9 @@ export async function redact(
       ? redactText(l, res)
       : 'text' in l && l.text !== undefined
         ? { ...l, text: redactText(l.text, res) }
-        : l
+        : 'contains' in l
+          ? { contains: redactText(l.contains, res) }
+          : l
   const keep = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T
 
   const out: Model = keep(model)

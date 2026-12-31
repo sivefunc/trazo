@@ -11,11 +11,13 @@ import {
   idle,
   run,
   screen,
+  SHEET_GONE_MS,
+  SHEET_SLIDE_MS,
   tap,
   type,
 } from '../src/agent.ts'
 import { trackAlerts } from '../src/alerts.ts'
-import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
+import { type Fiber, findItems, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
 import { count, isUpload, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
 
 type Box = [number, number, number, number]
@@ -187,6 +189,35 @@ test('a tap presses the nearest onPress up from where the finger lands, with the
     ),
   )
   await tap(env(emoji), '😀', 1000)
+  assert.equal(pressed, 1)
+})
+
+test("the press says where it landed inside the button: react-native-gesture-handler's Pressable drops one that does not", async () => {
+  // What its `PressableWithTouchable` does (3.3.0): the press in decides, by its point, whether the press counts.
+  let inside = false
+  let pressed = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    c(
+      {
+        onPressIn: (e: { x?: number; y?: number }) => {
+          inside = (e.x ?? 0) > 0 && (e.x ?? 0) < 360 && (e.y ?? 0) > 0 && (e.y ?? 0) < 64
+        },
+        onPress: () => {
+          if (inside) pressed++
+        },
+      },
+      h(
+        'RNGestureHandlerButton',
+        {},
+        [20, 200, 360, 64],
+        h('RCTText', {}, [70, 215, 100, 20], t('Resignation')),
+      ),
+    ),
+  )
+  await tap(env(root), 'Resignation', 1000)
   assert.equal(pressed, 1)
 })
 
@@ -925,4 +956,120 @@ test('an image is marked with what it shows, whatever its accessibility role', (
       ),
     ).node.children[0]?.children[0]?.image
   assert.notEqual(long('1.jpg'), long('2.jpg'))
+})
+
+test('contains: the message inside a bubble that repeats it in its label, whatever its spaces; a blank piece is nothing', () => {
+  const root = screen(
+    env(
+      h(
+        'RCTView',
+        { accessible: true, accessibilityLabel: 'You. 8:34. Hello,\n Ana (again). Sent' },
+        [100, 100, 200, 60],
+        h('RCTText', {}, [110, 110, 180, 20], t('Hello,\u00a0Ana (again)')),
+      ),
+    ),
+  )
+  const window = { width: 400, height: 800 }
+  const found = findItems(root, { contains: 'hello, ana (AGAIN)' }, window)
+  assert.deepEqual(
+    found.map((i) => i.node.role),
+    ['RCTText'],
+  )
+  assert.equal(findItems(root, { contains: '. Sent' }, window).length, 1)
+  assert.equal(findItems(root, { contains: ' ' }, window).length, 0)
+})
+
+// Silent if wrong: UIKit drops the close, the tap counts as done, and an empty window takes every touch after it.
+test('on iOS a press waits for a modal to be in, and for it to be gone; one with no animation and Android do not wait', async () => {
+  /** Opens a sheet, picks the row that closes it, presses what is under it; answers when each press landed. */
+  const pick = async (how: {
+    ios?: boolean
+    animationType?: string
+    showAfter?: number // when iOS says the sheet is in, after its press
+    unmounts?: boolean // the app takes it out of the tree at once
+  }) => {
+    const landed: number[] = []
+    let shownAt: number | undefined
+    let goneAt = Number.POSITIVE_INFINITY
+    const sheet = h(
+      'RCTModalHostView',
+      { visible: true, animationType: how.animationType ?? 'slide' },
+      [0, 0, 400, 800],
+      button('row', () => close(), [0, 700, 400, 60]),
+    )
+    const page = h('RCTView', {}, [0, 0, 400, 800])
+    const under = button('field', () => open(), [0, 100, 400, 60])
+    link(page, [under])
+    const e = env(page, {
+      // React Native unmounts a closing one once iOS has dismissed it.
+      window: () => {
+        if (e.now() >= goneAt) link(page, [under])
+        return { width: 400, height: 800 }
+      },
+      ...(how.ios === false
+        ? {}
+        : {
+            sheetShownAt: () => (shownAt !== undefined && e.now() >= shownAt ? shownAt : undefined),
+          }),
+    })
+    const open = () => {
+      landed.push(e.now())
+      if (landed.length > 1) return
+      link(page, [under, sheet])
+      if (how.showAfter !== undefined) shownAt = e.now() + how.showAfter
+    }
+    const close = () => {
+      landed.push(e.now())
+      if (how.unmounts) return void link(page, [under])
+      sheet.memoizedProps = { visible: false, animationType: how.animationType ?? 'slide' }
+      goneAt = e.now() + 500
+    }
+    for (const id of ['field', 'row', 'field'])
+      await run(e, { cmd: 'tap', selector: { id }, ms: 3000 })
+    return [(landed[1] ?? 0) - (landed[0] ?? 0), (landed[2] ?? 0) - (landed[1] ?? 0)] as const
+  }
+  const quick = ACTION_QUIET_FRAMES * 16 + 100
+  const [opened, closed] = await pick({ showAfter: 500 })
+  assert.ok(opened >= 500 && opened < 500 + quick, `pressed ${opened} ms after it opened`)
+  assert.ok(closed >= 500 && closed < 500 + quick, `pressed ${closed} ms after it closed`)
+  // Nothing says it is in, or that it is gone: by time.
+  const [unheard] = await pick({})
+  assert.ok(unheard >= SHEET_SLIDE_MS && unheard < SHEET_SLIDE_MS + quick, `${unheard}`)
+  const [, unmounted] = await pick({ showAfter: 500, unmounts: true })
+  assert.ok(unmounted >= SHEET_GONE_MS && unmounted < SHEET_GONE_MS + quick, `${unmounted}`)
+  for (const how of [
+    { animationType: 'none', unmounts: true },
+    { ios: false, unmounts: true },
+  ])
+    for (const ms of await pick(how)) assert.ok(ms < quick, `${ms} ms with ${JSON.stringify(how)}`)
+})
+
+test('a press that comes with a sheet the app opened by itself waits for it too, unless it was in already', async () => {
+  let pressed = -1
+  let shownAt: number | undefined
+  const page = h('RCTView', {}, [0, 0, 400, 800])
+  const e = env(page, { sheetShownAt: () => shownAt })
+  await run(e, { cmd: 'tree' })
+  const sheet = () =>
+    link(page, [
+      h(
+        'RCTModalHostView',
+        { visible: true, animationType: 'fade' },
+        [0, 0, 400, 800],
+        button('row', () => (pressed = e.now()), [0, 700, 400, 60]),
+      ),
+    ])
+  sheet()
+  await tap(e, { id: 'row' }, 3000)
+  assert.ok(pressed >= SHEET_SLIDE_MS, `${pressed}`)
+  // Another one, later, that came in between two commands.
+  link(page, [])
+  await run(e, { cmd: 'idle', ms: 3000 })
+  sheet()
+  await e.sleep(600)
+  shownAt = e.now()
+  await e.sleep(50)
+  const asked = e.now()
+  await tap(e, { id: 'row' }, 3000)
+  assert.equal(pressed, asked)
 })

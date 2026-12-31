@@ -78,7 +78,8 @@ export interface Model {
 }
 
 /** A landmark as the flow format writes it: visible text, or `{ id }`. */
-export type Landmark = string | { id: string; text?: string } | { text: string }
+export type Landmark =
+  string | { id: string; text?: string } | { text: string } | { contains: string }
 
 export interface Coverage {
   target: string

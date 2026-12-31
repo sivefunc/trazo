@@ -15,6 +15,7 @@ import {
   type Item,
   pressHandlerOf,
   type Rect,
+  type Sheet,
   unclippedAt,
   within,
 } from './fiber.ts'
@@ -31,6 +32,11 @@ export interface Env {
   dismissKeyboard?(): void
   /** The keyboard is sliding in or out (between its `will` and `did` events): the native side still moves. */
   keyboardMoving?(): boolean
+  /**
+   * iOS only: when a modal last finished coming in (`onShow`), undefined when none has. Being there is what makes
+   * the helper wait for modals: Android takes a press, and a close, while its dialog still slides.
+   */
+  sheetShownAt?(): number | undefined
   requests(): number
   timers(): number
   /** The longest delay among the short timers pending; for `waited`. */
@@ -79,6 +85,10 @@ export const LOOK_MS = 50
 export function screen(env: Env): Item {
   const window = env.window()
   const roots = env.roots().map((r) => build(r, window, env.measure))
+  watchSheets(
+    env,
+    roots.flatMap((r) => r.sheets ?? []),
+  )
   const top =
     roots[0] ??
     build(
@@ -102,6 +112,64 @@ export function screen(env: Env): Item {
     }
   }
   return top
+}
+
+/** Longest a modal may take to come in, or to go while React keeps it mounted until iOS has dismissed it. */
+export const SHEET_SLIDE_MS = 1000
+/** How long a modal that React unmounted at once is taken to be going out: nothing says when it is gone (iOS: 0.5 s). */
+export const SHEET_GONE_MS = 700
+
+/** Per app: the animated modals of the last read, and the one coming in or going out. */
+interface Sheets {
+  at: number // when the last read was
+  mounted: Map<unknown, boolean> // by native view: whether it was closing
+  /** `after`: an `onShow` later than this is its own. */
+  opening?: { after: number; until: number } | undefined
+  closing?: { until: number } | undefined
+}
+const sheetsOf = new WeakMap<Env, Sheets>()
+
+/**
+ * Sees modals come and go between two reads. A press that closes one while iOS still brings it in is lost to UIKit:
+ * an empty window stays over the app and takes every touch, and React's tree no longer has the modal. A finger
+ * cannot do it: iOS takes no touches meanwhile.
+ */
+function watchSheets(env: Env, found: Sheet[]): void {
+  if (!env.sheetShownAt) return
+  const now = env.now()
+  const s: Sheets = sheetsOf.get(env) ?? { at: Number.NEGATIVE_INFINITY, mounted: new Map() }
+  sheetsOf.set(env, s)
+  const mounted = new Map(found.map((f) => [f.host, f.closing]))
+  for (const [host, closing] of mounted) {
+    const before = s.mounted.get(host)
+    if (!closing && before !== false) s.opening = { after: s.at, until: now + SHEET_SLIDE_MS }
+    if (closing && before === false) {
+      s.opening = undefined
+      s.closing = { until: now + SHEET_SLIDE_MS }
+    }
+  }
+  for (const [host, closing] of s.mounted) {
+    if (mounted.has(host)) continue
+    // React Native unmounts one that was closing when iOS says it is gone.
+    s.closing = closing ? undefined : { until: now + SHEET_GONE_MS }
+    if (!closing) s.opening = undefined
+  }
+  s.mounted = mounted
+  s.at = now
+}
+
+/** Whether iOS is still bringing a modal in or taking it out, as of the last read. */
+function sheetMoving(env: Env): boolean {
+  const s = sheetsOf.get(env)
+  if (!s) return false
+  const now = env.now()
+  if (s.closing && now < s.closing.until) return true
+  const shown = env.sheetShownAt?.()
+  return (
+    s.opening !== undefined &&
+    now < s.opening.until &&
+    (shown === undefined || shown <= s.opening.after)
+  )
 }
 
 /** Undefined once the app is idle; else, after `ms`, what kept it busy. Two looks a frame apart at least. */
@@ -139,11 +207,13 @@ async function settled(
     node = screen(env).node
     const now = digest(node)
     const keyboard = env.keyboardMoving?.() === true
+    const sheet = sheetMoving(env)
     const busy: Busy = {
       requests: env.requests(),
       timers: env.timers(),
       moving: now !== before,
       ...(keyboard ? { keyboard } : {}),
+      ...(sheet ? { sheet } : {}),
     }
     before = now
     waited.frames++
@@ -157,7 +227,8 @@ async function settled(
       since = env.now()
     }
     if (keyboard) waited.keyboard = (waited.keyboard ?? 0) + 1
-    quiet = !busy.requests && !busy.timers && !busy.moving && !keyboard ? quiet + 1 : 0
+    if (sheet) waited.sheet = (waited.sheet ?? 0) + 1
+    quiet = !busy.requests && !busy.timers && !busy.moving && !keyboard && !sheet ? quiet + 1 : 0
     if (quiet >= quietFrames) return done()
     if (env.now() >= until) return done(busy)
   }
@@ -176,9 +247,11 @@ export const ACTION_QUIET_FRAMES = 6
 const name = (s: AgentSelector) =>
   typeof s === 'string'
     ? `"${s}"`
-    : 'id' in s
-      ? `#${s.id}${s.text ? ` or "${s.text}"` : ''}`
-      : `"${s.text}"`
+    : 'contains' in s
+      ? `a text with "${s.contains}"`
+      : 'id' in s
+        ? `#${s.id}${s.text ? ` or "${s.text}"` : ''}`
+        : `"${s.text}"`
 
 /** Looks until the selector names an item on the screen that `ready` accepts; `ready` says why not. */
 async function look(
@@ -195,11 +268,14 @@ async function look(
     const root = screen(env)
     // Each match in turn: one on a screen still mounted under the top one is covered, the top one's is not.
     why = undefined
-    for (const item of findItems(root, selector, env.window())) {
-      const not = ready(item, root)
-      if (not === undefined) return { item, root }
-      why ??= not
-    }
+    if (sheetMoving(env))
+      why = `${name(selector)} has to wait: a modal is still coming in or going out`
+    else
+      for (const item of findItems(root, selector, env.window())) {
+        const not = ready(item, root)
+        if (not === undefined) return { item, root }
+        why ??= not
+      }
     if (env.now() >= until)
       // Not in the app's tree at all: a native view (a header, an alert, a system dialog) the device can reach.
       throw why === undefined
@@ -214,7 +290,11 @@ const center = (item: Item) => {
   return { x: x + w / 2, y: y + h / 2 }
 }
 
-/** A press event as React Native's responder hands one to `onPress`. */
+/**
+ * A press event as React Native's responder hands one to `onPress`. With the fields a native button of
+ * react-native-gesture-handler 3 gives, too: its `Pressable` drops, and says nothing, a press whose `x` and `y`
+ * are not inside it.
+ */
 function pressEvent(x: number, y: number, item: Item, at: number) {
   const [bx, by] = item.node.bounds
   const nativeEvent = {
@@ -229,6 +309,11 @@ function pressEvent(x: number, y: number, item: Item, at: number) {
   }
   return {
     nativeEvent,
+    x: x - bx,
+    y: y - by,
+    absoluteX: x,
+    absoluteY: y,
+    pointerInside: true,
     target: item.fiber.stateNode,
     currentTarget: item.fiber.stateNode,
     defaultPrevented: false,

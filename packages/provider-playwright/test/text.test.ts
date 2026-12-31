@@ -275,3 +275,22 @@ test('a name never takes a tap from what shows the text: a button that comes lat
     'field',
   )
 })
+
+test('contains: the smallest element that shows the piece, not the page, and nothing that does not show', async () => {
+  const page = `<script>const secret = 'in a script'</script>
+<main onclick="document.querySelector('i').textContent = event.target.tagName">
+<div><p>8:34</p><p>Hello,&nbsp;<b>Ana</b> (again)</p></div><p style="display:none">not shown</p></main><i data-testid="hit"></i>`
+  await onPage(page, async (step) => {
+    const found = await step({
+      do: [{ tap: { contains: 'hello, ana (AGAIN' } }],
+      expect: [
+        { text: { of: { id: 'hit' }, equals: 'P' } },
+        { text: { of: { contains: 'ana (' }, equals: 'Hello, Ana (again)' } },
+        { notVisible: { contains: 'in a script' }, timeout: 500 },
+        { notVisible: { contains: 'not shown' }, timeout: 500 },
+        { notVisible: { contains: 'hello ana' }, timeout: 500 },
+      ],
+    })
+    assert.equal(found, 'ok')
+  })
+})

@@ -161,6 +161,14 @@ function find(n: ElementNode, sel: Selector): ElementNode | undefined {
     }
     return undefined
   }
+  if (typeof sel === 'object' && 'contains' in sel) {
+    // The smallest on the screen that holds the piece, as the helper's own lookup takes it.
+    const piece = norm(sel.contains)
+    const holds = (e: ElementNode) => e.text !== undefined && norm(e.text).includes(piece)
+    return piece === ''
+      ? undefined
+      : walk(n, (e) => holds(e) && !e.children.some((c) => walk(c, holds)))
+  }
   const byId = id === undefined ? undefined : walk(n, (e) => e.id === id)
   if (byId || text === undefined) return byId
   return walk(n, (e) => e.text !== undefined && norm(e.text) === norm(text))

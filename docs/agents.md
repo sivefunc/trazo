@@ -50,6 +50,17 @@ typed, by its id). A control that shows no text (a button that is an icon) is fo
 `landmarks:`. An element that reads the text whole goes first, so what acts on one of those three waits a second
 for it; a `testID` waits for nothing.
 
+`{ contains: 'the message' }` finds a text by a piece of it, taken literally and in any letter case. Use it when an
+element says more than the flow can know: on a phone a chat bubble is often one element that reads who wrote it, the
+time, the message and whether it was read. It goes wherever a selector does, alone (not beside `id` or `text`), and
+names the smallest element with the piece in its text. A short piece is in many texts and the first one wins, so
+prefer an id or the whole text. On the web it reads the text an element shows, not its `aria-label` nor what is
+written in a field; `landmarks:` and `mask:` look in the element tree, where a word in bold is a text of its own.
+
+```yaml
+- wait: { for: { contains: 'I sent the photos' } }
+```
+
 On the web a selector finds only what a person can reach: visible, across the window, not inside an
 `[inert]` (a navigator marks so the tabs and screens it keeps mounted out of use), and, of several
 elements with one id, the one on top at its middle. A tap looks its element up again every 2 s, so a

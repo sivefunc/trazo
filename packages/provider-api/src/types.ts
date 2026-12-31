@@ -12,7 +12,7 @@ export interface ProviderInfo {
   version: string // of the underlying tool
   platforms: Platform[]
   actions: string[] // action kinds it can run: tap, click, longPress, type, scroll, swipe, back, upload, drop, restart, link, wait, open, notify, tapNotification
-  selectors: ('text' | 'id')[]
+  selectors: ('text' | 'id' | 'contains')[]
 }
 
 export interface StartOptions {

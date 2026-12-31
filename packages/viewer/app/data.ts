@@ -564,9 +564,11 @@ export function landmarksFor(
 export const landmarkText = (l: Landmark): string =>
   typeof l === 'string'
     ? `"${l}"`
-    : 'id' in l
-      ? `id ${l.id}${l.text ? ` "${l.text}"` : ''}`
-      : `"${l.text}"`
+    : 'contains' in l
+      ? `a text with "${l.contains}"`
+      : 'id' in l
+        ? `id ${l.id}${l.text ? ` "${l.text}"` : ''}`
+        : `"${l.text}"`
 export const canAccept = (c: Change): boolean => !M.readOnly && acceptTargets(c).length > 0
 /**
  * A person's decision: accepted, or a label a person gave (an agent's label is advice, not a

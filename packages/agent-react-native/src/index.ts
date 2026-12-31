@@ -48,6 +48,25 @@ interface NativeDOM {
 /** How long a wait for the next frame lasts when none comes (the app is paused). */
 const FRAME_FALLBACK_MS = 100
 
+/**
+ * When a modal last finished coming in: React Native gives every native event to `RawEventEmitter` before React has
+ * it, whether the app listens to `onShow` or not. The path is React Native's own and may go: then nothing is heard,
+ * and the helper waits by time (`SHEET_SLIDE_MS`). In a `try`, Metro bundles without a file that is not there.
+ */
+function modalShown(now: () => number): () => number | undefined {
+  let at: number | undefined
+  try {
+    // biome-ignore lint/suspicious/noReactNativeDeepImports: no public way to hear a modal that is in.
+    const raw = require('react-native/Libraries/Core/RawEventEmitter') as {
+      default?: { addListener(event: string, listener: () => void): unknown }
+    }
+    raw.default?.addListener('topShow', () => {
+      at = now()
+    })
+  } catch {}
+  return () => at
+}
+
 let started = false
 
 /** Opens the link to Trazo at `url`. Call it once, in the test build only. */
@@ -74,6 +93,7 @@ export function startTrazoAgent(opts: { url: string }): void {
   }
   rn.AppRegistry.setWrapperComponentProvider(() => TrazoRoot)
   const keyboardSlide = slideOf(rn.Keyboard, () => Date.now())
+  const sheetShownAt = rn.Platform.OS === 'ios' ? modalShown(() => Date.now()) : undefined
   // Waits for a frame that end when the app leaves the front (see `frame`).
   const awake = new Set<() => void>()
   rn.AppState.addEventListener('change', (state) => {
@@ -102,6 +122,7 @@ export function startTrazoAgent(opts: { url: string }): void {
     },
     dismissKeyboard: () => rn.Keyboard.dismiss(),
     keyboardMoving: () => keyboardSlide.moving(),
+    ...(sheetShownAt ? { sheetShownAt } : {}),
     keyboard: () => {
       const m = rn.Keyboard.isVisible() ? rn.Keyboard.metrics() : undefined
       return m ? { x: m.screenX, y: m.screenY, width: m.width, height: m.height } : undefined

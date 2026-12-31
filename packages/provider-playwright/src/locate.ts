@@ -101,6 +101,8 @@ export const LISTED_TEXT = 'trazo-listed-text'
  * - `name`: a control that shows no text (a button that is an icon, a field), by the name the page gives it:
  *   `aria-labelledby`, else `aria-label`, else `title`. A phone finds its accessibility label the same way.
  *   One that shows a text is found by that alone. Not in the tree: it lists what shows.
+ * - `holds`: `{ contains }`, the smallest elements whose rendered text has the piece in it. A piece split between
+ *   two of them (a word in bold) is in the one that holds both.
  *
  * `grace`: how many ms they have to be there, looked for all along, before they are answered. A page
  * still loading can show its search box before the button that says the same, and a tap must not take
@@ -141,6 +143,21 @@ export function listedText() {
     const [kind, grace, encoded = ''] = body.split(',')
     const text = same(decodeURIComponent(encoded))
     if (text === '') return []
+    if (kind === 'holds') {
+      const holds = (el: Element) => {
+        // `display: contents` draws no box, so it reads as hidden, and what it holds shows.
+        const box = getComputedStyle(el).display !== 'contents'
+        if (box && !el.checkVisibility()) return false
+        // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what a person reads.
+        return same((el as HTMLElement).innerText ?? el.textContent ?? '').includes(text)
+      }
+      const smallest = (el: Element): Element[] => {
+        const inside = [...el.children].filter(holds)
+        return inside.length > 0 ? inside.flatMap(smallest) : [el]
+      }
+      const top = root instanceof Document ? root.body : root
+      return holds(top) ? smallest(top) : []
+    }
     const found =
       kind === 'name'
         ? [...root.querySelectorAll('[aria-labelledby], [aria-label], [title]')].filter(
@@ -192,7 +209,7 @@ export function byId(page: Page, id: string): Locator {
 export const LISTED_GRACE_MS = 1000
 
 /** A selector of `listedText`, its text encoded: `>>` and quotes mean something in a selector string. Half an emoji cannot be encoded. */
-export const listed = (kind: 'piece' | 'field' | 'name', grace: number, text: string) =>
+export const listed = (kind: 'piece' | 'field' | 'name' | 'holds', grace: number, text: string) =>
   `${LISTED_TEXT}=${kind},${grace},${encodeURIComponent(text.replace(/\p{Surrogate}/gu, '\ufffd')).replaceAll("'", '%27')}`
 
 /**
@@ -222,6 +239,10 @@ function anyText(page: Page, text: string, grace: number): Locator {
 export function byText(page: Page, text: string, grace = 0): Locator {
   return seen(page, anyText(page, text, grace))
 }
+
+/** The smallest element that shows a text with the piece in it (`{ contains }`). */
+export const byPiece = (page: Page, piece: string): Locator =>
+  seen(page, page.locator(listed('holds', 0, piece)))
 
 /**
  * In the page: true when `el` takes no pointer itself and the page's hit test at its middle lands on
@@ -273,6 +294,7 @@ export async function clickAgain(locator: Locator, total: number, hold = 0): Pro
 /** `{ id, text }`: the id if it shows up within 2 s, else the text. `grace`: see `byText`. */
 export async function locate(page: Page, selector: Selector, grace = 0): Promise<Locator> {
   if (typeof selector === 'string') return byText(page, selector, grace)
+  if ('contains' in selector) return byPiece(page, selector.contains)
   if (!('id' in selector)) return byText(page, selector.text, grace)
   const id = byId(page, selector.id)
   if (selector.text === undefined) return id
@@ -287,6 +309,7 @@ export async function locate(page: Page, selector: Selector, grace = 0): Promise
 /** For "not visible": neither the id nor the text may show. */
 export function either(page: Page, selector: Selector): Locator {
   if (typeof selector === 'string') return byText(page, selector)
+  if ('contains' in selector) return byPiece(page, selector.contains)
   if (!('id' in selector)) return byText(page, selector.text)
   if (selector.text === undefined) return byId(page, selector.id)
   return seen(page, page.getByTestId(selector.id).or(anyText(page, selector.text, 0)))
@@ -294,6 +317,7 @@ export function either(page: Page, selector: Selector): Locator {
 
 export function label(selector: Selector): string {
   if (typeof selector === 'string') return `"${selector}"`
+  if ('contains' in selector) return `a text with "${selector.contains}"`
   return 'id' in selector ? `#${selector.id}` : `"${selector.text}"`
 }
 

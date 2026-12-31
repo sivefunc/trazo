@@ -22,6 +22,12 @@ export const OFFSCREEN = 22
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
+/** A React Native `Modal` that slides or fades: its native view, and whether it is on its way out (iOS keeps it until dismissed). */
+export interface Sheet {
+  host: unknown
+  closing: boolean
+}
+
 /** An element of the tree with what the helper needs to act on it: its fiber and parent. */
 export interface Item {
   node: AgentNode
@@ -32,6 +38,8 @@ export interface Item {
   zIndex: number
   /** `overflow: hidden` or `scroll`, or a scroll view: nothing of it or its children is seen or touched outside its box. */
   clips?: boolean
+  /** On the root: the animated modals mounted, also those closing, which the tree leaves out. */
+  sheets?: Sheet[]
 }
 
 type Props = Record<string, unknown>
@@ -140,6 +148,7 @@ export function build(
     pointerEvents: undefined,
     zIndex: 0,
   }
+  const sheets: Sheet[] = []
   const walk = (first: Fiber | null, parent: Item) => {
     for (let f = first; f; f = f.sibling) {
       const props = propsOf(f)
@@ -148,6 +157,12 @@ export function build(
         walk(f.child, parent)
         continue
       }
+      if (
+        typeof f.type === 'string' &&
+        /ModalHostView/.test(f.type) &&
+        (props.animationType === 'slide' || props.animationType === 'fade')
+      )
+        sheets.push({ host: f.stateNode, closing: props.visible === false })
       if (hidden(f.type, props)) continue
       const r = measure(f.stateNode)
       const role =
@@ -204,6 +219,7 @@ export function build(
     }
   }
   walk(root.child, top)
+  if (sheets.length > 0) top.sheets = sheets
   return top
 }
 
@@ -217,7 +233,8 @@ export function onScreen(item: Item, window: { width: number; height: number }):
 
 /**
  * Every item on the screen the selector names, depth first, by Trazo's rule: by id, then (for a bare
- * string or an id that names nothing) by its whole text, ignoring case and spacing. Several can match:
+ * string or an id that names nothing) by its whole text, ignoring case and spacing. `contains`: the smallest
+ * whose text holds the piece (a bubble's label repeats the message inside it). Several can match:
  * a screen still mounted under the top one, a label repeated in a list. The caller picks.
  */
 export function findItems(
@@ -237,6 +254,11 @@ export function findItems(
   const byText = (t: string) =>
     all((i) => i.node.text !== undefined && norm(i.node.text) === norm(t))
   if (typeof selector === 'string') return byText(selector)
+  if ('contains' in selector) {
+    const piece = norm(selector.contains)
+    const held = all((i) => piece !== '' && norm(i.node.text ?? '').includes(piece))
+    return held.filter((i) => !held.some((o) => o !== i && within(o, i)))
+  }
   if ('id' in selector) {
     const byId = all((i) => i.node.id === selector.id)
     if (byId.length > 0 || selector.text === undefined) return byId

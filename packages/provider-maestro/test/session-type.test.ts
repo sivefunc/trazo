@@ -317,11 +317,42 @@ test('a tap in the step after typing is checked too, until a relaunch', async ()
 // command green. No way of holding on a phone reached the app as a held press and a release (2026-12-12), so both refuse.
 test('longPress with hold is refused on both phones, with nothing sent', async () => {
   for (const platform of ['ios', 'android'] as const) {
-    const phone = session(async () => screen([{ rid: 'record', b: '[100,200][300,400]' }]), undefined, undefined, undefined, platform)
+    const phone = session(
+      async () => screen([{ rid: 'record', b: '[100,200][300,400]' }]),
+      undefined,
+      undefined,
+      undefined,
+      platform,
+    )
     const r = await phone.s.step(steps({ longPress: { on: { id: 'record' }, hold: 1500 } }), {})
     assert.equal(r.ok, false)
-    assert.match(r.error ?? '', /does not work on (iOS|Android): the app never sees the press held and then released/)
+    assert.match(
+      r.error ?? '',
+      /does not work on (iOS|Android): the app never sees the press held and then released/,
+    )
     assert.deepEqual(phone.sent, [])
     assert.deepEqual(phone.execs, [])
   }
+})
+
+// The error is what a person reads: a field that is right reads wrong, and says only its name.
+test('expect text on iOS reads what is written in a field that has a name, and nothing in an empty one', async () => {
+  const reads = async (raw: Record<string, string>, equals: string) => {
+    const { s } = session(
+      async () =>
+        JSON.stringify({ ui_schema: { platform: 'ios' }, elements: [{ rid: 'note', ...raw }] }),
+      undefined,
+      undefined,
+      undefined,
+      'ios',
+    )
+    const expect = [{ text: { of: { id: 'note' }, equals }, timeout: 0 }]
+    return (await s.step({ on: 'mobile', flow: 'f', index: 1, at, expect }, {})).error ?? 'ok'
+  }
+  const written = { a11y: 'Note', txt: 'Call at noon', val: 'Call at noon', hint: 'Your note' }
+  assert.equal(await reads(written, 'Call at noon'), 'ok')
+  assert.match(await reads(written, 'Call'), /reads "Note" with "Call at noon" in it, not "Call"/)
+  const empty = { a11y: 'Note', txt: 'Your note', val: 'Your note', hint: 'Your note' }
+  assert.equal(await reads(empty, ''), 'ok')
+  assert.notEqual(await reads(empty, 'Your note'), 'ok')
 })
