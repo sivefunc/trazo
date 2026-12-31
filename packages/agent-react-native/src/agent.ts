@@ -214,7 +214,11 @@ const center = (item: Item) => {
   return { x: x + w / 2, y: y + h / 2 }
 }
 
-/** A press event as React Native's responder hands one to `onPress`. */
+/**
+ * A press event as React Native's responder hands one to `onPress`. With the fields a native button of
+ * react-native-gesture-handler 3 gives, too: its `Pressable` drops, and says nothing, a press whose `x` and `y`
+ * are not inside it.
+ */
 function pressEvent(x: number, y: number, item: Item, at: number) {
   const [bx, by] = item.node.bounds
   const nativeEvent = {
@@ -229,6 +233,11 @@ function pressEvent(x: number, y: number, item: Item, at: number) {
   }
   return {
     nativeEvent,
+    x: x - bx,
+    y: y - by,
+    absoluteX: x,
+    absoluteY: y,
+    pointerInside: true,
     target: item.fiber.stateNode,
     currentTarget: item.fiber.stateNode,
     defaultPrevented: false,

@@ -190,6 +190,30 @@ test('a tap presses the nearest onPress up from where the finger lands, with the
   assert.equal(pressed, 1)
 })
 
+test("the press says where it landed inside the button: react-native-gesture-handler's Pressable drops one that does not", async () => {
+  // What its `PressableWithTouchable` does (3.3.0): the press in decides, by its point, whether the press counts.
+  let inside = false
+  let pressed = 0
+  const root = h(
+    'RCTView',
+    {},
+    [0, 0, 400, 800],
+    c(
+      {
+        onPressIn: (e: { x?: number; y?: number }) => {
+          inside = (e.x ?? 0) > 0 && (e.x ?? 0) < 360 && (e.y ?? 0) > 0 && (e.y ?? 0) < 64
+        },
+        onPress: () => {
+          if (inside) pressed++
+        },
+      },
+      h('RNGestureHandlerButton', {}, [20, 200, 360, 64], h('RCTText', {}, [70, 215, 100, 20], t('Resignation'))),
+    ),
+  )
+  await tap(env(root), 'Resignation', 1000)
+  assert.equal(pressed, 1)
+})
+
 test('a covered button fails, naming what covers it; a sheet that leaves in time lets the tap through', async () => {
   let pressed = 0
   const sheet = h('RCTView', { testID: 'hoja' }, [0, 400, 400, 400])
