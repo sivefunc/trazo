@@ -22,6 +22,12 @@ export const OFFSCREEN = 22
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
+/** A React Native `Modal` that slides or fades: its native view, and whether it is on its way out (iOS keeps it until dismissed). */
+export interface Sheet {
+  host: unknown
+  closing: boolean
+}
+
 /** An element of the tree with what the helper needs to act on it: its fiber and parent. */
 export interface Item {
   node: AgentNode
@@ -32,6 +38,8 @@ export interface Item {
   zIndex: number
   /** `overflow: hidden` or `scroll`, or a scroll view: nothing of it or its children is seen or touched outside its box. */
   clips?: boolean
+  /** On the root: the animated modals mounted, also those closing, which the tree leaves out. */
+  sheets?: Sheet[]
 }
 
 type Props = Record<string, unknown>
@@ -140,6 +148,7 @@ export function build(
     pointerEvents: undefined,
     zIndex: 0,
   }
+  const sheets: Sheet[] = []
   const walk = (first: Fiber | null, parent: Item) => {
     for (let f = first; f; f = f.sibling) {
       const props = propsOf(f)
@@ -148,6 +157,12 @@ export function build(
         walk(f.child, parent)
         continue
       }
+      if (
+        typeof f.type === 'string' &&
+        /ModalHostView/.test(f.type) &&
+        (props.animationType === 'slide' || props.animationType === 'fade')
+      )
+        sheets.push({ host: f.stateNode, closing: props.visible === false })
       if (hidden(f.type, props)) continue
       const r = measure(f.stateNode)
       const role =
@@ -204,6 +219,7 @@ export function build(
     }
   }
   walk(root.child, top)
+  if (sheets.length > 0) top.sheets = sheets
   return top
 }
 

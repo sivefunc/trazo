@@ -53,6 +53,7 @@ export interface Busy {
   timers: number // short timers pending (under a second)
   moving: boolean // two tree reads a frame apart differ
   keyboard?: boolean // the keyboard is sliding in or out
+  sheet?: boolean // iOS is bringing a modal in or taking it out
 }
 
 /** What a read waited on before the app was idle: how many frames each reason held, and the longest short timer. */
@@ -63,4 +64,5 @@ export interface Waited {
   moving: number // frames where the tree differed from the frame before
   timerMs: number // the longest delay among the short timers seen pending
   keyboard?: number // frames with the keyboard sliding
+  sheet?: number // frames with a modal coming in or going out
 }

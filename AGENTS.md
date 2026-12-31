@@ -160,6 +160,11 @@ Phones (spec 6.3, 6.4):
   first. `about` (the probe in the helper) says how many renderers and roots it sees.
 - A React Native `Modal` is a native window over the app, wherever it sits in React's tree: the helper hit-tests
   open modals first, and a modal mounted with `visible: false` (iOS keeps it until dismissed) covers nothing.
+- iOS loses the close of a `Modal` that it is still bringing in (React Native 0.88, iOS 27.2): an empty window stays over
+  the app and takes every touch, and neither React's tree nor `maestro hierarchy` shows why. A finger cannot do it,
+  since iOS takes no touches meanwhile; the helper's press could. On iOS it neither presses nor types until an animated
+  modal is in (its `onShow`) or out (React Native unmounts it), 1 s at most; a modal the app unmounts at once says
+  nothing, and counts as going out for 0.7 s.
 - The helper sees what the app's code lays out, not what the native side animates: a screen sliding in was
   captured half way on Android. With `stillShots: changed` a capture waits for two equal screenshots after a push
   or pop in a stack, a modal or the keyboard, unless the helper's read found the tree the same for `SLIDE_MS`
