@@ -84,7 +84,7 @@ export function playwrightProvider(): Provider {
           'open',
           'localStorage',
         ],
-        selectors: ['text', 'id'],
+        selectors: ['text', 'id', 'contains'],
       }
     },
 

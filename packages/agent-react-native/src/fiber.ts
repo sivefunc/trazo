@@ -217,7 +217,8 @@ export function onScreen(item: Item, window: { width: number; height: number }):
 
 /**
  * Every item on the screen the selector names, depth first, by Trazo's rule: by id, then (for a bare
- * string or an id that names nothing) by its whole text, ignoring case and spacing. Several can match:
+ * string or an id that names nothing) by its whole text, ignoring case and spacing. `contains`: the smallest
+ * whose text holds the piece (a bubble's label repeats the message inside it). Several can match:
  * a screen still mounted under the top one, a label repeated in a list. The caller picks.
  */
 export function findItems(
@@ -237,6 +238,11 @@ export function findItems(
   const byText = (t: string) =>
     all((i) => i.node.text !== undefined && norm(i.node.text) === norm(t))
   if (typeof selector === 'string') return byText(selector)
+  if ('contains' in selector) {
+    const piece = norm(selector.contains)
+    const held = all((i) => piece !== '' && norm(i.node.text ?? '').includes(piece))
+    return held.filter((i) => !held.some((o) => o !== i && within(o, i)))
+  }
   if ('id' in selector) {
     const byId = all((i) => i.node.id === selector.id)
     if (byId.length > 0 || selector.text === undefined) return byId

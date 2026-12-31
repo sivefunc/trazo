@@ -120,7 +120,7 @@ export function maestroProvider(): Provider {
           'notify',
           'tapNotification',
         ],
-        selectors: ['text', 'id'],
+        selectors: ['text', 'id', 'contains'],
       }
     },
 

@@ -81,11 +81,11 @@ function check(name: string, schema: object, files: string[]): void {
   // What an environment changes of a target shows that key of the target.
   for (const key of [...shown])
     if (key.startsWith('environments.*.targets.*.')) shown.add(key.slice('environments.*.'.length))
-  // A selector's `id` and `text`, and what an environment repeats of its targets, are no keys of their own.
+  // A selector's `id`, `text` and `contains`, and what an environment repeats of its targets, are no keys of their own.
   const wanted = [...keys].filter(
     (k) =>
       !k.startsWith('environments.*.targets.*.') &&
-      !(/\.(id|text)$/.test(k) && k !== 'steps.expect.text' && k !== 'steps.do.type.text'),
+      !(/\.(id|text|contains)$/.test(k) && k !== 'steps.expect.text' && k !== 'steps.do.type.text'),
   )
   const left = Object.keys(notShown)
     .filter((k) => k.startsWith(`${name}: `))

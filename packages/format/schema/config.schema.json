@@ -90,7 +90,7 @@
               "loading": {
                 "type": "array",
                 "items": {
-                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                   "type": ["string", "object"],
                   "minLength": 1,
                   "properties": {
@@ -101,6 +101,19 @@
                     "text": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "contains": {
+                      "description": "`contains` needs some text to look for",
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "contains": {
+                      "propertyNames": {
+                        "description": "`contains` goes alone in its selector",
+                        "const": "contains"
+                      }
                     }
                   },
                   "additionalProperties": false,
@@ -111,7 +124,7 @@
               "error": {
                 "type": "array",
                 "items": {
-                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                   "type": ["string", "object"],
                   "minLength": 1,
                   "properties": {
@@ -122,6 +135,19 @@
                     "text": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "contains": {
+                      "description": "`contains` needs some text to look for",
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "contains": {
+                      "propertyNames": {
+                        "description": "`contains` goes alone in its selector",
+                        "const": "contains"
+                      }
                     }
                   },
                   "additionalProperties": false,
@@ -132,7 +158,7 @@
               "auth-wall": {
                 "type": "array",
                 "items": {
-                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                   "type": ["string", "object"],
                   "minLength": 1,
                   "properties": {
@@ -143,6 +169,19 @@
                     "text": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "contains": {
+                      "description": "`contains` needs some text to look for",
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "contains": {
+                      "propertyNames": {
+                        "description": "`contains` goes alone in its selector",
+                        "const": "contains"
+                      }
                     }
                   },
                   "additionalProperties": false,
@@ -153,7 +192,7 @@
               "empty-state": {
                 "type": "array",
                 "items": {
-                  "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                  "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                   "type": ["string", "object"],
                   "minLength": 1,
                   "properties": {
@@ -164,6 +203,19 @@
                     "text": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "contains": {
+                      "description": "`contains` needs some text to look for",
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  },
+                  "dependentSchemas": {
+                    "contains": {
+                      "propertyNames": {
+                        "description": "`contains` goes alone in its selector",
+                        "const": "contains"
+                      }
                     }
                   },
                   "additionalProperties": false,
@@ -523,7 +575,7 @@
                     "loading": {
                       "type": "array",
                       "items": {
-                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                         "type": ["string", "object"],
                         "minLength": 1,
                         "properties": {
@@ -534,6 +586,19 @@
                           "text": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "contains": {
+                            "description": "`contains` needs some text to look for",
+                            "type": "string",
+                            "pattern": "\\S"
+                          }
+                        },
+                        "dependentSchemas": {
+                          "contains": {
+                            "propertyNames": {
+                              "description": "`contains` goes alone in its selector",
+                              "const": "contains"
+                            }
                           }
                         },
                         "additionalProperties": false,
@@ -544,7 +609,7 @@
                     "error": {
                       "type": "array",
                       "items": {
-                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                         "type": ["string", "object"],
                         "minLength": 1,
                         "properties": {
@@ -555,6 +620,19 @@
                           "text": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "contains": {
+                            "description": "`contains` needs some text to look for",
+                            "type": "string",
+                            "pattern": "\\S"
+                          }
+                        },
+                        "dependentSchemas": {
+                          "contains": {
+                            "propertyNames": {
+                              "description": "`contains` goes alone in its selector",
+                              "const": "contains"
+                            }
                           }
                         },
                         "additionalProperties": false,
@@ -565,7 +643,7 @@
                     "auth-wall": {
                       "type": "array",
                       "items": {
-                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                         "type": ["string", "object"],
                         "minLength": 1,
                         "properties": {
@@ -576,6 +654,19 @@
                           "text": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "contains": {
+                            "description": "`contains` needs some text to look for",
+                            "type": "string",
+                            "pattern": "\\S"
+                          }
+                        },
+                        "dependentSchemas": {
+                          "contains": {
+                            "propertyNames": {
+                              "description": "`contains` goes alone in its selector",
+                              "const": "contains"
+                            }
                           }
                         },
                         "additionalProperties": false,
@@ -586,7 +677,7 @@
                     "empty-state": {
                       "type": "array",
                       "items": {
-                        "description": "a selector is visible text, or an object with `id`, `text`, or both",
+                        "description": "a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone",
                         "type": ["string", "object"],
                         "minLength": 1,
                         "properties": {
@@ -597,6 +688,19 @@
                           "text": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "contains": {
+                            "description": "`contains` needs some text to look for",
+                            "type": "string",
+                            "pattern": "\\S"
+                          }
+                        },
+                        "dependentSchemas": {
+                          "contains": {
+                            "propertyNames": {
+                              "description": "`contains` goes alone in its selector",
+                              "const": "contains"
+                            }
                           }
                         },
                         "additionalProperties": false,

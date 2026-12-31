@@ -176,9 +176,11 @@ export const ACTION_QUIET_FRAMES = 6
 const name = (s: AgentSelector) =>
   typeof s === 'string'
     ? `"${s}"`
-    : 'id' in s
-      ? `#${s.id}${s.text ? ` or "${s.text}"` : ''}`
-      : `"${s.text}"`
+    : 'contains' in s
+      ? `a text with "${s.contains}"`
+      : 'id' in s
+        ? `#${s.id}${s.text ? ` or "${s.text}"` : ''}`
+        : `"${s.text}"`
 
 /** Looks until the selector names an item on the screen that `ready` accepts; `ready` says why not. */
 async function look(

@@ -15,8 +15,9 @@ export interface AgentNode {
   children: AgentNode[]
 }
 
-/** A selector as in a flow: text alone, an id, or an id that falls back to text. */
-export type AgentSelector = string | { id: string; text?: string } | { text: string }
+/** A selector as in a flow: text alone, an id, an id that falls back to text, or a piece of a text. */
+export type AgentSelector =
+  string | { id: string; text?: string } | { text: string } | { contains: string }
 
 export type AgentCommand =
   | { cmd: 'ping' }

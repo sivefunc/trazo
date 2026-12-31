@@ -7,6 +7,7 @@
 
 import type { Selector } from '@trazo/format'
 import { collapse, type ElementNode, findBy } from '@trazo/provider-api'
+import { selector } from './compile.ts'
 
 interface Raw {
   b?: string
@@ -145,6 +146,22 @@ const KEYBOARD =
 type Box = [number, number, number, number]
 
 /**
+ * Whether an element shows the selector's text. A flow's text is literal: Maestro gets it escaped, so it matches
+ * the whole value, any case. `contains`: a piece of it, and in no element inside (the smallest one that holds it).
+ */
+function saysOf(sel: Selector): (r: Raw) => boolean {
+  const any = (r: Raw, test: (t: string) => boolean) =>
+    [r.txt, r.a11y, r.val].some((t) => t !== undefined && test(t))
+  if (typeof sel === 'object' && 'contains' in sel) {
+    const re = new RegExp(`^(?:${selector(sel)})$`, 'is')
+    const inside = (r: Raw): boolean => any(r, (t) => re.test(t)) || (r.c ?? []).some(inside)
+    return (r) => any(r, (t) => re.test(t)) && !(r.c ?? []).some(inside)
+  }
+  const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
+  return (r) => text !== undefined && any(r, (t) => t.toLowerCase() === text)
+}
+
+/**
  * Whether the keyboard covers the middle of the element `sel` names, where Maestro taps it.
  * Undefined when the screen shows no such element with bounds: Maestro then looks for it as always.
  * An `{ id, text }` selector is found by the id, else by the text; a key of the keyboard is never
@@ -163,8 +180,7 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
   let byId: Box | undefined
   let byText: Box | undefined
   const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
-  // A flow's text is literal: Maestro gets it escaped, so it matches the whole value, any case.
-  const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
+  const says = saysOf(sel)
   const isKeyboard = (r: Raw) => r.rid !== undefined && KEYBOARD.test(r.rid.trim())
   /** A keyboard node's innermost keyboard nodes with bounds; itself when it holds none. */
   const inner = (r: Raw): Box[] => {
@@ -183,8 +199,7 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
     }
     const box = parseBounds(r.b)
     if (box && id !== undefined && byId === undefined && r.rid?.trim() === id) byId = box
-    if (box && text !== undefined && byText === undefined)
-      if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
+    if (box && byText === undefined && says(r)) byText = box
     for (const c of r.c ?? []) walk(c)
   }
   const elements = parse(payload).elements
@@ -216,14 +231,13 @@ export function underKeyboard(payload: string | Payload, sel: Selector): boolean
  */
 export function centerOf(payload: string | Payload, sel: Selector): [number, number] | undefined {
   const id = typeof sel === 'object' && 'id' in sel ? sel.id : undefined
-  const text = (typeof sel === 'string' ? sel : sel.text)?.toLowerCase()
+  const says = saysOf(sel)
   let byId: Box | undefined
   let byText: Box | undefined
   const walk = (r: Raw) => {
     const box = parseBounds(r.b)
     if (box && id !== undefined && byId === undefined && r.rid?.trim() === id) byId = box
-    if (box && text !== undefined && byText === undefined)
-      if ([r.txt, r.a11y, r.val].some((t) => t?.toLowerCase() === text)) byText = box
+    if (box && byText === undefined && says(r)) byText = box
     for (const c of r.c ?? []) walk(c)
   }
   for (const e of parse(payload).elements) walk(e)

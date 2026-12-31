@@ -8,14 +8,29 @@
 const kebab = '^[a-z0-9]+(-[a-z0-9]+)*$'
 const valueName = '^[A-Za-z_][A-Za-z0-9_]*$'
 
+/** `contains` is a selector by itself, and a piece with nothing in it would be in every text. */
+const contains = {
+  description: '`contains` needs some text to look for',
+  type: 'string',
+  pattern: '\\S',
+} as const
+const containsAlone = {
+  contains: {
+    propertyNames: { description: '`contains` goes alone in its selector', const: 'contains' },
+  },
+} as const
+
 const selector = {
-  description: 'a selector is visible text, or an object with `id`, `text`, or both',
+  description:
+    'a selector is visible text, or an object with `id`, `text`, or both, or with `contains` alone',
   type: ['string', 'object'],
   minLength: 1,
   properties: {
     id: { type: 'string', minLength: 1 },
     text: { type: 'string', minLength: 1 },
+    contains,
   },
+  dependentSchemas: containsAlone,
   additionalProperties: false,
   minProperties: 1,
 } as const
@@ -52,9 +67,11 @@ const action = {
       properties: {
         id: { type: 'string', minLength: 1 },
         text: { type: 'string', minLength: 1 },
+        contains,
         on: selector,
         hold: { type: 'integer', minimum: 1, maximum: 60000 },
       },
+      dependentSchemas: containsAlone,
       additionalProperties: false,
       minProperties: 1,
       if: { type: 'object', anyOf: [{ required: ['on'] }, { required: ['hold'] }] },

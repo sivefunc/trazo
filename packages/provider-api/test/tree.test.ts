@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { collapse, type ElementNode, findBy, textOf, toText } from '../src/index.ts'
+import { collapse, type ElementNode, findAllBy, findBy, textOf, toText } from '../src/index.ts'
 
 const n = (role: string, fields: Partial<ElementNode> = {}, children: ElementNode[] = []) => ({
   role,
@@ -52,4 +52,16 @@ test('textOf is the own text, else the children joined', () => {
   assert.equal(textOf(button), 'Go now')
   assert.equal(textOf(n('text', { text: ' 1001 ' })), '1001')
   assert.equal(textOf(n('group')), '')
+})
+
+// Silent if wrong: the root of an iOS screen repeats all it holds, and a mask on it hides every change.
+test('contains names the smallest nodes that hold the piece, and a blank piece names none', () => {
+  const tree = n('group', { text: 'You. Hello, Ana. Sent, You. Bye' }, [
+    n('group', { text: 'You. Hello,\nAna. Sent' }, [n('text', { id: 'one', text: 'Hello, Ana' })]),
+    n('text', { id: 'two', text: 'You. HELLO' }),
+  ])
+  const ids = (contains: string) => findAllBy(tree, { contains }).map((x) => x.id)
+  assert.deepEqual(ids('hello'), ['one', 'two'])
+  assert.equal(findBy(tree, { contains: 'hello, ana' })?.id, 'one')
+  assert.deepEqual(ids(' '), [])
 })

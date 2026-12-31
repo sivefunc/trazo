@@ -15,7 +15,7 @@ import {
   type,
 } from '../src/agent.ts'
 import { trackAlerts } from '../src/alerts.ts'
-import { type Fiber, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
+import { type Fiber, findItems, HOST_COMPONENT, HOST_TEXT } from '../src/fiber.ts'
 import { count, isUpload, KEYBOARD_SLIDE_MS, slideOf } from '../src/idle.ts'
 
 type Box = [number, number, number, number]
@@ -207,7 +207,12 @@ test("the press says where it landed inside the button: react-native-gesture-han
           if (inside) pressed++
         },
       },
-      h('RNGestureHandlerButton', {}, [20, 200, 360, 64], h('RCTText', {}, [70, 215, 100, 20], t('Resignation'))),
+      h(
+        'RNGestureHandlerButton',
+        {},
+        [20, 200, 360, 64],
+        h('RCTText', {}, [70, 215, 100, 20], t('Resignation')),
+      ),
     ),
   )
   await tap(env(root), 'Resignation', 1000)
@@ -949,4 +954,25 @@ test('an image is marked with what it shows, whatever its accessibility role', (
       ),
     ).node.children[0]?.children[0]?.image
   assert.notEqual(long('1.jpg'), long('2.jpg'))
+})
+
+test('contains: the message inside a bubble that repeats it in its label, whatever its spaces; a blank piece is nothing', () => {
+  const root = screen(
+    env(
+      h(
+        'RCTView',
+        { accessible: true, accessibilityLabel: 'You. 8:34. Hello,\n Ana (again). Sent' },
+        [100, 100, 200, 60],
+        h('RCTText', {}, [110, 110, 180, 20], t('Hello,\u00a0Ana (again)')),
+      ),
+    ),
+  )
+  const window = { width: 400, height: 800 }
+  const found = findItems(root, { contains: 'hello, ana (AGAIN)' }, window)
+  assert.deepEqual(
+    found.map((i) => i.node.role),
+    ['RCTText'],
+  )
+  assert.equal(findItems(root, { contains: '. Sent' }, window).length, 1)
+  assert.equal(findItems(root, { contains: ' ' }, window).length, 0)
 })

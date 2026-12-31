@@ -23,9 +23,13 @@ function collapseNode(node: ElementNode): ElementNode | undefined {
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The first node, depth first, that the selector names: by id first, then by whole text ignoring case. */
+/**
+ * The first node, depth first, that the selector names: by id first, then by whole text ignoring case. With
+ * `contains`, the first of the smallest nodes whose text holds the piece: a group repeats what its children say.
+ */
 export function findBy(tree: ElementNode, selector: Selector): ElementNode | undefined {
   if (typeof selector === 'string') return find(tree, (n) => matchesText(n, selector))
+  if ('contains' in selector) return smallest(tree, selector.contains)[0]
   if ('id' in selector) {
     const byId = find(tree, (n) => n.id === selector.id)
     if (byId || selector.text === undefined) return byId
@@ -40,12 +44,21 @@ export function findBy(tree: ElementNode, selector: Selector): ElementNode | und
  */
 export function findAllBy(tree: ElementNode, selector: Selector): ElementNode[] {
   if (typeof selector === 'string') return findAll(tree, (n) => matchesText(n, selector))
+  if ('contains' in selector) return smallest(tree, selector.contains)
   if ('id' in selector) {
     const byId = findAll(tree, (n) => n.id === selector.id)
     if (byId.length > 0 || selector.text === undefined) return byId
   }
   const text = selector.text
   return text === undefined ? [] : findAll(tree, (n) => matchesText(n, text))
+}
+
+/** The nodes whose text holds `piece` with no node inside that holds it too. A blank piece is in none. */
+function smallest(node: ElementNode, piece: string): ElementNode[] {
+  const inside = node.children.flatMap((c) => smallest(c, piece))
+  if (inside.length > 0) return inside
+  const wanted = norm(piece)
+  return wanted !== '' && has(node.text) && norm(node.text).includes(wanted) ? [node] : []
 }
 
 function findAll(node: ElementNode, test: (n: ElementNode) => boolean): ElementNode[] {

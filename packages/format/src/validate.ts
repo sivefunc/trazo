@@ -28,8 +28,9 @@ export function held(press: LongPress): { on: Selector; hold?: number } {
 }
 
 /** The selector kinds a selector needs: `{ id, text }` needs both, for its fallback. */
-export function selectorKinds(selector: Selector): ('text' | 'id')[] {
+export function selectorKinds(selector: Selector): ('text' | 'id' | 'contains')[] {
   if (typeof selector === 'string') return ['text']
+  if ('contains' in selector) return ['contains']
   const kinds: ('text' | 'id')[] = []
   if ('id' in selector) kinds.push('id')
   if (selector.text !== undefined) kinds.push('text')

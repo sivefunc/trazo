@@ -100,5 +100,6 @@ function isPng(bytes: Uint8Array): boolean {
 
 function label(selector: Selector): string {
   if (typeof selector === 'string') return `"${selector}"`
+  if ('contains' in selector) return `a text with "${selector.contains}"`
   return 'id' in selector ? `#${selector.id}` : `"${selector.text}"`
 }

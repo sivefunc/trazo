@@ -100,9 +100,18 @@ export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 }
 
-/** A selector as Maestro takes it: a bare string is text; `{ id, text }` is the id, or its text. */
+/**
+ * A selector as Maestro takes it: a bare string is text; `{ id, text }` is the id, or its text; `contains` is its
+ * piece with anything around it (Maestro's `.` takes a line break too), whatever space the screen has between two words.
+ */
 export function selector(sel: Selector, useText = false): string | { id: string } {
   if (typeof sel === 'string') return escapeRegExp(sel)
+  if ('contains' in sel) {
+    const piece = sel.contains.trim()
+    // A value that came empty: `.*.*` would be any element.
+    if (piece === '') throw new Error('`contains` has nothing to look for: its text is empty.')
+    return `.*${escapeRegExp(piece).replace(/\s+/g, '[\\s\\u00a0]+')}.*`
+  }
   if (!('id' in sel)) return escapeRegExp(sel.text)
   if (useText && sel.text !== undefined) return escapeRegExp(sel.text)
   return { id: escapeRegExp(sel.id) }
@@ -110,6 +119,7 @@ export function selector(sel: Selector, useText = false): string | { id: string 
 
 export function label(sel: Selector): string {
   if (typeof sel === 'string') return `"${sel}"`
+  if ('contains' in sel) return `a text with "${sel.contains}"`
   return 'id' in sel ? `#${sel.id}` : `"${sel.text}"`
 }
 

@@ -4,7 +4,9 @@ export type Platform = 'ios' | 'android' | 'web'
  * A bare string is visible text: the whole text, ignoring case, taken literally.
  * `{ id, text }` tries the id first and falls back to the text (spec 6.2, Android tag gaps).
  */
-export type Selector = string | { id: string; text?: string } | { text: string }
+/** `{ contains }`: a piece of a text, for one that says more than the flow knows (a chat bubble with its time). */
+export type Selector =
+  string | { id: string; text?: string } | { text: string } | { contains: string }
 
 export type Action =
   | { tap: Selector }
@@ -316,5 +318,5 @@ export interface ResolvedStep extends Step {
 /** The structural subset of provider-api's ProviderInfo that `validate` needs. */
 export interface ProviderCaps {
   actions: string[]
-  selectors: ('text' | 'id')[]
+  selectors: ('text' | 'id' | 'contains')[]
 }
