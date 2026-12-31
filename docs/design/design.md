@@ -137,7 +137,7 @@ Maestro 2.13.0. iOS: an iPhone simulator. Android: an emulator with a Pixel 7 pr
 
 1. The app stays alive across `run` calls with a Playwright step in between, on both platforms.
 2. Plain `maestro test` also kept the app alive between two files on 2.13.0, so A stays a working fallback and the replay files work.
-3. `inspect_screen` is enough for saved values and text diffs. The text sits in different fields per platform: iOS puts a React Native `Text` in `a11y` (accessibility text), Android in `txt`. The runner reads `txt`, then `a11y`, then `val`.
+3. `inspect_screen` is enough for saved values and text diffs. The text sits in different fields per platform: iOS puts a React Native `Text` in `a11y` (accessibility text), Android in `txt`. The runner reads `txt`, then `a11y`, then `val`. On iOS `expect: text` also takes `val`, what is written in a field, because the text of a field with a label is the label; an empty field's `val` is its placeholder (`hint`), read as nothing.
 4. `testID` shows up as Maestro `id` on every visited screen on Android. Behind the 25 ids are several native classes (buttons, text views, view groups, a switch, an edit text), so the class does not matter for the sample. Native tabs are not in the sample, so issue 4496 was not tried.
 
 By the rule above, D is chosen.

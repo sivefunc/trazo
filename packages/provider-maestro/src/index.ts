@@ -79,7 +79,7 @@ import {
 import { DevicePrep } from './prep.ts'
 import { replayFlow } from './replay.ts'
 import { withAgent } from './agent-session.ts'
-import { eraseCount, normalize, showsId, showsText, underKeyboard } from './tree.ts'
+import { eraseCount, normalize, showsId, showsText, underKeyboard, writtenIn } from './tree.ts'
 
 export { compileStep, escapeRegExp, flowYaml } from './compile.ts'
 export { normalize } from './tree.ts'
@@ -795,10 +795,10 @@ export class PhoneSession implements Session {
         } else if (shown) batch.push({ what: p.what, commands: p.answer })
       } else {
         const got = await this.poll(p.of, p.equals, p.timeout)
-        if (got !== p.equals)
+        if (got !== undefined)
           return done(
             kept
-              ? `${capital(p.what)}: ${label(p.of)} reads "${got}", not "${p.equals}".`
+              ? `${capital(p.what)}: ${label(p.of)} reads ${got}, not "${p.equals}".`
               : `${capital(p.what)}: ${label(p.of)} does not read "${p.equals}" (what it reads is not kept: capture: false).`,
           )
       }
@@ -1292,12 +1292,19 @@ export class PhoneSession implements Session {
       : `after ${timeout / 1000} s, ${why}. The Files picker's Recent lists the media library's files.`
   }
 
-  private async poll(of: Selector, equals: string, timeout: number): Promise<string> {
+  /** Undefined once the element reads `equals`, by its text or by what is written in it; else what it read, for the error. */
+  private async poll(of: Selector, equals: string, timeout: number): Promise<string | undefined> {
     const until = Date.now() + timeout
-    let got = ''
     for (;;) {
-      got = await this.read(of, 0).catch(() => '')
-      if (got === equals || Date.now() > until) return got
+      this.screen = undefined // a read that fails leaves none: an old one would answer for it
+      const got = await this.read(of, 0).catch(() => '')
+      const raw = (this.screen as { raw: string } | undefined)?.raw
+      const written = raw === undefined ? undefined : readable(raw, (r) => writtenIn(r, of))
+      if (got === equals || written === equals) return undefined
+      if (Date.now() > until)
+        return written === undefined || written === got
+          ? `"${got}"`
+          : `"${got}" with "${written}" in it`
       await new Promise((r) => setTimeout(r, 500))
     }
   }

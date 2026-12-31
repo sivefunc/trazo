@@ -14,6 +14,7 @@ interface Raw {
   txt?: string
   a11y?: string
   val?: string
+  hint?: string
   rid?: string
   cls?: string
   c?: Raw[]
@@ -114,6 +115,28 @@ export function eraseCount(payload: string | Payload, sel: Selector): number | u
       ...(r.c ?? []).map(longest),
     )
   return longest(field)
+}
+
+/**
+ * What is written in the field with this id, on iOS: there the tree names a field by its label (`a11y`), and what
+ * was typed is in `val`, which repeats the placeholder (`hint`) while the field is empty. Undefined on Android, whose
+ * `txt` is what was typed, and when the element has no value. A switch has one too, and no key tells it from a
+ * field: this goes beside the element's name, never instead of it.
+ */
+export function writtenIn(payload: string | Payload, sel: Selector): string | undefined {
+  if (typeof sel !== 'object' || !('id' in sel)) return undefined
+  const { android, elements } = parse(payload)
+  if (android) return undefined
+  const find = (raws: Raw[]): string | undefined => {
+    for (const r of raws) {
+      const val = nonEmpty(r.val)?.trim()
+      if (r.rid?.trim() === sel.id && val !== undefined) return val === r.hint?.trim() ? '' : val
+      const inner = find(r.c ?? [])
+      if (inner !== undefined) return inner
+    }
+    return undefined
+  }
+  return find(elements)
 }
 
 /**
